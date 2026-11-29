@@ -13,16 +13,17 @@
 | dashReady | cooldown ends | tiny blip | |
 | grappleFire | E | zap + tether sing | |
 | grappleHit | anchor lock | clank | |
-| slash | LMB | blade swish | |
+| slash | RMB | blade swish | |
 | kill | enemy dies | cut + glitch pop | + hit-stop |
-| deflect | perfect deflect | bright ping | |
+| deflect | LMB timed parry | bright ping | |
+| blockClash | LMB sustained guard | metallic clash | |
 | bolt | enemy fire | charge up, then shot | positional |
 | death | player hit | glitch slice + low drop | |
 | respawn | spawn | rising sweep | |
 | checkpoint | gate | chime | |
 | ghostHum | ghost near (positional loop) | soft pad | volume by distance |
 | padOn / doorOpen | switch | click + energy open | |
-| slowmoIn/Out | RMB | time-stretch swoosh | low-pass 800 Hz while active |
+| slowmoIn/Out | Q | time-stretch swoosh | low-pass 800 Hz while active |
 | laserHum | hazard loop | buzz | positional, 20 m falloff |
 | uiMove/Select/Back | menu | tiny ticks | |
 Max 24 concurrent voices; steal oldest of lowest priority. Positional sounds use `PannerNode` (equalpower, cheap).

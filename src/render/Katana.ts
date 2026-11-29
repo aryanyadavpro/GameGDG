@@ -332,9 +332,9 @@ export class CyberKatana {
     if (player.isBlocking) {
       // Diagonal Samurai Katana Block / Parry Guard Pose
       const kick = this.blockRecoil * 0.045;
-      this.targetPos.set(0.16 + this.swayX * 0.5, -0.18 + this.swayY * 0.5 - kick * 0.3, -0.33 + kick);
-      this.targetRot.set(0.14 - kick * 1.4, 0.16, -0.52 - kick * 0.8, 'YXZ');
-      targetEdgeOpacity = 0.65 + this.blockRecoil * 0.35;
+      this.targetPos.set(0.11 + this.swayX * 0.5, -0.11 + this.swayY * 0.5 - kick * 0.3, -0.30 + kick);
+      this.targetRot.set(0.18 - kick * 1.4, 0.28, -0.76 - kick * 0.8, 'YXZ');
+      targetEdgeOpacity = 0.82 + this.blockRecoil * 0.18;
     } else if (player.state === PlayerState.Slide) {
       this.targetPos.set(0.22 + this.swayX, -0.27 + this.swayY, -0.34);
       this.targetRot.set(0.32, 0.36, 0.24, 'YXZ');
@@ -394,8 +394,9 @@ export class CyberKatana {
       }
     }
 
-    const posLerp = 1.0 - Math.exp(-(this.isSlashing ? 32.0 : 16.0) * safeDt);
-    const rotLerp = 1.0 - Math.exp(-(this.isSlashing ? 30.0 : 15.0) * safeDt);
+    const stanceSpeed = (this.isSlashing || player.isBlocking) ? 28.0 : 16.0;
+    const posLerp = 1.0 - Math.exp(-stanceSpeed * safeDt);
+    const rotLerp = 1.0 - Math.exp(-(this.isSlashing ? 30.0 : player.isBlocking ? 26.0 : 15.0) * safeDt);
 
     this.swordRoot.position.lerp(this.targetPos, posLerp);
     this.swordRoot.rotation.x = THREE.MathUtils.lerp(this.swordRoot.rotation.x, this.targetRot.x, rotLerp);

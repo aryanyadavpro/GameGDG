@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { World } from '../src/sim/World';
 import { EnemyState } from '../src/sim/Enemies';
-import { BUTTONS, InputFrame } from '../src/input/InputSampler';
+import { BUTTONS, InputFrame, InputSampler } from '../src/input/InputSampler';
 
 function makeFrame(buttons: number, tick: number, yaw = 0, pitch = 0): InputFrame {
   return {
@@ -207,5 +207,27 @@ describe('Enemies & Katana Combat', () => {
     }
     expect(world.enemies.enemies[0].state).toBe(EnemyState.Idle);
     expect(world.enemies.projectiles[0].active).toBe(false);
+  });
+
+  it('maps Left Click (button 0) to Katana Block and Right Click (button 2) to Katana Attack, preserving rapid taps', () => {
+    const sampler = new InputSampler();
+
+    // Left click held -> Block / Parry (DEFLECT only)
+    sampler.handleMouseDown(0);
+    const lmbHeld = sampler.sample(0, 0, 0);
+    expect((lmbHeld.buttons & BUTTONS.DEFLECT) !== 0).toBe(true);
+    expect((lmbHeld.buttons & BUTTONS.SLASH) !== 0).toBe(false);
+    sampler.handleMouseUp(0, 0);
+
+    // Quick Right click tap (down + up before next sim tick) -> Attack (SLASH) still captured on next tick!
+    sampler.handleMouseDown(2);
+    sampler.handleMouseUp(2, 0);
+    const rmbTap = sampler.sample(1, 0, 0);
+    expect((rmbTap.buttons & BUTTONS.SLASH) !== 0).toBe(true);
+    expect((rmbTap.buttons & BUTTONS.DEFLECT) !== 0).toBe(false);
+
+    // Next tick after tap latch is consumed should not repeat SLASH
+    const afterTap = sampler.sample(2, 0, 0);
+    expect((afterTap.buttons & BUTTONS.SLASH) !== 0).toBe(false);
   });
 });

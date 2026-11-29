@@ -33,7 +33,9 @@ const TWO_PI = Math.PI * 2.0;
 
 export class InputSampler {
   private keyState = new Map<string, boolean>();
+  private pendingKeys = new Map<string, boolean>();
   private mouseButtons = new Map<number, boolean>();
+  private pendingMouseButtons = new Map<number, boolean>();
   
   // Pre-allocated single InputFrame returned per sample call to avoid heap allocations
   public readonly currentFrame: InputFrame = {
@@ -50,35 +52,78 @@ export class InputSampler {
   }
 
   private setupListeners(): void {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
     window.addEventListener('keydown', (e) => {
-      this.keyState.set(e.code, true);
+      this.handleKeyDown(e.code);
     });
 
     window.addEventListener('keyup', (e) => {
-      this.keyState.set(e.code, false);
+      this.handleKeyUp(e.code);
     });
 
     window.addEventListener('mousedown', (e) => {
-      this.mouseButtons.set(e.button, true);
-    });
+      const target = e.target;
+      if (typeof Element !== 'undefined' && target instanceof Element && target.closest('#click-overlay')) {
+        return;
+      }
+      if (e.button === 2) {
+        e.preventDefault();
+      }
+      this.handleMouseDown(e.button);
+    }, { capture: true });
 
     window.addEventListener('mouseup', (e) => {
-      this.mouseButtons.set(e.button, false);
-    });
+      this.handleMouseUp(e.button, e.buttons);
+    }, { capture: true });
 
-    // Reset keys on window blur
+    // Clear active & latched inputs on focus / pointer-lock loss so buttons never stick
     window.addEventListener('blur', () => {
-      this.keyState.clear();
-      this.mouseButtons.clear();
+      this.clearInputs();
     });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.clearInputs();
+    });
+    document.addEventListener('pointerlockchange', () => {
+      if (!document.pointerLockElement) this.clearInputs();
+    });
+  }
+
+  public handleKeyDown(code: string): void {
+    this.keyState.set(code, true);
+    this.pendingKeys.set(code, true);
+  }
+
+  public handleKeyUp(code: string): void {
+    this.keyState.set(code, false);
+  }
+
+  public handleMouseDown(button: number): void {
+    this.mouseButtons.set(button, true);
+    this.pendingMouseButtons.set(button, true);
+  }
+
+  public handleMouseUp(button: number, buttonsMask?: number): void {
+    this.mouseButtons.set(button, false);
+    if (typeof buttonsMask === 'number') {
+      if ((buttonsMask & 1) === 0) this.mouseButtons.set(0, false);
+      if ((buttonsMask & 2) === 0) this.mouseButtons.set(2, false);
+    }
+  }
+
+  public clearInputs(): void {
+    this.keyState.clear();
+    this.pendingKeys.clear();
+    this.mouseButtons.clear();
+    this.pendingMouseButtons.clear();
   }
 
   public isKeyDown(code: string): boolean {
-    return this.keyState.get(code) === true;
+    return this.keyState.get(code) === true || this.pendingKeys.get(code) === true;
   }
 
   public isMouseDown(btn: number): boolean {
-    return this.mouseButtons.get(btn) === true;
+    return this.mouseButtons.get(btn) === true || this.pendingMouseButtons.get(btn) === true;
   }
 
   /**
@@ -121,6 +166,10 @@ export class InputSampler {
     if (this.isKeyDown('KeyQ')) btns |= BUTTONS.SLOWMO;
     if (this.isMouseDown(0)) btns |= BUTTONS.DEFLECT; // LMB = Katana Block / Parry
     if (this.isMouseDown(2)) btns |= BUTTONS.SLASH;   // RMB = Katana Attack
+
+    // Consume single-tick tap latches so quick taps never fire twice across frames
+    this.pendingKeys.clear();
+    this.pendingMouseButtons.clear();
 
     const y = InputSampler.quantizeYaw(liveYaw);
     const p = InputSampler.quantizePitch(livePitch);

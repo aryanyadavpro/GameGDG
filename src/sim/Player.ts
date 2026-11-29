@@ -40,6 +40,7 @@ export class Player {
   public grappleCooldownTimer = 0;
   public slowmoEnergyTicks = 54;
   public slashRecoveryTimer = 0;
+  public slashBufferTimer = 0;
 
   // Combat state (integer tick counters for determinism)
   public slashActiveTicks = 0;
@@ -128,6 +129,7 @@ export class Player {
     this.grappleCooldownTimer = 0;
     this.slowmoEnergyTicks = Math.round(Config.slowmoEnergy * Config.tickRate * Config.slowmoScale);
     this.slashRecoveryTimer = 0;
+    this.slashBufferTimer = 0;
     this.slashActiveTicks = 0;
     this.slashFromStartTicks = 0;
     this.slashComboIndex = 0;
@@ -188,6 +190,7 @@ export class Player {
     if (this.wallReattachTimer > 0) this.wallReattachTimer -= dt;
     if (this.wallCoyoteTimer > 0) this.wallCoyoteTimer -= dt;
     if (this.slashRecoveryTimer > 0) this.slashRecoveryTimer -= dt;
+    if (this.slashBufferTimer > 0) this.slashBufferTimer -= dt;
 
     if (this.slashActiveTicks > 0) this.slashActiveTicks--;
     if (this.slashFromStartTicks > 0) {
@@ -202,9 +205,13 @@ export class Player {
       this.jumpBufferTimer = Config.jumpBuffer;
     }
 
-    // Katana Attack initiation (RMB edge triggered)
+    // Katana Attack initiation (RMB edge triggered + 100ms input buffer)
     const slashJustPressed = (btns & BUTTONS.SLASH) !== 0 && (this.prevButtons & BUTTONS.SLASH) === 0;
-    if (slashJustPressed && this.slashRecoveryTimer <= 0) {
+    if (slashJustPressed) {
+      this.slashBufferTimer = 0.10;
+    }
+    if (this.slashBufferTimer > 0 && this.slashRecoveryTimer <= 0) {
+      this.slashBufferTimer = 0;
       this.slashActiveTicks = 6;
       this.slashFromStartTicks = 1;
       this.slashRecoveryTimer = Config.slashRecovery;

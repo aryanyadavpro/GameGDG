@@ -80,7 +80,10 @@ function main() {
 
   // 3. Pointer Lock & Right-Click Menu Prevention
   look.attach(renderer.domElement);
-  window.addEventListener('contextmenu', (e) => e.preventDefault());
+  const preventContextMenu = (e: Event) => e.preventDefault();
+  window.addEventListener('contextmenu', preventContextMenu, { capture: true });
+  document.addEventListener('contextmenu', preventContextMenu, { capture: true });
+  renderer.domElement.addEventListener('contextmenu', preventContextMenu);
 
   EventBus.on('PlayerSpawned', (p) => {
     look.yaw = p.yaw;

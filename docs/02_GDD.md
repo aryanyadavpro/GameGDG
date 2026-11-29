@@ -23,9 +23,9 @@ Player sprints, wall-runs along striped walls, kicks off with wall-jump, dashes 
 | Wall-jump | Space on wall | 45 degrees away from wall |
 | Dash | Shift | 8 m in 0.18 s, 1 air charge, 1.5 s cooldown; recharges on land or wall contact |
 | Grapple | E | 30 m range, 35 m/s pull to yellow anchors |
-| Slash | LMB | Short arc, kills in 1 hit, 0.35 s recovery |
-| Deflect | Slash timed | 150 ms window reflects bolts |
-| Sensory Boost | RMB (hold) | 0.3x time, 3 s energy, recharge 1 s per 2 s idle |
+| Katana Block / Parry | LMB | Guard against strikes & bolts; timed LMB parries enemy swings / reflects bolts at 1.5x speed |
+| Katana Attack (Slash) | RMB | Short arc, kills in 1 hit, 0.35 s recovery, deflects bolts cleanly |
+| Sensory Boost | Q (hold) | 0.3x time, 3 s energy, recharge 1 s per 2 s idle |
 | Restart | R | Back to last checkpoint |
 
 ## 5. Combat
