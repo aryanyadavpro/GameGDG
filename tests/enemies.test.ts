@@ -123,4 +123,67 @@ describe('Enemies & Katana Combat', () => {
     }
     expect(boltSpawned).toBe(true);
   });
+
+  it('LMB katana block parries timed swordsman strike and blocks sustained strikes safely', () => {
+    const world = setupArenaWorld();
+    world.enemies.addEnemy({
+      id: 'blade_parry',
+      type: 'swordsman',
+      posX: 0,
+      posY: 0,
+      posZ: 7.0,
+      yaw: Math.PI,
+      sectorId: 0,
+      fireOffset: 0
+    });
+
+    const dt = 1 / 60;
+    // Wait until enemy enters Attack state
+    let hitAttack = false;
+    for (let t = 0; t < 180; t++) {
+      world.snapshotPrev();
+      world.tick(makeFrame(BUTTONS.NONE, t), dt);
+      if (world.enemies.enemies[0].state === EnemyState.Attack) {
+        hitAttack = true;
+        // Engage LMB Block across the enemy swing ticks (<= 14 ticks timed parry!)
+        for (let k = 1; k <= 12; k++) {
+          world.snapshotPrev();
+          world.tick(makeFrame(BUTTONS.DEFLECT, t + k), dt);
+          if (world.enemies.enemies[0].state !== EnemyState.Attack) break;
+        }
+        break;
+      }
+    }
+    expect(hitAttack).toBe(true);
+    expect(world.player.deaths).toBe(0);
+    // Timed LMB parry kills or staggers enemy safely
+    expect([EnemyState.Dead, EnemyState.Recover]).toContain(world.enemies.enemies[0].state);
+  });
+
+  it('LMB sustained block destroys incoming drone bolt safely without player death', () => {
+    const world = setupArenaWorld();
+    world.enemies.addEnemy({
+      id: 'drone_block',
+      type: 'drone',
+      posX: 0,
+      posY: 1.5,
+      posZ: 0,
+      yaw: Math.PI,
+      sectorId: 0,
+      fireOffset: 0
+    });
+
+    const dt = 1 / 60;
+    let boltCleared = false;
+    // Hold LMB continuously (> 20 ticks before bolt arrives -> sustained block)
+    for (let t = 0; t < 200; t++) {
+      world.snapshotPrev();
+      world.tick(makeFrame(BUTTONS.DEFLECT, t), dt);
+      if (t > 90 && !world.enemies.projectiles[0].active) {
+        boltCleared = true;
+      }
+    }
+    expect(world.player.deaths).toBe(0);
+    expect(boltCleared).toBe(true);
+  });
 });

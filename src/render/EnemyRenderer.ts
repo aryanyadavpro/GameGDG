@@ -115,9 +115,26 @@ export class EnemyRenderer {
     EventBus.on('DeflectTriggered', (p) => {
       this.spawnBurst(p.posX, p.posY, p.posZ, 0x00f0ff, 20, 13.0);
     });
+    EventBus.on('BlockClashed', (p) => {
+      this.spawnBurst(p.posX, p.posY, p.posZ, 0xffaa20, 22, 12.0);
+    });
     EventBus.on('GlassBroken', (p) => {
       this.spawnBurst(p.posX, p.posY, p.posZ, 0x88f4ff, 28, 10.0);
     });
+  }
+
+  public clear(): void {
+    for (const vis of this.swordsmen.values()) {
+      this.scene.remove(vis.root);
+    }
+    this.swordsmen.clear();
+    for (const vis of this.drones.values()) {
+      this.scene.remove(vis.root);
+    }
+    this.drones.clear();
+    for (const b of this.boltMeshes) {
+      b.visible = false;
+    }
   }
 
   private spawnBurst(x: number, y: number, z: number, colorHex: number, count: number, speed: number): void {

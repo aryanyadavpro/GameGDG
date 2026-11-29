@@ -6,8 +6,7 @@ import { EventBus } from '../../core/EventBus';
 export class Hud {
   public root: HTMLElement;
 
-  // Cached DOM elements
-  private loopEl!: HTMLElement;
+  private levelBadgeEl!: HTMLElement;
   private timerEl!: HTMLElement;
   private speedValEl!: HTMLElement;
   private speedBarEl!: HTMLElement;
@@ -16,7 +15,9 @@ export class Hud {
   private slowmoBarEl!: HTMLElement;
   private dashPipEl!: HTMLElement;
   private dashTimerEl!: HTMLElement;
-  private slashStatusEl!: HTMLElement;
+  private blockCardEl!: HTMLElement;
+  private blockStatusEl!: HTMLElement;
+  private attackStatusEl!: HTMLElement;
   private grappleStatusEl!: HTMLElement;
   private grappleDistEl!: HTMLElement;
   private grappleBracketEl!: HTMLElement;
@@ -24,17 +25,16 @@ export class Hud {
   private sectorLabelEl!: HTMLElement;
   private cpLabelEl!: HTMLElement;
   private cpSegments: HTMLElement[] = [];
-  private ghostIcons: HTMLElement[] = [];
   private objectiveSubEl!: HTMLElement;
   private bannerEl!: HTMLElement;
 
-  // Cached previous values (DOM updates only on change)
   private prevSpeedStr = '';
   private prevStateStr = '';
   private prevTimerStr = '';
   private prevWallRunStr = '';
   private prevDashStr = '';
-  private prevSlashStr = '';
+  private prevAttackStr = '';
+  private prevBlockStr = '';
   private prevSlowmoPct = '';
   private prevSector = -1;
   private prevDeaths = -1;
@@ -60,11 +60,21 @@ export class Hud {
       }
     });
     EventBus.on('DeflectTriggered', () => {
-      this.showBanner('BOLT DEFLECTED', '#00F0FF');
+      this.showBanner('PERFECT PARRY // DEFLECTED', '#00F0FF');
+    });
+    EventBus.on('BlockClashed', () => {
+      this.showBanner('STRIKE BLOCKED', '#FFAA20', 0.9);
+    });
+    EventBus.on('PlayerDied', (p) => {
+      this.showBanner(`TERMINATED // ${p.cause}`, '#FF2E88', 1.6);
     });
     EventBus.on('SectorCleared', (p) => {
-      this.showBanner(`DHARMA ASCENT CLEARED // ${p.time.toFixed(2)}s [RANK ${p.rank}] // PRESS [R] TO REPLAY`, '#00F0FF', 8.0);
+      this.showBanner(`SECTOR CLEARED // ${p.time.toFixed(2)}s [RANK ${p.rank}] // PRESS [N] NEXT MAP OR [R] REPLAY`, '#00F0FF', 8.0);
     });
+  }
+
+  public setLevelTitle(title: string): void {
+    this.levelBadgeEl.textContent = title;
   }
 
   public showBanner(msg: string, color: string = '#00F0FF', duration: number = 2.0): void {
@@ -87,26 +97,18 @@ export class Hud {
 
       <!-- TOP BAR -->
       <header style="display:flex;align-items:flex-start;justify-content:space-between;position:relative;">
-        <!-- Top-Left: Loop & Ghost Row -->
-        <div style="display:flex;align-items:center;gap:14px;">
-          <div class="chamfer" style="background:var(--panel);border:1px solid var(--cyan);padding:8px 16px;box-shadow:var(--glow-cyan);">
-            <span id="hud-loop" style="font-family:var(--font-head);font-size:15px;font-weight:700;color:var(--cyan);letter-spacing:0.15em;">LOOP 01</span>
-          </div>
-          <div style="display:flex;gap:8px;background:var(--panel);border:1px solid rgba(124,141,168,0.3);padding:8px 12px;">
-            <span class="ghost-icon" style="color:rgba(124,141,168,0.4);font-family:var(--font-mono);font-size:13px;">G1</span>
-            <span class="ghost-icon" style="color:rgba(124,141,168,0.4);font-family:var(--font-mono);font-size:13px;">G2</span>
-            <span class="ghost-icon" style="color:rgba(124,141,168,0.4);font-family:var(--font-mono);font-size:13px;">G3</span>
-            <span class="ghost-icon" style="color:rgba(124,141,168,0.4);font-family:var(--font-mono);font-size:13px;">G4</span>
-          </div>
+        <!-- Top-Left: Map Title & Loop -->
+        <div class="chamfer" style="background:var(--panel);border:1px solid var(--cyan);padding:8px 16px;box-shadow:var(--glow-cyan);">
+          <span id="hud-level-badge" style="font-family:var(--font-head);font-size:14px;font-weight:700;color:var(--cyan);letter-spacing:0.15em;">01 // DHARMA ROOFTOPS</span>
         </div>
 
         <!-- Top-Center: Timer -->
         <div class="chamfer" style="background:rgba(5,11,19,0.88);border:1px solid rgba(124,141,168,0.4);padding:6px 28px;text-align:center;">
           <div id="hud-timer" style="font-family:var(--font-mono);font-size:32px;font-weight:700;letter-spacing:-0.02em;">00:00.00</div>
-          <div style="font-family:var(--font-mono);font-size:11px;color:var(--cyan);letter-spacing:0.12em;">DHARMA ASCENT // 60 HZ</div>
+          <div style="font-family:var(--font-mono);font-size:11px;color:var(--cyan);letter-spacing:0.12em;">60 HZ DETERMINISTIC</div>
         </div>
 
-        <!-- Top-Right: Sector Progress + Ghostrunner Objective Whisper Banner (Screenshot 2 style) -->
+        <!-- Top-Right: Sector Progress + Objective -->
         <div style="display:flex;flex-direction:column;align-items:flex-end;gap:10px;">
           <div class="chamfer" style="background:var(--panel);border:1px solid rgba(124,141,168,0.4);padding:10px 16px;width:250px;">
             <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:6px;font-weight:600;">
@@ -120,14 +122,14 @@ export class Hud {
             </div>
           </div>
 
-          <div style="background:linear-gradient(90deg, rgba(0,180,235,0.28), rgba(0,180,235,0.06));border-left:3px solid #00F0FF;padding:7px 14px;width:270px;">
+          <div style="background:linear-gradient(90deg, rgba(0,180,235,0.28), rgba(0,180,235,0.06));border-left:3px solid #00F0FF;padding:7px 14px;width:260px;">
             <div style="font-family:var(--font-head);font-size:13px;font-weight:700;color:#E8F1FF;letter-spacing:0.06em;">&gt;: Whisper in your head</div>
             <div id="hud-obj-sub" style="font-family:var(--font-mono);font-size:11px;color:#8CE8FF;margin-top:2px;">Ascend Dharma Rooftops</div>
           </div>
         </div>
       </header>
 
-      <!-- CENTER HUD: Reticle, Grapple Bracket & Status Banner -->
+      <!-- CENTER HUD: Reticle & Grapple Bracket -->
       <main style="position:relative;flex:1;display:flex;align-items:center;justify-content:center;">
         <div id="hud-banner" class="chamfer" style="position:absolute;top:16%;background:rgba(5,12,22,0.9);border:1px solid #00F0FF;padding:8px 22px;font-family:var(--font-head);font-size:16px;font-weight:700;letter-spacing:0.15em;opacity:0;transition:opacity 0.2s;"></div>
 
@@ -148,9 +150,25 @@ export class Hud {
       </main>
 
       <!-- BOTTOM BAR -->
-      <footer style="display:flex;align-items:flex-end;justify-content:space-between;gap:24px;">
-        <div style="display:flex;align-items:flex-end;gap:12px;">
-          <div class="chamfer" style="background:var(--panel);border:1px solid var(--cyan);padding:9px 11px;width:120px;box-shadow:var(--glow-cyan);">
+      <footer style="display:flex;align-items:flex-end;justify-content:space-between;gap:20px;">
+        <div style="display:flex;align-items:flex-end;gap:10px;">
+          <div id="block-card" class="chamfer" style="background:var(--panel);border:1px solid rgba(0,240,255,0.65);padding:9px 11px;width:116px;">
+            <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:600;margin-bottom:5px;">
+              <span style="color:var(--cyan);">BLOCK</span>
+              <span style="font-family:var(--font-mono);color:var(--cyan);">[LMB]</span>
+            </div>
+            <span id="block-status" style="font-family:var(--font-mono);font-size:12px;color:var(--text);">GUARD</span>
+          </div>
+
+          <div class="chamfer" style="background:var(--panel);border:1px solid rgba(255,46,136,0.6);padding:9px 11px;width:118px;">
+            <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:600;margin-bottom:5px;">
+              <span style="color:var(--magenta);">ATTACK</span>
+              <span style="font-family:var(--font-mono);color:var(--magenta);">[RMB]</span>
+            </div>
+            <span id="attack-status" style="font-family:var(--font-mono);font-size:12px;color:var(--text);">READY</span>
+          </div>
+
+          <div class="chamfer" style="background:var(--panel);border:1px solid var(--cyan);padding:9px 11px;width:116px;">
             <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:600;margin-bottom:5px;">
               <span style="color:var(--cyan);">DASH</span>
               <span style="font-family:var(--font-mono);color:var(--text);">[SHIFT]</span>
@@ -161,17 +179,7 @@ export class Hud {
             </div>
           </div>
 
-          <div class="chamfer" style="background:var(--panel);border:1px solid rgba(124,141,168,0.4);padding:9px 11px;width:130px;">
-            <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:600;margin-bottom:6px;">
-              <span>SLOW-MO</span>
-              <span style="font-family:var(--font-mono);color:var(--cyan);">[RMB]</span>
-            </div>
-            <div style="height:6px;background:var(--steel);width:100%;overflow:hidden;">
-              <div id="slowmo-bar" style="height:100%;background:var(--cyan);width:100%;box-shadow:var(--glow-cyan);"></div>
-            </div>
-          </div>
-
-          <div class="chamfer" style="background:var(--panel);border:1px solid rgba(230,255,0,0.6);padding:9px 11px;width:124px;">
+          <div class="chamfer" style="background:var(--panel);border:1px solid rgba(230,255,0,0.6);padding:9px 11px;width:118px;">
             <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:600;margin-bottom:5px;">
               <span style="color:var(--yellow);">GRAPPLE</span>
               <span style="font-family:var(--font-mono);color:var(--yellow);">[E]</span>
@@ -179,17 +187,19 @@ export class Hud {
             <span style="font-family:var(--font-mono);font-size:12px;color:var(--text-dim);" id="grapple-status">SCANNING</span>
           </div>
 
-          <div class="chamfer" style="background:var(--panel);border:1px solid rgba(255,46,136,0.55);padding:9px 11px;width:116px;">
-            <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:600;margin-bottom:5px;">
-              <span style="color:var(--magenta);">KATANA</span>
-              <span style="font-family:var(--font-mono);color:var(--magenta);">[LMB]</span>
+          <div class="chamfer" style="background:var(--panel);border:1px solid rgba(124,141,168,0.4);padding:9px 11px;width:118px;">
+            <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:600;margin-bottom:6px;">
+              <span>SLOW-MO</span>
+              <span style="font-family:var(--font-mono);color:var(--cyan);">[Q]</span>
             </div>
-            <span id="slash-status" style="font-family:var(--font-mono);font-size:12px;color:var(--text);">READY</span>
+            <div style="height:6px;background:var(--steel);width:100%;overflow:hidden;">
+              <div id="slowmo-bar" style="height:100%;background:var(--cyan);width:100%;box-shadow:var(--glow-cyan);"></div>
+            </div>
           </div>
         </div>
 
         <!-- Bottom-Right Physics Telemetry -->
-        <div class="chamfer" style="background:var(--panel);border:1px solid rgba(0,240,255,0.5);padding:12px 14px;width:320px;box-shadow:var(--glow-cyan);">
+        <div class="chamfer" style="background:var(--panel);border:1px solid rgba(0,240,255,0.5);padding:12px 14px;width:300px;">
           <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:6px;">
             <div>
               <span style="display:block;font-size:10px;font-weight:600;color:var(--text-dim);">SPEED</span>
@@ -215,7 +225,7 @@ export class Hud {
 
     document.body.appendChild(this.root);
 
-    this.loopEl = document.getElementById('hud-loop')!;
+    this.levelBadgeEl = document.getElementById('hud-level-badge')!;
     this.timerEl = document.getElementById('hud-timer')!;
     this.speedValEl = document.getElementById('hud-speed-val')!;
     this.speedBarEl = document.getElementById('hud-speed-bar')!;
@@ -224,7 +234,9 @@ export class Hud {
     this.slowmoBarEl = document.getElementById('slowmo-bar')!;
     this.dashPipEl = document.getElementById('dash-pip')!;
     this.dashTimerEl = document.getElementById('dash-timer')!;
-    this.slashStatusEl = document.getElementById('slash-status')!;
+    this.blockCardEl = document.getElementById('block-card')!;
+    this.blockStatusEl = document.getElementById('block-status')!;
+    this.attackStatusEl = document.getElementById('attack-status')!;
     this.grappleStatusEl = document.getElementById('grapple-status')!;
     this.grappleDistEl = document.getElementById('grapple-dist')!;
     this.grappleBracketEl = document.getElementById('grapple-bracket')!;
@@ -234,7 +246,6 @@ export class Hud {
     this.objectiveSubEl = document.getElementById('hud-obj-sub')!;
     this.bannerEl = document.getElementById('hud-banner')!;
     this.cpSegments = Array.from(this.root.querySelectorAll('.cp-seg'));
-    this.ghostIcons = Array.from(this.root.querySelectorAll('.ghost-icon'));
   }
 
   public flush(world: World, frameDt: number = 0.016): void {
@@ -247,7 +258,6 @@ export class Hud {
       }
     }
 
-    // 1. Timer
     const totalSecs = world.tickCount / 60.0;
     const mins = Math.floor(totalSecs / 60);
     const secs = (totalSecs % 60).toFixed(2);
@@ -257,7 +267,6 @@ export class Hud {
       this.prevTimerStr = timerStr;
     }
 
-    // 2. Speed & Speed Lines
     const speed = MathUtil.len3D(player.velX, player.velY, player.velZ);
     const speedStr = speed.toFixed(1);
     if (speedStr !== this.prevSpeedStr) {
@@ -268,13 +277,12 @@ export class Hud {
       this.prevSpeedStr = speedStr;
     }
 
-    // 3. State Tag
-    if (player.state !== this.prevStateStr) {
-      this.stateEl.textContent = player.state;
-      this.prevStateStr = player.state;
+    const stateDisplay = player.isCrouching && player.state === 'GROUNDED' ? 'CROUCH' : player.state;
+    if (stateDisplay !== this.prevStateStr) {
+      this.stateEl.textContent = stateDisplay;
+      this.prevStateStr = stateDisplay;
     }
 
-    // 4. Wall-Run Timer
     const wallRemaining = player.state === 'WALL-RUN' ? Math.max(0, Config.wallRunMax - player.wallRunTimer).toFixed(1) : Config.wallRunMax.toFixed(1);
     const wallStr = `${wallRemaining} s`;
     if (wallStr !== this.prevWallRunStr) {
@@ -282,7 +290,6 @@ export class Hud {
       this.prevWallRunStr = wallStr;
     }
 
-    // 5. Dash Status
     const dashStr = player.dashCooldownTimer <= 0 ? (player.dashAirCharges > 0 || player.isGrounded ? 'READY' : 'AIR 0') : player.dashCooldownTimer.toFixed(1) + 's';
     if (dashStr !== this.prevDashStr) {
       this.dashTimerEl.textContent = dashStr;
@@ -290,14 +297,20 @@ export class Hud {
       this.prevDashStr = dashStr;
     }
 
-    // 6. Slash Status
-    const slashStr = player.slashRecoveryTimer <= 0 ? 'READY' : 'RECOVER';
-    if (slashStr !== this.prevSlashStr) {
-      this.slashStatusEl.textContent = slashStr;
-      this.prevSlashStr = slashStr;
+    const blockStr = player.isBlocking ? (player.blockHeldTicks <= 14 ? 'PARRY!' : 'BLOCKING') : 'GUARD';
+    if (blockStr !== this.prevBlockStr) {
+      this.blockStatusEl.textContent = blockStr;
+      this.blockCardEl.style.borderColor = player.isBlocking ? '#E6FF00' : 'rgba(0,240,255,0.65)';
+      this.blockStatusEl.style.color = player.isBlocking ? '#E6FF00' : '#E8F1FF';
+      this.prevBlockStr = blockStr;
     }
 
-    // 7. Slow-Mo Bar
+    const attackStr = player.slashRecoveryTimer <= 0 ? 'READY' : 'SLASH';
+    if (attackStr !== this.prevAttackStr) {
+      this.attackStatusEl.textContent = attackStr;
+      this.prevAttackStr = attackStr;
+    }
+
     const maxEnergy = Math.round(Config.slowmoEnergy * Config.tickRate * Config.slowmoScale);
     const energyPct = `${Math.round((player.slowmoEnergyTicks / maxEnergy) * 100)}%`;
     if (energyPct !== this.prevSlowmoPct) {
@@ -305,14 +318,13 @@ export class Hud {
       this.prevSlowmoPct = energyPct;
     }
 
-    // 8. Sector & Ghost Pips
     if (world.currentSector !== this.prevSector) {
       this.prevSector = world.currentSector;
       const sNum = world.currentSector + 1;
       this.sectorLabelEl.textContent = `SECTOR ${sNum}/3`;
       this.cpLabelEl.textContent = `CP ${sNum}/3`;
       this.objectiveSubEl.textContent =
-        sNum === 1 ? 'Cross Dharma Rooftops' : sNum === 2 ? 'Breach Industrial Shaft' : 'Ascend Reactor Summit';
+        sNum === 1 ? 'Ascend Dharma Rooftops' : sNum === 2 ? 'Breach Industrial Shaft' : 'Clear Reactor Summit';
       for (let i = 0; i < this.cpSegments.length; i++) {
         this.cpSegments[i].style.background = i <= world.currentSector ? 'var(--cyan)' : 'var(--steel)';
       }
@@ -320,14 +332,8 @@ export class Hud {
 
     if (player.deaths !== this.prevDeaths) {
       this.prevDeaths = player.deaths;
-      this.loopEl.textContent = `LOOP ${(player.deaths + 1).toString().padStart(2, '0')}`;
-      for (let g = 0; g < this.ghostIcons.length; g++) {
-        const active = world.ghosts[g]?.recording !== null;
-        this.ghostIcons[g].style.color = active ? 'var(--cyan)' : 'rgba(124,141,168,0.4)';
-      }
     }
 
-    // 9. Grapple Bracket
     if (player.hasGrappleTarget) {
       if (!this.prevGrappleVisible) {
         this.grappleBracketEl.style.display = 'flex';

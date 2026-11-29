@@ -7,6 +7,13 @@ export default defineConfig({
   },
   build: {
     target: 'esnext',
-    assetsInlineLimit: 0
+    assetsInlineLimit: 0,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          three: ['three']
+        }
+      }
+    }
   }
 });

@@ -23,6 +23,7 @@ export class CyberKatana {
   private readonly slashDuration = 0.22;
   private isSlashing = false;
   private comboIndex = 0;
+  private blockRecoil = 0;
 
   // Sway & bobbing
   private bobTime = 0;
@@ -178,6 +179,12 @@ export class CyberKatana {
     EventBus.on('SlashFired', (p) => {
       this.triggerSlash(p.comboIndex);
     });
+    EventBus.on('BlockClashed', () => {
+      this.blockRecoil = 1.0;
+    });
+    EventBus.on('DeflectTriggered', () => {
+      this.blockRecoil = 1.0;
+    });
   }
 
   private buildCurvedBladeGeometry(): THREE.BufferGeometry {
@@ -316,20 +323,30 @@ export class CyberKatana {
     );
     this.targetRot.copy(this.restRot);
 
-    let targetEdgeOpacity = 0.16;
+    let targetEdgeOpacity = 0.08;
 
-    if (player.state === PlayerState.Slide) {
+    if (this.blockRecoil > 0) {
+      this.blockRecoil = Math.max(0, this.blockRecoil - safeDt * 7.5);
+    }
+
+    if (player.isBlocking) {
+      // Diagonal Samurai Katana Block / Parry Guard Pose
+      const kick = this.blockRecoil * 0.045;
+      this.targetPos.set(0.16 + this.swayX * 0.5, -0.18 + this.swayY * 0.5 - kick * 0.3, -0.33 + kick);
+      this.targetRot.set(0.14 - kick * 1.4, 0.16, -0.52 - kick * 0.8, 'YXZ');
+      targetEdgeOpacity = 0.65 + this.blockRecoil * 0.35;
+    } else if (player.state === PlayerState.Slide) {
       this.targetPos.set(0.22 + this.swayX, -0.27 + this.swayY, -0.34);
       this.targetRot.set(0.32, 0.36, 0.24, 'YXZ');
     } else if (player.state === PlayerState.WallRun) {
       const sideSign = player.wallSide === 'left' ? -1 : 1;
       this.targetPos.set(0.24 + sideSign * 0.04 + this.swayX, -0.18 + this.swayY, -0.39);
       this.targetRot.set(0.14, 0.25 + sideSign * 0.22, -sideSign * 0.28, 'YXZ');
-      targetEdgeOpacity = 0.42;
+      targetEdgeOpacity = 0.28;
     } else if (player.state === PlayerState.Dash) {
       this.targetPos.set(0.18, -0.16, -0.46);
       this.targetRot.set(0.08, -0.55, 0.12, 'YXZ');
-      targetEdgeOpacity = 0.85;
+      targetEdgeOpacity = 0.72;
     } else if (speed > 8.5) {
       // Sprinting slight forward tuck
       this.targetPos.y -= 0.015;

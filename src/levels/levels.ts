@@ -1,14 +1,14 @@
 import { World } from '../sim/World';
 import { SurfaceType } from '../sim/Collision';
 
-/**
- * Level 1: DHARMA ASCENT // 01
- * Twisted multi-elevation Ghostrunner-style cyberpunk course across 3 sectors:
- * - Sector 0: Rooftop Neon Alley, Pipe Slide, First Enforcer Swordsman, 90° Right Twin Billboard Wall-Run (+ lower recovery route)
- * - Sector 1: Industrial Dharma Bay, Timed Laser Gates, 2 Swordsmen + Drone, Vertical Launch Shaft, 90° Left S-Curve Canyon, Glass Shatter Dash
- * - Sector 2: Grapple Abyss, Paradox Ghost-Door & Exterior Bypass, Crumbling Catwalks, Laser Corridor, Skyline Wall-Run + Grapple Summit Finale
- */
-export function buildNeonArcology(world: World): void {
+export interface LevelDescriptor {
+  id: string;
+  name: string;
+  subtitle: string;
+  build: (world: World) => void;
+}
+
+function resetWorldForLevel(world: World): void {
   world.grid.clear();
   world.enemies.clear();
   world.switchPads.length = 0;
@@ -26,6 +26,16 @@ export function buildNeonArcology(world: World): void {
   world.decorSteamPipes.length = 0;
   world.decorBarrels.length = 0;
   world.decorCables.length = 0;
+  world.currentSector = 0;
+  world.tickCount = 0;
+  world.isLevelComplete = false;
+}
+
+/**
+ * Level 1: DHARMA ROOFTOPS // 01
+ */
+export function buildNeonArcology(world: World): void {
+  resetWorldForLevel(world);
 
   world.sectorSpawns = [
     { sectorId: 0, posX: 0, posY: 0.1, posZ: 0, yaw: 0 },
@@ -81,7 +91,8 @@ export function buildNeonArcology(world: World): void {
   world.decorBoxes.push(
     { x: 2.8, y: 0.63, z: -44.5, w: 2.4, h: 0.05, d: 3.4, kind: 'tarp' },
     { x: -3.6, y: 1.15, z: -48.5, w: 1.6, h: 1.1, d: 1.6, kind: 'crate' },
-    { x: -4.9, y: 1.35, z: -46.5, w: 0.08, h: 1.5, d: 15.5, kind: 'fence' }
+    { x: -4.9, y: 1.35, z: -46.5, w: 0.08, h: 1.5, d: 15.5, kind: 'fence' },
+    { x: 0, y: 1.35, z: -54.4, w: 9.8, h: 1.5, d: 0.08, kind: 'fence' }
   );
   world.decorBillboards.push(
     { x: 0, y: 5.2, z: -57.5, w: 4.8, h: 2.4, rotY: 0, kind: 'liquor' }
@@ -146,8 +157,8 @@ export function buildNeonArcology(world: World): void {
     isReached: false
   });
 
-  // Industrial Dharma Interior Walls & Pipes (Screenshot 2 & 3 atmosphere)
-  addBox(world, 's1_wall_west', 34.5, 5.0, -79, 1, 10, 52, 'wall');
+  // Industrial Dharma Interior Walls & Pipes (stop west wall at z=-98 so upper deck exits cleanly left!)
+  addBox(world, 's1_wall_west', 34.5, 5.0, -75.5, 1, 10, 45, 'wall');
   addBox(world, 's1_wall_east', 47.5, 5.0, -79, 1, 10, 52, 'wall');
   addBox(world, 's1_ceil_beam1', 41, 8.8, -60, 12, 1.2, 2.0, 'wall');
   addBox(world, 's1_ceil_beam2', 41, 8.8, -78, 12, 1.2, 2.0, 'wall');
@@ -163,15 +174,15 @@ export function buildNeonArcology(world: World): void {
   );
   world.decorBoxes.push(
     { x: 41, y: 1.02, z: -64, w: 0.7, h: 0.02, d: 16.0, kind: 'amberSlot' },
-    { x: 35.4, y: 7.4, z: -79, w: 0.6, h: 0.6, d: 48, kind: 'pipe' },
+    { x: 35.4, y: 7.4, z: -75.5, w: 0.6, h: 0.6, d: 44, kind: 'pipe' },
     { x: 46.6, y: 7.4, z: -79, w: 0.6, h: 0.6, d: 48, kind: 'pipe' }
   );
 
-  // Static High Laser (slide under! bottom at y = 2.35, 1.35m clearance above y = 1.0)
-  addKillBox(world, 's1_laser_slide', 41, 4.4, -64, 11.6, 4.1, 0.25);
+  // Static High Laser (crouch/slide under! bottom at y = 2.45 -> generous 1.45m clearance above y = 1.0)
+  addKillBox(world, 'laser_s1_slide', 41, 4.45, -64, 11.6, 4.0, 0.25);
 
-  // Timed Vertical Laser Gate at z = -70 (1.08s OFF, 0.92s ON)
-  addTimedLaser(world, 'tlaser_s1_1', 41, 2.8, -70, 11.6, 3.6, 0.25, 120, 55, 0);
+  // Timed Vertical Laser Gate at z = -70 (1.3s OFF window, 0.7s ON)
+  addTimedLaser(world, 'tlaser_s1_1', 41, 2.8, -70, 11.6, 3.6, 0.25, 120, 42, 0);
 
   // 1B: Combat Arena Bay after 3.5m hop (x: 34..48, z: -97.5..-77.5, top y = 1.2)
   addTopPlatform(world, 's1_arena', 41, 1.2, -87.5, 14, 1, 20);
@@ -386,8 +397,8 @@ export function buildNeonArcology(world: World): void {
   world.decorBoxes.push(
     { x: -42, y: 8.02, z: -201, w: 0.7, h: 0.02, d: 18, kind: 'amberSlot' }
   );
-  addTimedLaser(world, 'tlaser_s2_1', -42, 9.8, -197, 9.8, 3.6, 0.25, 110, 50, 0);
-  addKillBox(world, 's2_laser_slide', -42, 11.4, -204, 9.8, 4.1, 0.25);
+  addTimedLaser(world, 'tlaser_s2_1', -42, 9.8, -197, 9.8, 3.6, 0.25, 110, 40, 0);
+  addKillBox(world, 'laser_s2_slide', -42, 11.45, -204, 9.8, 4.0, 0.25);
 
   // Skyline Jump Pad -> High Wall-Run -> Grapple Anchor -> Summit Deck
   world.jumpPads.push({
@@ -619,3 +630,158 @@ function addCrumbling(
     isFallen: false
   });
 }
+
+/**
+ * Level 2: NEON SPINE // 02
+ * High-altitude cyberpunk skybridges, 4-wall twisted canyons, dual laser corridors, and swordsman ambushes.
+ */
+export function buildNeonSpine(world: World): void {
+  resetWorldForLevel(world);
+
+  world.sectorSpawns = [
+    { sectorId: 0, posX: 0, posY: 0.1, posZ: 0, yaw: 0 },
+    { sectorId: 1, posX: -28, posY: 4.1, posZ: -64, yaw: 0 },
+    { sectorId: 2, posX: 16, posY: 9.1, posZ: -130, yaw: 0 }
+  ];
+
+  // SECTOR 0: Rapid Rooftop Sprint -> 90° Left Canyon -> Vertical Jump Pad
+  addTopPlatform(world, 'l2_s0_start', 0, 0, -6, 10, 1, 18);
+  world.decorBoxes.push(
+    { x: -4.9, y: 0.75, z: -6, w: 0.08, h: 1.5, d: 17.5, kind: 'fence' },
+    { x: 4.9, y: 0.75, z: -6, w: 0.08, h: 1.5, d: 17.5, kind: 'fence' },
+    { x: 0, y: 0.015, z: -9, w: 0.7, h: 0.02, d: 5.0, kind: 'amberSlot' }
+  );
+  world.decorBillboards.push(
+    { x: -8, y: 6.0, z: -20, w: 9.0, h: 4.5, rotY: Math.PI * 0.2, kind: 'enhance' },
+    { x: 7, y: 5.0, z: -32, w: 4.8, h: 4.8, rotY: -Math.PI * 0.18, kind: 'bbq' }
+  );
+  world.decorPuddleGlows.push({ x: -1.8, y: 0, z: -10, w: 3.5, d: 5.0, color: 'red' });
+
+  // Crumbling step + Sword Duel platform
+  addCrumbling(world, 'l2_crumb0', 0, 0.2, -19.5, 6, 0.8, 6);
+  addTopPlatform(world, 'l2_s0_duel', 0, 0.4, -33, 12, 1, 16);
+  world.enemies.addEnemy({ id: 'l2_e1', type: 'swordsman', posX: -2, posY: 0.4, posZ: -32, yaw: Math.PI, sectorId: 0, fireOffset: 0 });
+  world.enemies.addEnemy({ id: 'l2_e2', type: 'swordsman', posX: 2.5, posY: 0.4, posZ: -36, yaw: Math.PI, sectorId: 0, fireOffset: 15 });
+
+  // 90° LEFT TURN (-X) through twin parallel wall-runs
+  addBox(world, 'l2_wr1', -12.5, 3.0, -39.0, 14, 8, 1, 'wallrun');
+  addBox(world, 'l2_wr2', -22.5, 4.0, -32.5, 14, 8, 1, 'wallrun');
+  addTopPlatform(world, 'l2_s0_pad_land', -28, 1.0, -40, 10, 1, 12);
+  world.jumpPads.push({ id: 'l2_jp0', posX: -28, posY: 1.1, posZ: -44, sizeX: 3.5, sizeZ: 3.5, speed: 17.5 });
+
+  // Elevated Sector 1 entry (top y = 4.0)
+  addTopPlatform(world, 'l2_s1_entry', -28, 4.0, -58, 12, 1, 24);
+  world.checkpoints.push({ id: 'l2_cp1', sectorId: 0, posX: -28, posY: 6.0, posZ: -52, sizeX: 8, sizeY: 4, sizeZ: 1.5, isReached: false });
+
+  // SECTOR 1: Timed Laser Bay -> Glass Shatter Dash -> 90° Right Grapple Sweep
+  addBox(world, 'l2_s1_w1', -34.5, 7.5, -72, 1, 7, 32, 'wall');
+  addBox(world, 'l2_s1_w2', -21.5, 7.5, -72, 1, 7, 32, 'wall');
+  addTimedLaser(world, 'tlaser_l2_1', -28, 5.8, -73, 12, 3.6, 0.25, 100, 38, 0);
+  addKillBox(world, 'laser_l2_slide', -28, 7.45, -81, 12, 4.0, 0.25);
+  addTopPlatform(world, 'l2_s1_hall', -28, 4.0, -78, 12, 1, 18);
+
+  // Dash across 7.5m chasm through breakable glass onto Drone/Blade deck
+  addGlassPanel(world, 'l2_glass1', -28, 6.2, -91, 10, 4.4, 0.35);
+  addTopPlatform(world, 'l2_s1_deck', -28, 4.0, -104, 14, 1, 18);
+  world.enemies.addEnemy({ id: 'l2_e3', type: 'swordsman', posX: -26, posY: 4.0, posZ: -104, yaw: Math.PI, sectorId: 1, fireOffset: 0 });
+  world.enemies.addEnemy({ id: 'l2_e4', type: 'drone', posX: -31, posY: 7.5, posZ: -108, yaw: Math.PI, sectorId: 1, fireOffset: 20 });
+
+  // 90° RIGHT TURN (+X) via Grapple + Wall-Run Chain up to y = 9.0
+  world.grappleAnchors.push({ id: 'l2_a1', posX: -12, posY: 11.5, posZ: -106 });
+  addBox(world, 'l2_wr3', 0, 9.5, -102, 16, 8, 1, 'wallrun');
+  world.grappleAnchors.push({ id: 'l2_a2', posX: 12, posY: 14.0, posZ: -112 });
+  addTopPlatform(world, 'l2_s2_entry', 16, 9.0, -126, 12, 1, 22);
+  world.checkpoints.push({ id: 'l2_cp2', sectorId: 1, posX: 16, posY: 11.0, posZ: -122, sizeX: 8, sizeY: 4, sizeZ: 1.5, isReached: false });
+
+  // SECTOR 2: Twin Crumbling Chasm -> Summit Gauntlet
+  addCrumbling(world, 'l2_crumb1', 16, 9.0, -142.5, 6, 0.8, 6);
+  addCrumbling(world, 'l2_crumb2', 16, 9.0, -151.5, 6, 0.8, 6);
+  addTopPlatform(world, 'l2_s2_summit', 16, 9.0, -172, 16, 1, 28);
+  world.decorBoxes.push(
+    { x: 16, y: 9.02, z: -172, w: 0.9, h: 0.02, d: 22, kind: 'amberSlot' },
+    { x: 8.1, y: 9.75, z: -172, w: 0.08, h: 1.5, d: 27, kind: 'fence' },
+    { x: 23.9, y: 9.75, z: -172, w: 0.08, h: 1.5, d: 27, kind: 'fence' }
+  );
+  world.enemies.addEnemy({ id: 'l2_e5', type: 'swordsman', posX: 13, posY: 9.0, posZ: -168, yaw: Math.PI, sectorId: 2, fireOffset: 0 });
+  world.enemies.addEnemy({ id: 'l2_e6', type: 'swordsman', posX: 19, posY: 9.0, posZ: -172, yaw: Math.PI, sectorId: 2, fireOffset: 14 });
+  world.enemies.addEnemy({ id: 'l2_e7', type: 'drone', posX: 16, posY: 12.4, posZ: -176, yaw: Math.PI, sectorId: 2, fireOffset: 28 });
+
+  world.goal = { posX: 16, posY: 11.5, posZ: -183, radius: 3.0 };
+  world.grid.addCollider({
+    id: 'kill_void', type: 'box', minX: -200, minY: -45, minZ: -360, maxX: 200, maxY: -18, maxZ: 100, surface: 'floor', isKill: true
+  });
+}
+
+/**
+ * Level 3: CORE CITADEL // 03
+ * Vertical shaft climbs, switchback wall-run canyons, chained grapples, and final Enforcer Citadel.
+ */
+export function buildCoreCitadel(world: World): void {
+  resetWorldForLevel(world);
+
+  world.sectorSpawns = [
+    { sectorId: 0, posX: 0, posY: 0.1, posZ: 0, yaw: 0 },
+    { sectorId: 1, posX: 0, posY: 12.1, posZ: -62, yaw: 0 },
+    { sectorId: 2, posX: 28, posY: 16.1, posZ: -124, yaw: 0 }
+  ];
+
+  // SECTOR 0: Dual Vertical Lift Shaft (+6m -> +12m!)
+  addTopPlatform(world, 'l3_s0_start', 0, 0, -6, 10, 1, 18);
+  world.decorBoxes.push({ x: 0, y: 0.015, z: -8, w: 0.7, h: 0.02, d: 6.0, kind: 'amberSlot' });
+  world.decorBillboards.push({ x: 7, y: 7.0, z: -20, w: 9.0, h: 4.5, rotY: -Math.PI * 0.25, kind: 'kanjiOrange' });
+  world.jumpPads.push({ id: 'l3_jp1', posX: 0, posY: 0.1, posZ: -13, sizeX: 4, sizeZ: 4, speed: 20.5 });
+
+  // Mid Shaft Deck (top y = 6.0) + Swordsman
+  addTopPlatform(world, 'l3_s0_mid', 0, 6.0, -25, 12, 1, 16);
+  world.enemies.addEnemy({ id: 'l3_e1', type: 'swordsman', posX: 0, posY: 6.0, posZ: -26, yaw: Math.PI, sectorId: 0, fireOffset: 0 });
+  world.jumpPads.push({ id: 'l3_jp2', posX: 0, posY: 6.1, posZ: -31, sizeX: 4, sizeZ: 4, speed: 20.5 });
+
+  // High Shaft Deck (top y = 12.0) -> Breakable Glass -> CP1
+  addTopPlatform(world, 'l3_s0_high', 0, 12.0, -44, 12, 1, 16);
+  addGlassPanel(world, 'l3_glass0', 0, 14.2, -55, 10, 4.4, 0.35);
+  addTopPlatform(world, 'l3_s1_entry', 0, 12.0, -68, 12, 1, 20);
+  world.checkpoints.push({ id: 'l3_cp1', sectorId: 0, posX: 0, posY: 14.0, posZ: -60, sizeX: 8, sizeY: 4, sizeZ: 1.5, isReached: false });
+
+  // SECTOR 1: S-Curve Laser + Wall-Run Switchback (+X) -> Summit
+  addTimedLaser(world, 'tlaser_l3_1', 0, 13.8, -73, 11, 3.6, 0.25, 95, 36, 0);
+  addBox(world, 'l3_wr1', 10, 14.5, -84, 16, 8, 1, 'wallrun');
+  addBox(world, 'l3_wr2', 19, 16.5, -77.5, 16, 8, 1, 'wallrun');
+  world.grappleAnchors.push({ id: 'l3_a1', posX: 28, posY: 22.0, posZ: -94 });
+  addTopPlatform(world, 'l3_s2_entry', 28, 16.0, -118, 14, 1, 28);
+  world.checkpoints.push({ id: 'l3_cp2', sectorId: 1, posX: 28, posY: 18.0, posZ: -120, sizeX: 8, sizeY: 4, sizeZ: 1.5, isReached: false });
+
+  // SECTOR 2: Citadel Enforcer Gauntlet + Final Grapple Leap
+  addTopPlatform(world, 'l3_s2_bridge', 28, 16.0, -142, 10, 1, 16);
+  addKillBox(world, 'laser_l3_slide', 28, 19.45, -140, 10, 4.0, 0.25);
+  world.enemies.addEnemy({ id: 'l3_e2', type: 'swordsman', posX: 26, posY: 16.0, posZ: -145, yaw: Math.PI, sectorId: 2, fireOffset: 0 });
+  world.enemies.addEnemy({ id: 'l3_e3', type: 'drone', posX: 31, posY: 19.5, posZ: -148, yaw: Math.PI, sectorId: 2, fireOffset: 18 });
+
+  world.grappleAnchors.push({ id: 'l3_a2', posX: 28, posY: 23.0, posZ: -162 });
+  addTopPlatform(world, 'l3_s2_citadel', 28, 16.0, -184, 18, 1, 28);
+  world.decorBoxes.push(
+    { x: 28, y: 16.02, z: -184, w: 1.0, h: 0.02, d: 24, kind: 'amberSlot' },
+    { x: 19.1, y: 16.75, z: -184, w: 0.08, h: 1.5, d: 27, kind: 'fence' },
+    { x: 36.9, y: 16.75, z: -184, w: 0.08, h: 1.5, d: 27, kind: 'fence' }
+  );
+  world.enemies.addEnemy({ id: 'l3_e4', type: 'swordsman', posX: 24, posY: 16.0, posZ: -180, yaw: Math.PI, sectorId: 2, fireOffset: 0 });
+  world.enemies.addEnemy({ id: 'l3_e5', type: 'swordsman', posX: 32, posY: 16.0, posZ: -182, yaw: Math.PI, sectorId: 2, fireOffset: 12 });
+  world.enemies.addEnemy({ id: 'l3_e6', type: 'swordsman', posX: 28, posY: 16.0, posZ: -187, yaw: Math.PI, sectorId: 2, fireOffset: 24 });
+  world.enemies.addEnemy({ id: 'l3_e7', type: 'drone', posX: 28, posY: 19.5, posZ: -190, yaw: Math.PI, sectorId: 2, fireOffset: 30 });
+
+  world.goal = { posX: 28, posY: 18.5, posZ: -195, radius: 3.0 };
+  world.grid.addCollider({
+    id: 'kill_void', type: 'box', minX: -200, minY: -45, minZ: -360, maxX: 200, maxY: -18, maxZ: 100, surface: 'floor', isKill: true
+  });
+}
+
+export const LEVELS: readonly LevelDescriptor[] = [
+  { id: 'L1', name: '01 // DHARMA ROOFTOPS', subtitle: 'Rooftops, Pipe Slide & Wall-Run Chasm', build: buildNeonArcology },
+  { id: 'L2', name: '02 // NEON SPINE', subtitle: 'High-Altitude Switchbacks & Laser Hall', build: buildNeonSpine },
+  { id: 'L3', name: '03 // CORE CITADEL', subtitle: 'Vertical Launch Shafts & Enforcer Gauntlet', build: buildCoreCitadel }
+];
+
+export function buildLevel(world: World, levelIndex: number): void {
+  const safeIdx = Math.max(0, Math.min(LEVELS.length - 1, levelIndex));
+  LEVELS[safeIdx].build(world);
+}
+

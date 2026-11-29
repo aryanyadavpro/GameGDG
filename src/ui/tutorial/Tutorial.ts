@@ -1,192 +1,142 @@
 import { World } from '../../sim/World';
 import { PlayerState } from '../../sim/PlayerStates';
 
-export interface TutorialStep {
+interface BasicKeyHint {
   id: string;
   minX: number;
   maxX: number;
   minZ: number;
   maxZ: number;
-  tag: string;
-  keyChips: string[];
-  instruction: string;
-  tip: string;
-  accent: 'cyan' | 'yellow' | 'magenta';
-  isCompleted: boolean;
+  keys: string[];
+  label: string;
 }
 
+/**
+ * Minimal first-time-only key hint popups.
+ * Automatically disables permanently once first run completes or is unlocked.
+ */
 export class TutorialSystem {
   public root: HTMLElement;
-  private currentStepId: string | null = null;
+  public isEnabled = true;
+  private currentId: string | null = null;
+  private readonly seen = new Set<string>();
 
-  private readonly steps: TutorialStep[] = [
+  private readonly hints: BasicKeyHint[] = [
     {
-      id: 'step_move',
-      minX: -6, maxX: 6,
-      minZ: -14, maxZ: 4,
-      tag: 'DHARMA ROOFTOPS // KINETICS',
-      keyChips: ['W', 'A', 'S', 'D', 'SPACE'],
-      instruction: 'SPRINT ACROSS ROOFTOP AND JUMP CHASM',
-      tip: 'PRESS [SPACE] AT LEDGE FOR 2.2M APEX. COYOTE GRACE: 100 MS.',
-      accent: 'cyan',
-      isCompleted: false
+      id: 'h_move',
+      minX: -6, maxX: 6, minZ: -16, maxZ: 4,
+      keys: ['W A S D', 'SPACE'],
+      label: 'MOVE & JUMP'
     },
     {
-      id: 'step_slide',
-      minX: -6, maxX: 6,
-      minZ: -33, maxZ: -19,
-      tag: 'LOW CLEARANCE // CONDUIT',
-      keyChips: ['C'],
-      instruction: 'PRESS [C] WHILE RUNNING TO SLIDE UNDER PIPE GANTRY',
-      tip: 'SLIDE PROFILES TO 1.0M HEIGHT AND BOOSTS MOMENTUM.',
-      accent: 'cyan',
-      isCompleted: false
+      id: 'h_crouch',
+      minX: -6, maxX: 6, minZ: -33, maxZ: -19,
+      keys: ['C'],
+      label: 'CROUCH / SLIDE UNDER'
     },
     {
-      id: 'step_slash',
-      minX: -6, maxX: 6,
-      minZ: -54, maxZ: -38,
-      tag: 'COMBAT // ENFORCER BLADE',
-      keyChips: ['LMB', 'SHIFT'],
-      instruction: 'STRIKE WITH KATANA [LMB] OR DASH-SLASH [SHIFT] THROUGH ENFORCER',
-      tip: 'TIMED [LMB] DURING ENEMY RED TELEGRAPH PARRIES FOR INSTANT KILL.',
-      accent: 'magenta',
-      isCompleted: false
+      id: 'h_combat',
+      minX: -6, maxX: 6, minZ: -54, maxZ: -38,
+      keys: ['LMB', 'RMB'],
+      label: 'LMB BLOCK / PARRY  •  RMB ATTACK'
     },
     {
-      id: 'step_wallrun',
-      minX: 6, maxX: 35,
-      minZ: -51, maxZ: -41,
-      tag: '90° TURN // WALL-RUN CHAIN',
-      keyChips: ['W', 'SPACE'],
-      instruction: 'HOLD [W] TO WALL-RUN // [SPACE] TO WALL-JUMP TO OPPOSITE PANEL',
-      tip: 'WALL CONTACT REFILLS AIR-DASH [SHIFT] AND CARRIES YOU CLEANLY.',
-      accent: 'cyan',
-      isCompleted: false
+      id: 'h_wallrun',
+      minX: 6, maxX: 35, minZ: -51, maxZ: -41,
+      keys: ['W', 'SPACE'],
+      label: 'HOLD W ON WALL  •  SPACE TO WALL-JUMP'
     },
     {
-      id: 'step_lasers',
-      minX: 34, maxX: 48,
-      minZ: -76, maxZ: -58,
-      tag: 'SECTOR 01 // DHARMA BAY',
-      keyChips: ['C', 'RMB'],
-      instruction: 'SLIDE UNDER STATIC LASER // TIME THE PULSING GATE',
-      tip: 'HOLD [RMB] FOR SENSORY BOOST (0.3X SLOW-MO) TO READ PATTERNS.',
-      accent: 'magenta',
-      isCompleted: false
+      id: 'h_dash',
+      minX: -16, maxX: -4, minZ: -119, maxZ: -101,
+      keys: ['SHIFT'],
+      label: 'DASH OVER CHASM & SHATTER GLASS'
     },
     {
-      id: 'step_dash_glass',
-      minX: -16, maxX: -4,
-      minZ: -119, maxZ: -101,
-      tag: 'SHATTER // 7.5M CHASM',
-      keyChips: ['SHIFT'],
-      instruction: 'DASH [SHIFT] OVER CHASM AND SHATTER THE CYAN GLASS WALL',
-      tip: 'DASH REACHES 8M AND SLICES THROUGH GLASS AND ENEMIES.',
-      accent: 'yellow',
-      isCompleted: false
+      id: 'h_grapple',
+      minX: -17, maxX: -3, minZ: -153, maxZ: -131,
+      keys: ['E'],
+      label: 'GRAPPLE YELLOW ANCHOR'
     },
     {
-      id: 'step_grapple',
-      minX: -17, maxX: -3,
-      minZ: -153, maxZ: -131,
-      tag: 'TETHER // ABYSS CROSSING',
-      keyChips: ['E', 'SPACE'],
-      instruction: 'AIM AT YELLOW ANCHOR AND HOLD [E] TO GRAPPLE ACROSS',
-      tip: 'PRESS [SPACE] TO RELEASE WITH A 1.15X LAUNCH BOOST.',
-      accent: 'yellow',
-      isCompleted: false
-    },
-    {
-      id: 'step_ghost_door',
-      minX: -22, maxX: -2,
-      minZ: -172, maxZ: -154,
-      tag: 'PARADOX ENGINE // DUAL ROUTE',
-      keyChips: ['PAD', 'E'],
-      instruction: 'USE GHOST PAD TO HOLD DOOR — OR WALL-RUN LEFT EXTERIOR BYPASS',
-      tip: 'PAST RECORDED GHOSTS HOLD SWITCHES WHILE YOU SPRINT THROUGH.',
-      accent: 'cyan',
-      isCompleted: false
+      id: 'h_slowmo',
+      minX: 34, maxX: 48, minZ: -76, maxZ: -58,
+      keys: ['Q'],
+      label: 'SLOW-MO SENSORY BOOST'
     }
   ];
 
-  constructor() {
+  constructor(enabled: boolean = true) {
+    this.isEnabled = enabled;
     this.root = document.createElement('div');
     this.root.id = 'tutorial-root';
     this.root.style.cssText = `
       position: fixed;
-      bottom: 122px;
+      bottom: 96px;
       left: 50%;
       transform: translateX(-50%);
       pointer-events: none;
       z-index: 60;
-      transition: opacity 0.2s ease-out;
       opacity: 0;
+      transition: opacity 0.16s ease-out;
     `;
     document.body.appendChild(this.root);
   }
 
+  public setEnabled(enabled: boolean): void {
+    this.isEnabled = enabled;
+    if (!enabled) {
+      this.currentId = null;
+      this.root.style.opacity = '0';
+    }
+  }
+
   public update(world: World): void {
+    if (!this.isEnabled) return;
+
     const px = world.player.posX;
     const pz = world.player.posZ;
-    const state = world.player.state;
+    const st = world.player.state;
 
-    for (let i = 0; i < this.steps.length; i++) {
-      const s = this.steps[i];
-      if (s.id === 'step_slide' && state === PlayerState.Slide) s.isCompleted = true;
-      else if (s.id === 'step_wallrun' && state === PlayerState.WallRun) s.isCompleted = true;
-      else if (s.id === 'step_grapple' && state === PlayerState.Grapple) s.isCompleted = true;
-    }
+    // Auto-dismiss once the action is performed
+    if (st === PlayerState.Slide || world.player.isCrouching) this.seen.add('h_crouch');
+    if (st === PlayerState.WallRun) this.seen.add('h_wallrun');
+    if (st === PlayerState.Dash) this.seen.add('h_dash');
+    if (st === PlayerState.Grapple) this.seen.add('h_grapple');
+    if (world.player.isBlocking || world.player.slashActiveTicks > 0) this.seen.add('h_combat');
+    if (world.isSlowmoActive) this.seen.add('h_slowmo');
 
-    let activeStep: TutorialStep | null = null;
-    for (let i = 0; i < this.steps.length; i++) {
-      const s = this.steps[i];
-      if (px >= s.minX && px <= s.maxX && pz >= s.minZ && pz <= s.maxZ) {
-        activeStep = s;
+    let active: BasicKeyHint | null = null;
+    for (let i = 0; i < this.hints.length; i++) {
+      const h = this.hints[i];
+      if (this.seen.has(h.id)) continue;
+      if (px >= h.minX && px <= h.maxX && pz >= h.minZ && pz <= h.maxZ) {
+        active = h;
         break;
       }
     }
 
-    if (!activeStep) {
-      if (this.currentStepId !== null) {
-        this.currentStepId = null;
+    if (!active) {
+      if (this.currentId !== null) {
+        this.currentId = null;
         this.root.style.opacity = '0';
       }
       return;
     }
 
-    if (this.currentStepId !== activeStep.id) {
-      this.currentStepId = activeStep.id;
-      this.renderStep(activeStep);
-    }
-  }
-
-  private renderStep(step: TutorialStep): void {
-    const color = step.accent === 'yellow' ? '#E6FF00' : step.accent === 'magenta' ? '#FF2E88' : '#00F0FF';
-    const glow = step.accent === 'yellow' ? 'var(--glow-yellow)' : step.accent === 'magenta' ? 'var(--glow-magenta)' : 'var(--glow-cyan)';
-
-    let keyChipsHtml = '';
-    for (let i = 0; i < step.keyChips.length; i++) {
-      keyChipsHtml += `<span style="background:rgba(255,255,255,0.08);border:1px solid ${color};padding:2px 7px;font-family:var(--font-mono);font-size:12px;font-weight:700;color:#E8F1FF;margin-right:6px;">[${step.keyChips[i]}]</span>`;
-    }
-
-    this.root.innerHTML = `
-      <div class="chamfer" style="
-        background: rgba(8, 16, 28, 0.88);
-        border: 1px solid ${color};
-        box-shadow: ${glow};
-        padding: 12px 24px;
-        min-width: 440px;
-        max-width: 600px;
-        text-align: center;
-      ">
-        <div style="font-family:var(--font-mono);font-size:11px;font-weight:700;letter-spacing:0.16em;color:${color};margin-bottom:4px;">${step.tag}</div>
-        <div style="font-family:var(--font-head);font-size:16px;font-weight:700;color:#E8F1FF;letter-spacing:0.10em;margin-bottom:4px;">
-          ${keyChipsHtml} ${step.instruction}
+    if (this.currentId !== active.id) {
+      this.currentId = active.id;
+      let keysHtml = '';
+      for (let i = 0; i < active.keys.length; i++) {
+        keysHtml += `<span style="border:1px solid #00F0FF;background:rgba(0,240,255,0.14);color:#00F0FF;padding:2px 8px;font-family:var(--font-mono);font-size:12px;font-weight:700;margin-right:6px;">${active.keys[i]}</span>`;
+      }
+      this.root.innerHTML = `
+        <div class="chamfer" style="background:rgba(5,12,22,0.86);border:1px solid rgba(0,240,255,0.65);padding:8px 16px;display:flex;align-items:center;gap:8px;white-space:nowrap;">
+          ${keysHtml}
+          <span style="font-family:var(--font-head);font-size:13px;font-weight:700;letter-spacing:0.12em;color:#E8F1FF;">${active.label}</span>
         </div>
-        <div style="font-family:var(--font-mono);font-size:11px;color:var(--text-dim);">${step.tip}</div>
-      </div>
-    `;
-    this.root.style.opacity = '1';
+      `;
+      this.root.style.opacity = '1';
+    }
   }
 }

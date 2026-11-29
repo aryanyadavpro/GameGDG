@@ -18,6 +18,7 @@ export interface GhostSwitchPad {
   posZ: number;
   radius: number;
   isHeld: boolean;
+  latchTicks?: number;
 }
 
 export interface GhostDoor {
@@ -325,6 +326,10 @@ export class World {
       const dz = this.player.posZ - pad.posZ;
       if (Math.abs(this.player.posY - pad.posY) < 0.7 && (dx * dx + dz * dz) <= pad.radius * pad.radius) {
         held = true;
+        pad.latchTicks = 360; // Keep door open 6s so solo player can sprint right through
+      } else if (pad.latchTicks && pad.latchTicks > 0) {
+        pad.latchTicks--;
+        held = true;
       }
 
       if (!held) {
@@ -528,6 +533,11 @@ export class World {
     for (let gp = 0; gp < this.glassPanels.length; gp++) {
       this.glassPanels[gp].isBroken = false;
       this.grid.getCollider(this.glassPanels[gp].colliderIndex).isTrigger = false;
+    }
+
+    for (let p = 0; p < this.switchPads.length; p++) {
+      this.switchPads[p].latchTicks = 0;
+      this.switchPads[p].isHeld = false;
     }
 
     this.enemies.resetSector(this.currentSector);

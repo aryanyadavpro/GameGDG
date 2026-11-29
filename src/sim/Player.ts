@@ -24,6 +24,7 @@ export class Player {
 
   public state: PlayerState = PlayerState.Airborne;
   public isGrounded = false;
+  public isCrouching = false;
   public currentHeight = 1.8;
   public eyeHeight = 1.6;
 
@@ -37,14 +38,19 @@ export class Player {
   public dashCooldownTimer = 0;
   public dashAirCharges = 1;
   public grappleCooldownTimer = 0;
-  public slowmoEnergyTicks = 54; // 3s at 0.3x
+  public slowmoEnergyTicks = 54;
   public slashRecoveryTimer = 0;
 
   // Combat state (integer tick counters for determinism)
   public slashActiveTicks = 0;
   public slashFromStartTicks = 0;
   public slashComboIndex = 0;
+  public isBlocking = false;
+  public blockHeldTicks = 0;
   public prevButtons = 0;
+
+  // Jump cut flag (variable jump cut applied at most once per jump)
+  private jumpCutApplied = false;
 
   // Wall-run info
   public wallNormalX = 0;
@@ -75,7 +81,6 @@ export class Player {
   public wallRunTotalTime = 0;
   public grapplesUsed = 0;
 
-  // Internal scratch flag for wallrun touch during moveAndCollide
   private touchedWallrunIdx = -1;
 
   // Pre-allocated event payloads (zero hot-loop GC)
@@ -106,6 +111,7 @@ export class Player {
 
     this.state = PlayerState.Airborne;
     this.isGrounded = false;
+    this.isCrouching = false;
     this.currentHeight = Config.standHeight;
     this.eyeHeight = 1.6;
 
@@ -125,7 +131,10 @@ export class Player {
     this.slashActiveTicks = 0;
     this.slashFromStartTicks = 0;
     this.slashComboIndex = 0;
+    this.isBlocking = false;
+    this.blockHeldTicks = 0;
     this.prevButtons = 0;
+    this.jumpCutApplied = false;
     this.wallReattachTimer = 0;
     this.touchedWallrunIdx = -1;
   }
@@ -148,7 +157,6 @@ export class Player {
     let wishX = 0;
     let wishZ = 0;
 
-    // Standard FPS movement (W = forward along look yaw = -Z at yaw=0)
     if (btns & BUTTONS.FWD) {
       wishX -= sinY;
       wishZ -= cosY;
@@ -194,17 +202,28 @@ export class Player {
       this.jumpBufferTimer = Config.jumpBuffer;
     }
 
-    // Slash initiation (edge triggered on LMB)
+    // Katana Attack initiation (RMB edge triggered)
     const slashJustPressed = (btns & BUTTONS.SLASH) !== 0 && (this.prevButtons & BUTTONS.SLASH) === 0;
     if (slashJustPressed && this.slashRecoveryTimer <= 0) {
-      this.slashActiveTicks = 6; // 100ms active katana arc
-      this.slashFromStartTicks = 1; // 1..9 = deflect window (150ms)
+      this.slashActiveTicks = 6;
+      this.slashFromStartTicks = 1;
       this.slashRecoveryTimer = Config.slashRecovery;
       this.slashComboIndex = this.slashComboIndex ^ 1;
+      this.isBlocking = false;
+      this.blockHeldTicks = 0;
       if (!this.isGhost) {
         this.slashPayload.comboIndex = this.slashComboIndex;
         EventBus.emit('SlashFired', this.slashPayload);
       }
+    }
+
+    // Katana Block / Parry (LMB held, paused during active attack swing)
+    if ((btns & BUTTONS.DEFLECT) !== 0 && this.slashActiveTicks === 0) {
+      this.isBlocking = true;
+      this.blockHeldTicks++;
+    } else {
+      this.isBlocking = false;
+      this.blockHeldTicks = 0;
     }
 
     // Slow-mo energy management (integer tick budget)
@@ -243,8 +262,17 @@ export class Player {
         this.dashTimer = Config.dashTime;
         this.dashCooldownTimer = Config.dashCooldown;
         this.preDashSpeed = currentSpeed2D;
-        this.currentHeight = Config.standHeight;
-        this.eyeHeight = 1.6;
+
+        // Only expand to standing collider height if headroom is clear and not holding crouch
+        if (!(btns & BUTTONS.SLIDE) && this.hasHeadroomToStand(grid)) {
+          this.isCrouching = false;
+          this.currentHeight = Config.standHeight;
+          this.eyeHeight = 1.6;
+        } else {
+          this.isCrouching = true;
+          this.currentHeight = Config.slideHeight;
+          this.eyeHeight = 0.8;
+        }
 
         if (!this.isGrounded) {
           this.dashAirCharges--;
@@ -299,6 +327,7 @@ export class Player {
         this.velZ *= Config.grappleReleaseBoost;
         this.grappleCooldownTimer = Config.grappleCooldown;
         this.jumpBufferTimer = 0;
+        this.jumpCutApplied = false;
         if (!this.isGhost) EventBus.emit('GrappleReleased', this.emptyPayload);
       } else {
         const pullDirX = dx / dist;
@@ -317,6 +346,9 @@ export class Player {
       this.wallRunTimer += dt;
       this.wallRunTotalTime += dt;
       this.dashAirCharges = Config.dashAirCharges;
+      this.isCrouching = false;
+      this.currentHeight = Config.standHeight;
+      this.eyeHeight = 1.6;
 
       const col = this.wallColIndex >= 0 && this.wallColIndex < grid.count ? grid.getCollider(this.wallColIndex) : null;
       const radius = Config.capsuleRadius;
@@ -338,14 +370,12 @@ export class Player {
         }
       }
 
-      // Seamless chaining onto adjacent wallrun panel if current panel ended horizontally
       if (wallEnded && ((btns & BUTTONS.FWD) || wishLen > 0.1) && this.wallRunTimer < Config.wallRunMax) {
         if (this.tryAttachWallRun(frame, grid, false)) {
           wallEnded = false;
         }
       }
 
-      // Wall-jump check
       if (this.jumpBufferTimer > 0) {
         this.executeWallJump();
       } else if (this.wallRunTimer >= Config.wallRunMax || (!(btns & BUTTONS.FWD) && wishLen < 0.1) || (btns & BUTTONS.SLIDE) || wallEnded) {
@@ -354,14 +384,12 @@ export class Player {
         this.wallCoyoteTimer = 0.14;
         if (!this.isGhost) EventBus.emit('WallRunEnded', this.emptyPayload);
       } else {
-        // Maintain smooth Ghostrunner glide speed along wall
         const holdSpeed = Math.max(currentSpeed2D, Config.wallRunSpeed);
         this.velX = this.wallAlongX * holdSpeed;
         this.velZ = this.wallAlongZ * holdSpeed;
         this.velY -= Config.gravity * Config.wallRunGravityScale * dt;
         if (this.velY < -1.0) this.velY = -1.0;
 
-        // Snap position cleanly against wall face to prevent drift/jitter
         if (col) {
           if (this.wallNormalX !== 0) {
             this.posX = (this.wallNormalX > 0 ? col.maxX : col.minX) + this.wallNormalX * (radius + 0.02);
@@ -372,50 +400,70 @@ export class Player {
         }
       }
     } else if (this.state === PlayerState.Slide) {
-      // SLIDE active state
+      // SLIDE active state (apply gravity cleanly if sliding off a ledge!)
       this.slideTimer += dt;
+      this.isCrouching = true;
       this.currentHeight = Config.slideHeight;
       this.eyeHeight = 0.8;
+
+      if (!this.isGrounded) {
+        this.velY -= Config.gravity * dt;
+      }
 
       this.velX *= Math.max(0, 1.0 - Config.slideFriction * dt);
       this.velZ *= Math.max(0, 1.0 - Config.slideFriction * dt);
 
-      if (this.jumpBufferTimer > 0 && this.isGrounded) {
-        if (this.hasHeadroomToStand(grid)) {
-          this.jumpBufferTimer = 0;
-          this.coyoteTimer = 0;
-          this.state = PlayerState.Airborne;
-          this.velY = Math.sqrt(2 * Config.gravity * Config.jumpHeight) * 1.1;
+      if (this.jumpBufferTimer > 0 && (this.isGrounded || this.coyoteTimer > 0)) {
+        const clearStand = this.hasHeadroomToStand(grid);
+        this.jumpBufferTimer = 0;
+        this.coyoteTimer = 0;
+        this.jumpCutApplied = false;
+        this.state = PlayerState.Airborne;
+        this.velY = Math.sqrt(2 * Config.gravity * Config.jumpHeight) * (clearStand ? 1.1 : 0.75);
+        if (clearStand && !(btns & BUTTONS.SLIDE)) {
+          this.isCrouching = false;
           this.currentHeight = Config.standHeight;
           this.eyeHeight = 1.6;
-          this.isGrounded = false;
-          if (!this.isGhost) {
-            EventBus.emit('SlideEnded', this.emptyPayload);
-            this.jumpPayload.isWallJump = false;
-            EventBus.emit('JumpStarted', this.jumpPayload);
-          }
         }
+        this.isGrounded = false;
+        if (!this.isGhost) {
+          EventBus.emit('SlideEnded', this.emptyPayload);
+          this.jumpPayload.isWallJump = false;
+          EventBus.emit('JumpStarted', this.jumpPayload);
+        }
+      } else if (!this.isGrounded && this.coyoteTimer <= 0) {
+        // Slid off a ledge cleanly into Airborne (stay crouched if C held or ceiling low)
+        this.state = PlayerState.Airborne;
+        if (!(btns & BUTTONS.SLIDE) && this.hasHeadroomToStand(grid)) {
+          this.isCrouching = false;
+          this.currentHeight = Config.standHeight;
+          this.eyeHeight = 1.6;
+        }
+        if (!this.isGhost) EventBus.emit('SlideEnded', this.emptyPayload);
       } else if (this.slideTimer >= Config.slideMax || currentSpeed2D < 4.0 || !(btns & BUTTONS.SLIDE)) {
-        if (this.hasHeadroomToStand(grid)) {
+        if (!(btns & BUTTONS.SLIDE) && this.hasHeadroomToStand(grid)) {
+          this.isCrouching = false;
           this.currentHeight = Config.standHeight;
           this.eyeHeight = 1.6;
           this.state = this.isGrounded ? PlayerState.Grounded : PlayerState.Airborne;
           if (!this.isGhost) EventBus.emit('SlideEnded', this.emptyPayload);
         } else {
-          // Stay crouched under low ceiling and keep creeping at minimum slide speed
-          if (wishLen > 0.1 && currentSpeed2D < 5.0) {
-            this.velX = wishX * 5.0;
-            this.velZ = wishZ * 5.0;
-          }
+          // Transition seamlessly to grounded crouch walk (under ceiling or C held)
+          this.state = PlayerState.Grounded;
+          this.isCrouching = true;
+          this.currentHeight = Config.slideHeight;
+          this.eyeHeight = 0.8;
+          if (!this.isGhost) EventBus.emit('SlideEnded', this.emptyPayload);
         }
       }
     } else {
       // Grounded or Airborne movement
 
-      // Check SLIDE start
-      if ((btns & BUTTONS.SLIDE) && this.isGrounded && currentSpeed2D >= Config.slideMinSpeed) {
+      // Check SLIDE vs CROUCH start on ground
+      if ((btns & BUTTONS.SLIDE) && this.isGrounded && !this.isCrouching && currentSpeed2D >= Config.slideMinSpeed) {
         this.state = PlayerState.Slide;
         this.slideTimer = 0;
+        this.isCrouching = true;
         this.currentHeight = Config.slideHeight;
         this.eyeHeight = 0.8;
         const boost = Math.min(currentSpeed2D * Config.slideBoost, Config.sprintMax * 1.2);
@@ -430,9 +478,21 @@ export class Player {
         this.dashAirCharges = Config.dashAirCharges;
         this.wallCoyoteTimer = 0;
 
+        // Crouch state management while grounded (works at any speed!)
+        if ((btns & BUTTONS.SLIDE) || !this.hasHeadroomToStand(grid)) {
+          this.isCrouching = true;
+          this.currentHeight = Config.slideHeight;
+          this.eyeHeight = 0.8;
+        } else {
+          this.isCrouching = false;
+          this.currentHeight = Config.standHeight;
+          this.eyeHeight = 1.6;
+        }
+
+        const moveMaxSpeed = this.isCrouching ? 5.5 : Config.runSpeed;
         if (wishLen > 0.01) {
-          const targetVelX = wishX * Config.runSpeed;
-          const targetVelZ = wishZ * Config.runSpeed;
+          const targetVelX = wishX * moveMaxSpeed;
+          const targetVelZ = wishZ * moveMaxSpeed;
           this.velX = MathUtil.approach(this.velX, targetVelX, Config.groundAccel * dt);
           this.velZ = MathUtil.approach(this.velZ, targetVelZ, Config.groundAccel * dt);
         } else {
@@ -446,10 +506,18 @@ export class Player {
         }
 
         if (this.jumpBufferTimer > 0 && this.coyoteTimer > 0) {
+          const clearStand = this.hasHeadroomToStand(grid);
           this.jumpBufferTimer = 0;
           this.coyoteTimer = 0;
+          this.jumpCutApplied = false;
           this.state = PlayerState.Airborne;
           this.velY = Math.sqrt(2 * Config.gravity * Config.jumpHeight) - 0.5 * Config.gravity * dt;
+          if (!clearStand) {
+            this.velY *= 0.6;
+            this.isCrouching = true;
+            this.currentHeight = Config.slideHeight;
+            this.eyeHeight = 0.8;
+          }
           this.isGrounded = false;
           if (!this.isGhost) {
             this.jumpPayload.isWallJump = false;
@@ -460,7 +528,17 @@ export class Player {
         // Airborne state
         this.state = PlayerState.Airborne;
 
-        // Air control (Quake-style limited add)
+        // Air crouch: keep capsule tucked if C held or ceiling is low
+        if ((btns & BUTTONS.SLIDE) || !this.hasHeadroomToStand(grid)) {
+          this.isCrouching = true;
+          this.currentHeight = Config.slideHeight;
+          this.eyeHeight = 0.8;
+        } else {
+          this.isCrouching = false;
+          this.currentHeight = Config.standHeight;
+          this.eyeHeight = 1.6;
+        }
+
         if (wishLen > 0.01) {
           const a = Config.airAccel * dt;
           const curAlongWish = this.velX * wishX + this.velZ * wishZ;
@@ -469,19 +547,19 @@ export class Player {
           this.velZ += wishZ * add;
         }
 
-        // Gravity
         this.velY -= Config.gravity * dt;
 
-        // Variable jump height cut when button released while ascending
-        if (!(btns & BUTTONS.JUMP) && this.velY > 0) {
-          this.velY *= 0.5;
+        // Variable jump height cut applied AT MOST ONCE per jump release while ascending
+        if (!(btns & BUTTONS.JUMP) && this.velY > 0 && !this.jumpCutApplied) {
+          this.velY *= 0.68;
+          this.jumpCutApplied = true;
         }
 
-        // Coyote jump or Wall-coyote jump while airborne
         if (this.jumpBufferTimer > 0) {
           if (this.coyoteTimer > 0) {
             this.jumpBufferTimer = 0;
             this.coyoteTimer = 0;
+            this.jumpCutApplied = false;
             this.velY = Math.sqrt(2 * Config.gravity * Config.jumpHeight) - 0.5 * Config.gravity * dt;
             if (!this.isGhost) {
               this.jumpPayload.isWallJump = false;
@@ -492,7 +570,6 @@ export class Player {
           }
         }
 
-        // Wall-run attach check (NOT blocked by wallReattachTimer globally — only per lastWallId!)
         if (((btns & BUTTONS.FWD) || wishLen > 0.1) && currentSpeed2D >= Config.wallRunMinSpeed) {
           this.tryAttachWallRun(frame, grid, true);
         }
@@ -510,11 +587,10 @@ export class Player {
       }
     }
 
-    // 5. Move & Collide (Axis-separated sweep with substeps + ledge mantle + glass break)
+    // 5. Move & Collide (Axis-separated sweep with floor-seam safety, ledge mantle, & glass break)
     this.touchedWallrunIdx = -1;
     this.moveAndCollide(dt, grid);
 
-    // Post-move wallrun catch: if player brushed directly against a wallrun surface during moveAndCollide
     if (this.state === PlayerState.Airborne && !this.isGrounded && this.touchedWallrunIdx >= 0 && ((btns & BUTTONS.FWD) || wishLen > 0.1)) {
       this.tryAttachWallRun(frame, grid, true);
     }
@@ -530,6 +606,10 @@ export class Player {
     this.jumpBufferTimer = 0;
     this.coyoteTimer = 0;
     this.wallCoyoteTimer = 0;
+    this.jumpCutApplied = false;
+    this.isCrouching = false;
+    this.currentHeight = Config.standHeight;
+    this.eyeHeight = 1.6;
     this.state = PlayerState.Airborne;
     const a = MathUtil.degToRad(Config.wallJumpAngle);
     const sinA = MathUtil.sin(a);
@@ -554,7 +634,7 @@ export class Player {
                this.posX + r, this.posY + Config.standHeight, this.posZ + r);
     for (let i = 0; i < grid.queryCount; i++) {
       const col = grid.getCollider(grid.queryResults[i]);
-      if (col.isTrigger || col.isKill) continue;
+      if (col.isTrigger) continue;
       if (this.posX + r > col.minX && this.posX - r < col.maxX &&
           this.posZ + r > col.minZ && this.posZ - r < col.maxZ &&
           this.posY + Config.standHeight > col.minY && this.posY + Config.slideHeight < col.maxY) {
@@ -647,6 +727,9 @@ export class Player {
       this.wallRunTimer = 0;
     }
     this.wallCoyoteTimer = 0;
+    this.isCrouching = false;
+    this.currentHeight = Config.standHeight;
+    this.eyeHeight = 1.6;
     this.lastWallId = col.id;
     this.wallColIndex = bestIdx;
     this.wallNormalX = bestNormX;
@@ -679,7 +762,7 @@ export class Player {
   private tryLedgeStepUp(targetTopY: number, grid: SpatialGrid): boolean {
     const r = Config.capsuleRadius;
     const h = this.currentHeight;
-    const newY = targetTopY + 0.01;
+    const newY = targetTopY + 0.005;
     grid.query(this.posX - r, newY, this.posZ - r,
                this.posX + r, newY + h, this.posZ + r);
     for (let i = 0; i < grid.queryCount; i++) {
@@ -691,7 +774,7 @@ export class Player {
         return false;
       }
     }
-    this.posY = newY;
+    this.posY = targetTopY;
     if (this.velY < 0) this.velY = 0;
     return true;
   }
@@ -733,7 +816,7 @@ export class Player {
         if (this.state === PlayerState.WallRun && col.id === this.lastWallId) continue;
 
         if (col.isKill) {
-          this.die(col.surface || 'HAZARD');
+          this.die(col.id.startsWith('laser_') ? 'LASER — CROUCH [C] UNDER' : col.id.startsWith('tlaser_') ? 'TIMED LASER GATE' : col.id === 'kill_void' ? 'VOID' : 'HAZARD');
           return;
         }
 
@@ -743,7 +826,13 @@ export class Player {
           if (this.tryBreakGlass(col)) continue;
 
           const stepDelta = col.maxY - this.posY;
-          if (stepDelta > 0 && stepDelta <= maxStep && this.velY >= -6.0) {
+          // Smooth coplanar floor seam tolerance (no stopping on flush seams)
+          if (stepDelta >= 0 && stepDelta <= 0.025) {
+            this.posY = col.maxY;
+            continue;
+          }
+          if ((col.surface === 'floor' || col.surface === 'crumbling') &&
+              stepDelta > 0.025 && stepDelta <= maxStep && this.velY >= -6.0) {
             if (this.tryLedgeStepUp(col.maxY, grid)) {
               continue;
             }
@@ -774,7 +863,7 @@ export class Player {
         if (this.state === PlayerState.WallRun && col.id === this.lastWallId) continue;
 
         if (col.isKill) {
-          this.die(col.surface || 'HAZARD');
+          this.die(col.id.startsWith('laser_') ? 'LASER — CROUCH [C] UNDER' : col.id.startsWith('tlaser_') ? 'TIMED LASER GATE' : col.id === 'kill_void' ? 'VOID' : 'HAZARD');
           return;
         }
 
@@ -784,7 +873,12 @@ export class Player {
           if (this.tryBreakGlass(col)) continue;
 
           const stepDelta = col.maxY - this.posY;
-          if (stepDelta > 0 && stepDelta <= maxStep && this.velY >= -6.0) {
+          if (stepDelta >= 0 && stepDelta <= 0.025) {
+            this.posY = col.maxY;
+            continue;
+          }
+          if ((col.surface === 'floor' || col.surface === 'crumbling') &&
+              stepDelta > 0.025 && stepDelta <= maxStep && this.velY >= -6.0) {
             if (this.tryLedgeStepUp(col.maxY, grid)) {
               continue;
             }
@@ -813,7 +907,7 @@ export class Player {
         if (col.isTrigger) continue;
 
         if (col.isKill) {
-          this.die(col.surface || 'HAZARD');
+          this.die(col.id.startsWith('laser_') ? 'LASER — CROUCH [C] UNDER' : col.id.startsWith('tlaser_') ? 'TIMED LASER GATE' : col.id === 'kill_void' ? 'VOID' : 'HAZARD');
           return;
         }
 
@@ -836,7 +930,7 @@ export class Player {
   }
 
   private checkGrounded(grid: SpatialGrid): void {
-    if (this.state === PlayerState.WallRun) {
+    if (this.state === PlayerState.WallRun || this.velY > 0.5) {
       this.isGrounded = false;
       return;
     }

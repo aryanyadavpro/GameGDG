@@ -85,6 +85,7 @@ export class EnemyManager {
     wasParry: false
   };
   private readonly deflectPayload = { posX: 0, posY: 0, posZ: 0 };
+  private readonly clashPayload = { posX: 0, posY: 0, posZ: 0 };
 
   constructor() {
     for (let i = 0; i < MAX_PROJECTILES; i++) {
@@ -283,13 +284,14 @@ export class EnemyManager {
       p.posZ = nextZ;
 
       if (p.owner === 1) {
-        // Enemy bolt: check player deflect FIRST
+        // Enemy bolt: check player Katana Block / Deflect FIRST
         const pdx = p.posX - player.posX;
         const pdy = p.posY - playerEyeY;
         const pdz = p.posZ - player.posZ;
         const pDist = MathUtil.len3D(pdx, pdy, pdz);
 
-        if (isDeflecting && pDist <= 2.75) {
+        const canParryReflect = (isDeflecting || (player.isBlocking && player.blockHeldTicks <= 14)) && pDist <= 2.75;
+        if (canParryReflect) {
           p.owner = 0;
           const speed = MathUtil.len3D(p.velX, p.velY, p.velZ) * 1.5;
           p.velX = lookDirX * speed;
@@ -300,6 +302,16 @@ export class EnemyManager {
           this.deflectPayload.posY = p.posY;
           this.deflectPayload.posZ = p.posZ;
           EventBus.emit('DeflectTriggered', this.deflectPayload);
+          continue;
+        }
+
+        // Sustained LMB Block intercepts and destroys bolt safely
+        if (player.isBlocking && pDist <= 2.45) {
+          p.active = false;
+          this.clashPayload.posX = p.posX;
+          this.clashPayload.posY = p.posY;
+          this.clashPayload.posZ = p.posZ;
+          EventBus.emit('BlockClashed', this.clashPayload);
           continue;
         }
 
@@ -418,8 +430,23 @@ export class EnemyManager {
           const curDx = player.posX - e.posX;
           const curDz = player.posZ - e.posZ;
           const curDist = MathUtil.len2D(curDx, curDz);
-          if (curDist <= 1.75 && Math.abs(player.posY - e.posY) <= 1.8) {
+          if (curDist <= 1.85 && Math.abs(player.posY - e.posY) <= 1.8) {
             e.didHitPlayerThisAttack = true;
+            if (player.isBlocking) {
+              if (player.blockHeldTicks <= 14) {
+                // Timed LMB Parry kills the attacker cleanly
+                this.killEnemy(e, true);
+                return;
+              }
+              // Sustained LMB Block deflects the sword strike and staggers attacker open
+              e.state = EnemyState.Recover;
+              e.stateTicks = -24;
+              this.clashPayload.posX = (player.posX + e.posX) * 0.5;
+              this.clashPayload.posY = player.posY + 1.25;
+              this.clashPayload.posZ = (player.posZ + e.posZ) * 0.5;
+              EventBus.emit('BlockClashed', this.clashPayload);
+              return;
+            }
             player.die('ENFORCER BLADE');
             return;
           }

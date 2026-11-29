@@ -11,9 +11,43 @@ import { Hud } from './ui/hud/Hud';
 import { TutorialSystem } from './ui/tutorial/Tutorial';
 import { GameLoop } from './core/Loop';
 import { EventBus } from './core/EventBus';
-import { buildNeonArcology } from './levels/levels';
+import { LEVELS, buildLevel } from './levels/levels';
+
+const STORAGE_KEY = 'ghostloop_progress_v1';
+
+interface ProgressState {
+  tutorialDone: boolean;
+  unlockedAll: boolean;
+}
+
+function loadProgress(): ProgressState {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<ProgressState>;
+      return {
+        tutorialDone: parsed.tutorialDone === true,
+        unlockedAll: parsed.unlockedAll === true
+      };
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return { tutorialDone: false, unlockedAll: false };
+}
+
+function saveProgress(state: ProgressState): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 function main() {
+  const progress = loadProgress();
+  let currentLevelIdx = 0;
+
   // 1. Core Systems Initialization
   const renderer = new GameRenderer();
   document.body.appendChild(renderer.domElement);
@@ -29,13 +63,22 @@ function main() {
   const input = new InputSampler();
   const audio = new AudioEngine();
   const hud = new Hud();
-  const tutorial = new TutorialSystem();
+  const tutorial = new TutorialSystem(!progress.tutorialDone);
 
-  // 2. Build Twisted Level 1: Dharma Ascent
-  buildNeonArcology(world);
-  levelBuilder.build(world);
+  const switchLevel = (idx: number) => {
+    currentLevelIdx = Math.max(0, Math.min(LEVELS.length - 1, idx));
+    buildLevel(world, currentLevelIdx);
+    levelBuilder.build(world);
+    const sp = world.getSectorSpawn(0);
+    world.respawnAt(sp.posX, sp.posY, sp.posZ, sp.yaw);
+    hud.setLevelTitle(LEVELS[currentLevelIdx].name);
+    renderer.renderer.compile(renderer.scene, camera.camera);
+  };
 
-  // 3. Attach Pointer Lock & Prevent Right-Click Menu for Slow-Mo
+  // 2. Build Initial Level
+  switchLevel(0);
+
+  // 3. Pointer Lock & Right-Click Menu Prevention
   look.attach(renderer.domElement);
   window.addEventListener('contextmenu', (e) => e.preventDefault());
 
@@ -44,7 +87,18 @@ function main() {
     look.pitch = 0;
   });
 
-  // Lightweight PerfOverlay toggled with Backtick (`)
+  // Unlock all levels & disable tutorial popups permanently once Level 1 is cleared
+  EventBus.on('SectorCleared', () => {
+    if (!progress.unlockedAll || !progress.tutorialDone) {
+      progress.unlockedAll = true;
+      progress.tutorialDone = true;
+      saveProgress(progress);
+      tutorial.setEnabled(false);
+      renderLevelButtons();
+    }
+  });
+
+  // PerfOverlay toggled with Backtick (`)
   const perfBox = document.createElement('div');
   perfBox.style.cssText = 'position:fixed;top:12px;left:12px;z-index:200;background:rgba(5,10,18,0.88);border:1px solid #00F0FF;padding:8px 12px;font-family:var(--font-mono);font-size:11px;color:#00F0FF;display:none;pointer-events:none;line-height:1.45;';
   document.body.appendChild(perfBox);
@@ -53,43 +107,97 @@ function main() {
   let avgFrameMs = 16.6;
   let avgSimMs = 0.2;
 
-  const navBar = document.getElementById('ui-nav-bar');
-
-  // Click overlay to engage pointer lock & audio
+  // Start / Level Select Overlay
   const clickOverlay = document.createElement('div');
   clickOverlay.id = 'click-overlay';
   clickOverlay.style.cssText = `
     position: fixed; inset: 0; z-index: 100;
     display: flex; flex-direction: column; align-items: center; justify-content: center;
-    background: rgba(4,12,22,0.72);
-    cursor: pointer; font-family: var(--font-head);
+    background: rgba(4,12,22,0.78);
+    font-family: var(--font-head);
   `;
   clickOverlay.innerHTML = `
     <h1 style="font-size: 56px; font-weight: 700; color: #E8F1FF; letter-spacing: 0.15em; text-shadow: -2px 0 #00F0FF, 2px 0 #FF2E88, 0 0 18px rgba(0,240,255,0.6);">GHOSTLOOP</h1>
-    <p style="font-family: var(--font-mono); font-size: 13px; color: #00F0FF; letter-spacing: 0.18em; margin-top: 8px;">DHARMA ASCENT // EVERY DEATH LEAVES A GHOST.</p>
-    <div class="chamfer" style="margin-top: 28px; border: 1px solid #00F0FF; background: rgba(0,240,255,0.16); padding: 14px 32px; color: #00F0FF; box-shadow: 0 0 16px rgba(0,240,255,0.5);">
-      <span style="font-size: 18px; font-weight: 700; letter-spacing: 0.15em;">CLICK TO ENGAGE // LOCK MOUSE</span>
-    </div>
-    <div style="margin-top: 22px; font-family: var(--font-mono); font-size: 12px; color: #9BB0CE; text-align:center; line-height:1.8;">
-      [WASD] MOVE &nbsp;|&nbsp; [SPACE] JUMP / WALL-JUMP &nbsp;|&nbsp; [SHIFT] DASH &nbsp;|&nbsp; [C] SLIDE &nbsp;|&nbsp; [E] GRAPPLE<br/>
-      [LMB] KATANA SLASH / PARRY &nbsp;|&nbsp; [RMB] SLOW-MO &nbsp;|&nbsp; [R] RESTART &nbsp;|&nbsp; [B] BLOOM &nbsp;|&nbsp; [\`] PERF
+    <p id="overlay-sub" style="font-family: var(--font-mono); font-size: 13px; color: #00F0FF; letter-spacing: 0.16em; margin-top: 6px;">DHARMA ASCENT // CYBERPUNK PARKOUR-SLASHER</p>
+    <div id="level-cards" style="display:flex;gap:12px;margin-top:24px;flex-wrap:wrap;justify-content:center;"></div>
+    <button id="engage-btn" class="chamfer" style="margin-top: 24px; border: 1px solid #00F0FF; background: rgba(0,240,255,0.18); padding: 14px 36px; color: #00F0FF; box-shadow: 0 0 16px rgba(0,240,255,0.5); cursor:pointer; font-family:var(--font-head); font-size:18px; font-weight:700; letter-spacing:0.15em;">
+      ENGAGE // PLAY SECTOR
+    </button>
+    <button id="unlock-btn" style="margin-top: 12px; border: 1px solid rgba(230,255,0,0.45); background: rgba(230,255,0,0.08); padding: 6px 14px; color: #E6FF00; cursor:pointer; font-family:var(--font-mono); font-size:11px; letter-spacing:0.1em;">
+      UNLOCK ALL LEVELS &amp; FREE PLAY
+    </button>
+    <div style="margin-top: 20px; font-family: var(--font-mono); font-size: 12px; color: #9BB0CE; text-align:center; line-height:1.8;">
+      [WASD] MOVE &nbsp;|&nbsp; [SPACE] JUMP / WALL-JUMP &nbsp;|&nbsp; [C] CROUCH / SLIDE &nbsp;|&nbsp; [SHIFT] DASH &nbsp;|&nbsp; [E] GRAPPLE<br/>
+      [LMB] KATANA BLOCK / PARRY &nbsp;|&nbsp; [RMB] KATANA ATTACK &nbsp;|&nbsp; [Q] SLOW-MO &nbsp;|&nbsp; [R] RESTART &nbsp;|&nbsp; [N] NEXT MAP
     </div>
   `;
   document.body.appendChild(clickOverlay);
 
-  clickOverlay.addEventListener('click', () => {
+  const levelCardsEl = document.getElementById('level-cards')!;
+  const engageBtn = document.getElementById('engage-btn')!;
+  const unlockBtn = document.getElementById('unlock-btn')!;
+
+  function renderLevelButtons() {
+    levelCardsEl.innerHTML = '';
+    for (let i = 0; i < LEVELS.length; i++) {
+      const lvl = LEVELS[i];
+      const unlocked = i === 0 || progress.unlockedAll;
+      const selected = i === currentLevelIdx;
+      const card = document.createElement('button');
+      card.className = 'chamfer';
+      card.style.cssText = `
+        width: 210px; padding: 12px 14px; text-align: left; cursor: ${unlocked ? 'pointer' : 'not-allowed'};
+        background: ${selected ? 'rgba(0,240,255,0.16)' : 'rgba(10,18,30,0.85)'};
+        border: 1px solid ${selected ? '#00F0FF' : unlocked ? 'rgba(124,141,168,0.45)' : 'rgba(124,141,168,0.2)'};
+        color: ${unlocked ? '#E8F1FF' : '#58677E'}; font-family: var(--font-head);
+      `;
+      card.innerHTML = `
+        <div style="font-size:12px;font-weight:700;letter-spacing:0.12em;color:${selected ? '#00F0FF' : unlocked ? '#E6FF00' : '#58677E'};">
+          ${unlocked ? (selected ? 'ACTIVE' : 'UNLOCKED') : 'LOCKED (CLEAR 01)'}
+        </div>
+        <div style="font-size:14px;font-weight:700;margin-top:4px;">${lvl.name}</div>
+        <div style="font-family:var(--font-mono);font-size:10px;color:#7C8DA8;margin-top:4px;">${lvl.subtitle}</div>
+      `;
+      if (unlocked) {
+        card.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          switchLevel(i);
+          renderLevelButtons();
+        });
+      }
+      levelCardsEl.appendChild(card);
+    }
+    unlockBtn.style.display = progress.unlockedAll ? 'none' : 'inline-block';
+  }
+
+  renderLevelButtons();
+
+  const engageGame = () => {
     audio.unlock();
     look.requestLock();
     clickOverlay.style.display = 'none';
-    if (navBar) navBar.style.display = 'none';
+  };
+
+  engageBtn.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    engageGame();
+  });
+
+  unlockBtn.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    progress.unlockedAll = true;
+    progress.tutorialDone = true;
+    saveProgress(progress);
+    tutorial.setEnabled(false);
+    renderLevelButtons();
   });
 
   look.onLockLost(() => {
+    renderLevelButtons();
     clickOverlay.style.display = 'flex';
-    if (navBar) navBar.style.display = 'flex';
   });
 
-  // Keyboard shortcuts: [R] Restart sector, [B] Toggle bloom, [`] PerfOverlay
+  // Keyboard shortcuts
   window.addEventListener('keydown', (e) => {
     if (e.code === 'KeyR') {
       if (world.isLevelComplete) {
@@ -98,8 +206,16 @@ function main() {
         world.tickCount = 0;
         for (const cp of world.checkpoints) cp.isReached = false;
       }
-      const spawn = world.getSectorSpawn(world.currentSector);
-      world.respawnAt(spawn.posX, spawn.posY, spawn.posZ, spawn.yaw);
+      const sp = world.getSectorSpawn(world.currentSector);
+      world.respawnAt(sp.posX, sp.posY, sp.posZ, sp.yaw);
+    } else if (e.code === 'KeyN' && progress.unlockedAll) {
+      switchLevel((currentLevelIdx + 1) % LEVELS.length);
+    } else if (e.code === 'Digit1') {
+      switchLevel(0);
+    } else if (e.code === 'Digit2' && progress.unlockedAll) {
+      switchLevel(1);
+    } else if (e.code === 'Digit3' && progress.unlockedAll) {
+      switchLevel(2);
     } else if (e.code === 'KeyB') {
       renderer.bloomEnabled = !renderer.bloomEnabled;
     } else if (e.code === 'Backquote') {
@@ -111,11 +227,6 @@ function main() {
   window.addEventListener('resize', () => {
     camera.onResize(window.innerWidth, window.innerHeight);
   });
-
-  // 4. Spawn & Warm-Up Compile
-  const spawn = world.getSectorSpawn(0);
-  world.respawnAt(spawn.posX, spawn.posY, spawn.posZ, spawn.yaw);
-  renderer.renderer.compile(renderer.scene, camera.camera);
 
   const loop = new GameLoop(
     world,

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { World } from '../src/sim/World';
-import { buildNeonArcology } from '../src/levels/levels';
+import { LEVELS, buildLevel, buildNeonArcology } from '../src/levels/levels';
 import { BUTTONS, InputFrame } from '../src/input/InputSampler';
 
 function makeFrame(buttons: number, tick: number): InputFrame {
@@ -14,54 +14,52 @@ function makeFrame(buttons: number, tick: number): InputFrame {
   };
 }
 
-describe('Level Integrity & Determinism (Dharma Ascent)', () => {
-  it('validates all spawns sit on solid ground with headroom and no nearby hazards/enemies', () => {
-    const world = new World();
-    buildNeonArcology(world);
+describe('Level Integrity & Determinism (All Unlocked Levels)', () => {
+  it('validates all spawns sit on solid ground with headroom and no nearby hazards/enemies across all 3 levels', () => {
+    for (let idx = 0; idx < LEVELS.length; idx++) {
+      const world = new World();
+      buildLevel(world, idx);
 
-    expect(world.sectorSpawns.length).toBeGreaterThanOrEqual(3);
-    expect(world.grid.count).toBeLessThan(2000);
-    expect(world.enemies.enemies.length).toBeGreaterThanOrEqual(5);
-    expect(world.enemies.enemies.length).toBeLessThan(60);
+      expect(world.sectorSpawns.length).toBeGreaterThanOrEqual(3);
+      expect(world.grid.count).toBeLessThan(2000);
+      expect(world.enemies.enemies.length).toBeGreaterThanOrEqual(5);
+      expect(world.enemies.enemies.length).toBeLessThan(60);
 
-    // Unique collider IDs
-    const colIds = new Set<string>();
-    for (let i = 0; i < world.grid.count; i++) {
-      const c = world.grid.getCollider(i);
-      expect(colIds.has(c.id)).toBe(false);
-      colIds.add(c.id);
-    }
-
-    // Verify every sector spawn sits safely on solid non-kill floor
-    for (const sp of world.sectorSpawns) {
-      let onFloor = false;
+      const colIds = new Set<string>();
       for (let i = 0; i < world.grid.count; i++) {
         const c = world.grid.getCollider(i);
-        if (c.isKill || c.isTrigger) continue;
-        if (sp.posX >= c.minX + 1.5 && sp.posX <= c.maxX - 1.5 &&
-            sp.posZ >= c.minZ + 1.5 && sp.posZ <= c.maxZ - 1.5 &&
-            Math.abs(sp.posY - c.maxY) <= 0.3) {
-          onFloor = true;
-          break;
+        expect(colIds.has(c.id)).toBe(false);
+        colIds.add(c.id);
+      }
+
+      for (const sp of world.sectorSpawns) {
+        let onFloor = false;
+        for (let i = 0; i < world.grid.count; i++) {
+          const c = world.grid.getCollider(i);
+          if (c.isKill || c.isTrigger) continue;
+          if (sp.posX >= c.minX + 1.5 && sp.posX <= c.maxX - 1.5 &&
+              sp.posZ >= c.minZ + 1.5 && sp.posZ <= c.maxZ - 1.5 &&
+              Math.abs(sp.posY - c.maxY) <= 0.3) {
+            onFloor = true;
+            break;
+          }
         }
-      }
-      expect(onFloor).toBe(true);
+        expect(onFloor).toBe(true);
 
-      // No kill box within 3m of spawn
-      for (let i = 0; i < world.grid.count; i++) {
-        const c = world.grid.getCollider(i);
-        if (!c.isKill || c.id === 'kill_void') continue;
-        const dx = Math.max(c.minX - sp.posX, 0, sp.posX - c.maxX);
-        const dy = Math.max(c.minY - sp.posY, 0, sp.posY - c.maxY);
-        const dz = Math.max(c.minZ - sp.posZ, 0, sp.posZ - c.maxZ);
-        expect(Math.hypot(dx, dy, dz)).toBeGreaterThan(3.0);
-      }
+        for (let i = 0; i < world.grid.count; i++) {
+          const c = world.grid.getCollider(i);
+          if (!c.isKill || c.id === 'kill_void') continue;
+          const dx = Math.max(c.minX - sp.posX, 0, sp.posX - c.maxX);
+          const dy = Math.max(c.minY - sp.posY, 0, sp.posY - c.maxY);
+          const dz = Math.max(c.minZ - sp.posZ, 0, sp.posZ - c.maxZ);
+          expect(Math.hypot(dx, dy, dz)).toBeGreaterThan(3.0);
+        }
 
-      // No enemy within 6m of spawn
-      for (const e of world.enemies.enemies) {
-        if (e.sectorId !== sp.sectorId) continue;
-        const dist = Math.hypot(e.spawnX - sp.posX, e.spawnZ - sp.posZ);
-        expect(dist).toBeGreaterThan(6.0);
+        for (const e of world.enemies.enemies) {
+          if (e.sectorId !== sp.sectorId) continue;
+          const dist = Math.hypot(e.spawnX - sp.posX, e.spawnZ - sp.posZ);
+          expect(dist).toBeGreaterThan(6.0);
+        }
       }
     }
   });
@@ -97,6 +95,43 @@ describe('Level Integrity & Determinism (Dharma Ascent)', () => {
     for (let i = 0; i < w1.enemies.enemies.length; i++) {
       expect(w1.enemies.enemies[i].state).toBe(w2.enemies.enemies[i].state);
       expect(w1.enemies.enemies[i].posX).toBe(w2.enemies.enemies[i].posX);
+    }
+  });
+
+  it('crouching passes cleanly under slide laser in Level 1 and all timed lasers cycle off/on', () => {
+    const world = new World();
+    buildNeonArcology(world);
+    // Spawn on Sector 1 entry facing laser_s1_slide at z=-64
+    const sp1 = world.getSectorSpawn(1);
+    world.respawnAt(sp1.posX, sp1.posY, sp1.posZ, sp1.yaw);
+
+    const dt = 1 / 60;
+    // Crouch-walk forward past z=-64 under laser_s1_slide
+    for (let t = 0; t < 110; t++) {
+      world.snapshotPrev();
+      world.tick(makeFrame(BUTTONS.FWD | BUTTONS.SLIDE, t), dt);
+    }
+    expect(world.player.deaths).toBe(0);
+    expect(world.player.posZ).toBeLessThan(-64.5);
+
+    // Verify all 3 levels have valid tlaser_ timed lasers cycling OFF cleanly
+    for (let idx = 0; idx < LEVELS.length; idx++) {
+      const w = new World();
+      buildLevel(w, idx);
+      const sp = w.getSectorSpawn(0);
+      w.respawnAt(sp.posX, sp.posY, sp.posZ, sp.yaw);
+      expect(w.timedLasers.length).toBeGreaterThan(0);
+
+      let sawOn = false;
+      let sawOff = false;
+      for (let t = 0; t < 130; t++) {
+        w.snapshotPrev();
+        w.tick(makeFrame(BUTTONS.NONE, t), dt);
+        if (w.timedLasers[0].isActive) sawOn = true;
+        else sawOff = true;
+      }
+      expect(sawOn).toBe(true);
+      expect(sawOff).toBe(true);
     }
   });
 });

@@ -278,4 +278,88 @@ describe('Player Physics & Movement', () => {
     }
     expect(attachedLeft).toBe(true);
   });
+
+  it('crouch works at any speed, respects ceiling headroom, and dash stays crouched under low pipe', () => {
+    const grid = createFloorGrid();
+    // Low pipe ceiling from y=1.25 to y=2.5 over z=-6..-12
+    grid.addCollider({
+      id: 'low_pipe',
+      type: 'box',
+      minX: -5,
+      minY: 1.25,
+      minZ: -12,
+      maxX: 5,
+      maxY: 2.5,
+      maxZ: -6,
+      surface: 'wall'
+    });
+
+    const player = new Player();
+    player.reset(0, 0, -4);
+    player.isGrounded = true;
+
+    const dt = 1 / 60;
+    // Crouch at zero/slow speed
+    player.tick(makeFrame(BUTTONS.SLIDE, 0), dt, grid);
+    expect(player.isCrouching).toBe(true);
+    expect(player.currentHeight).toBe(1.0);
+
+    // Move under low ceiling while crouched
+    for (let t = 1; t <= 40; t++) {
+      player.tick(makeFrame(BUTTONS.SLIDE | BUTTONS.FWD, t), dt, grid);
+    }
+    expect(player.posZ).toBeLessThan(-6);
+    expect(player.posZ).toBeGreaterThan(-12);
+
+    // Release C while still under ceiling -> stays crouched!
+    player.tick(makeFrame(BUTTONS.NONE, 41), dt, grid);
+    expect(player.currentHeight).toBe(1.0);
+
+    // Dash while under ceiling -> stays crouched cleanly without clipping head into ceiling!
+    player.tick(makeFrame(BUTTONS.DASH | BUTTONS.FWD, 42), dt, grid);
+    expect(player.state).toBe(PlayerState.Dash);
+    expect(player.currentHeight).toBe(1.0);
+  });
+
+  it('sliding off a ledge applies gravity and short jump tap still climbs cleanly', () => {
+    const grid = new SpatialGrid(4.0);
+    grid.addCollider({
+      id: 'tile_a', type: 'box', minX: -5, minY: -1, minZ: -5, maxX: 5, maxY: 0, maxZ: 5, surface: 'floor'
+    });
+    grid.addCollider({
+      id: 'tile_b', type: 'box', minX: -5, minY: -1, minZ: -15, maxX: 5, maxY: 0, maxZ: -5, surface: 'floor'
+    });
+
+    const player = new Player();
+    player.reset(0, 0, 0);
+    player.isGrounded = true;
+    const dt = 1 / 60;
+
+    // Sprint seamlessly across seam at z=-5 without halting
+    for (let t = 0; t < 45; t++) {
+      player.tick(makeFrame(BUTTONS.FWD, t), dt, grid);
+    }
+    expect(player.posZ).toBeLessThan(-5.2);
+    expect(player.velZ).toBeLessThan(-8.5);
+
+    // Slide off the edge at z=-15 -> must fall with gravity instead of floating
+    player.velZ = -13;
+    player.posZ = -14.8;
+    for (let t = 45; t < 65; t++) {
+      player.tick(makeFrame(BUTTONS.SLIDE | BUTTONS.FWD, t), dt, grid);
+    }
+    expect(player.posY).toBeLessThan(-0.1);
+    expect(player.velY).toBeLessThan(0);
+
+    // Short 1-tick jump tap reaches reasonable height (> 1.1m) because cut is applied only once
+    player.reset(0, 0, 0);
+    player.isGrounded = true;
+    player.tick(makeFrame(BUTTONS.JUMP, 0), dt, grid);
+    let maxY = 0;
+    for (let t = 1; t < 35; t++) {
+      player.tick(makeFrame(BUTTONS.NONE, t), dt, grid);
+      if (player.posY > maxY) maxY = player.posY;
+    }
+    expect(maxY).toBeGreaterThan(1.0);
+  });
 });

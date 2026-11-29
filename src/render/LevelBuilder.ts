@@ -42,13 +42,13 @@ function createWorldUVBox(
 
 export class LevelBuilder {
   public readonly scene: THREE.Scene;
+  public readonly levelGroup: THREE.Group;
   public readonly enemyRenderer: EnemyRenderer;
-  public readonly ghostMeshes: THREE.Mesh[] = [];
   public readonly doorMeshes: Map<string, THREE.Mesh> = new Map();
   public readonly padMeshes: Map<string, THREE.Mesh> = new Map();
   public readonly crumbMeshes: Map<string, THREE.Mesh> = new Map();
   public readonly glassMeshes: Map<string, THREE.Mesh> = new Map();
-  public readonly timedLaserMeshes: Map<string, THREE.Mesh> = new Map();
+  public readonly timedLaserMeshes: Map<string, THREE.Group> = new Map();
   public readonly grappleMeshes: THREE.Mesh[] = [];
 
   private readonly ventFans: THREE.Mesh[] = [];
@@ -70,7 +70,25 @@ export class LevelBuilder {
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
+    this.levelGroup = new THREE.Group();
+    this.scene.add(this.levelGroup);
     this.enemyRenderer = new EnemyRenderer(scene);
+  }
+
+  public clear(): void {
+    for (let i = this.levelGroup.children.length - 1; i >= 0; i--) {
+      const child = this.levelGroup.children[i];
+      this.levelGroup.remove(child);
+    }
+    this.doorMeshes.clear();
+    this.padMeshes.clear();
+    this.crumbMeshes.clear();
+    this.glassMeshes.clear();
+    this.timedLaserMeshes.clear();
+    this.grappleMeshes.length = 0;
+    this.ventFans.length = 0;
+    this.steamOrigins.length = 0;
+    this.enemyRenderer.clear();
   }
 
   private mergeAndAdd(geos: THREE.BufferGeometry[], mat: THREE.Material, castBorder: boolean = false): void {
@@ -79,16 +97,18 @@ export class LevelBuilder {
     for (let i = 0; i < geos.length; i++) geos[i].dispose();
     if (!merged) return;
     const mesh = new THREE.Mesh(merged, mat);
-    this.scene.add(mesh);
+    this.levelGroup.add(mesh);
 
     if (castBorder) {
       const edges = new THREE.EdgesGeometry(merged, 40);
       const lineMat = new THREE.LineBasicMaterial({ color: 0x00f0ff, transparent: true, opacity: 0.45 });
-      this.scene.add(new THREE.LineSegments(edges, lineMat));
+      this.levelGroup.add(new THREE.LineSegments(edges, lineMat));
     }
   }
 
   public build(world: World): void {
+    this.clear();
+
     // 1. Bucket static colliders by material and merge for minimum draw calls
     const floorGeos: THREE.BufferGeometry[] = [];
     const wallGeos: THREE.BufferGeometry[] = [];
@@ -112,7 +132,15 @@ export class LevelBuilder {
       if (col.surface === 'wallrun') {
         wallrunGeos.push(createWorldUVBox(cx, cy, cz, w, h, d, 5.0, 3.5));
       } else if (col.isKill) {
-        killGeos.push(createWorldUVBox(cx, cy, cz, w, h, d, 2.0, 2.0));
+        // Render laser kill barriers as 5 crisp thin horizontal beams so hallways & slide gaps stay clearly visible
+        const beamCount = 5;
+        for (let b = 0; b < beamCount; b++) {
+          const frac = (b + 0.5) / beamCount;
+          const by = col.minY + frac * h;
+          killGeos.push(createWorldUVBox(cx, by, cz, w, 0.08, 0.08, 2.0, 0.2));
+        }
+        // Bottom warning bar for slide-under lasers
+        killGeos.push(createWorldUVBox(cx, col.minY + 0.04, cz, w, 0.09, 0.09, 2.0, 0.2));
       } else if (col.surface === 'wall') {
         wallGeos.push(createWorldUVBox(cx, cy, cz, w, h, d, 4.5, 4.5));
       } else {
@@ -131,7 +159,7 @@ export class LevelBuilder {
     const voidMat = new THREE.MeshBasicMaterial({ color: 0x02060c });
     const voidMesh = new THREE.Mesh(voidGeo, voidMat);
     voidMesh.position.set(0, -34, -130);
-    this.scene.add(voidMesh);
+    this.levelGroup.add(voidMesh);
 
     // 2. Bucket static decor boxes from level design
     const amberSlotGeos: THREE.BufferGeometry[] = [];
@@ -170,7 +198,7 @@ export class LevelBuilder {
       const mesh = new THREE.Mesh(unitBox, Materials.ghostDoorCyan);
       mesh.scale.set(door.sizeX, door.sizeY, door.sizeZ);
       mesh.position.set(door.posX, door.posY, door.posZ);
-      this.scene.add(mesh);
+      this.levelGroup.add(mesh);
       this.doorMeshes.set(door.id, mesh);
     }
 
@@ -179,7 +207,7 @@ export class LevelBuilder {
       const mesh = new THREE.Mesh(cylGeo, Materials.ghostPadCyan);
       mesh.scale.set(pad.radius, 1, pad.radius);
       mesh.position.set(pad.posX, pad.posY, pad.posZ);
-      this.scene.add(mesh);
+      this.levelGroup.add(mesh);
       this.padMeshes.set(pad.id, mesh);
     }
 
@@ -188,7 +216,7 @@ export class LevelBuilder {
       const mesh = new THREE.Mesh(unitBox, Materials.crumblingPlatform);
       mesh.scale.set(col.maxX - col.minX, col.maxY - col.minY, col.maxZ - col.minZ);
       mesh.position.set(crumb.posX, (col.minY + col.maxY) * 0.5, crumb.posZ);
-      this.scene.add(mesh);
+      this.levelGroup.add(mesh);
       this.crumbMeshes.set(crumb.id, mesh);
     }
 
@@ -196,30 +224,37 @@ export class LevelBuilder {
       const mesh = new THREE.Mesh(unitBox, Materials.breakableGlass);
       mesh.scale.set(glass.sizeX, glass.sizeY, glass.sizeZ);
       mesh.position.set(glass.posX, glass.posY, glass.posZ);
-      this.scene.add(mesh);
+      this.levelGroup.add(mesh);
       this.glassMeshes.set(glass.id, mesh);
     }
 
     for (const laser of world.timedLasers) {
-      const mesh = new THREE.Mesh(unitBox, Materials.laserMagenta);
-      mesh.scale.set(laser.sizeX, laser.sizeY, laser.sizeZ);
-      mesh.position.set(laser.posX, laser.posY, laser.posZ);
-      this.scene.add(mesh);
-      this.timedLaserMeshes.set(laser.id, mesh);
+      const group = new THREE.Group();
+      const beamCount = 5;
+      for (let b = 0; b < beamCount; b++) {
+        const frac = (b + 0.5) / beamCount;
+        const beam = new THREE.Mesh(unitBox, Materials.laserMagenta);
+        beam.scale.set(laser.sizeX, 0.08, 0.08);
+        beam.position.set(0, -laser.sizeY * 0.5 + frac * laser.sizeY, 0);
+        group.add(beam);
+      }
+      group.position.set(laser.posX, laser.posY, laser.posZ);
+      this.levelGroup.add(group);
+      this.timedLaserMeshes.set(laser.id, group);
     }
 
     for (const jp of world.jumpPads) {
       const padMesh = new THREE.Mesh(unitBox, Materials.jumpPadCyan);
       padMesh.scale.set(jp.sizeX, 0.18, jp.sizeZ);
       padMesh.position.set(jp.posX, jp.posY, jp.posZ);
-      this.scene.add(padMesh);
+      this.levelGroup.add(padMesh);
     }
 
     const torusGeo = new THREE.TorusGeometry(0.62, 0.13, 8, 24);
     for (const anchor of world.grappleAnchors) {
       const mesh = new THREE.Mesh(torusGeo, Materials.grappleYellow);
       mesh.position.set(anchor.posX, anchor.posY, anchor.posZ);
-      this.scene.add(mesh);
+      this.levelGroup.add(mesh);
       this.grappleMeshes.push(mesh);
     }
 
@@ -229,7 +264,7 @@ export class LevelBuilder {
     tetherGeo.rotateX(Math.PI * 0.5);
     this.grappleTether = new THREE.Mesh(tetherGeo, Materials.grappleYellow);
     this.grappleTether.visible = false;
-    this.scene.add(this.grappleTether);
+    this.levelGroup.add(this.grappleTether);
 
     // Checkpoints (yellow arch frames)
     const cpGeos: THREE.BufferGeometry[] = [];
@@ -245,7 +280,7 @@ export class LevelBuilder {
     const goalGeo = new THREE.TorusGeometry(world.goal.radius, 0.28, 12, 32);
     this.goalMesh = new THREE.Mesh(goalGeo, Materials.goalRing);
     this.goalMesh.position.set(world.goal.posX, world.goal.posY, world.goal.posZ);
-    this.scene.add(this.goalMesh);
+    this.levelGroup.add(this.goalMesh);
 
     // 4. Build Dense Dharma Mega-City Skyline, Neon Signs, Industrial Props & Volumetric Shafts
     this.buildDharmaSkyline(world);
@@ -257,16 +292,6 @@ export class LevelBuilder {
 
     // 5. Build Enemy Rigs & Pooled Projectiles/Sparks
     this.enemyRenderer.build(world);
-
-    // 6. Build 5 Holographic Ghost Runner Meshes
-    const ghostGeo = new THREE.CapsuleGeometry(0.35, 1.1, 4, 12);
-    for (let g = 0; g < 5; g++) {
-      const ghostMat = Materials.createGhostMaterial(g === 0 ? 0xe6ff00 : 0x00f0ff);
-      const ghostMesh = new THREE.Mesh(ghostGeo, ghostMat);
-      ghostMesh.visible = false;
-      this.scene.add(ghostMesh);
-      this.ghostMeshes.push(ghostMesh);
-    }
   }
 
   private buildDharmaSkyline(world: World): void {
@@ -342,21 +367,21 @@ export class LevelBuilder {
       beaconInst.setMatrixAt(i, dummy.matrix);
     }
 
-    this.scene.add(towerInst);
-    this.scene.add(spireInst);
-    this.scene.add(beaconInst);
+    this.levelGroup.add(towerInst);
+    this.levelGroup.add(spireInst);
+    this.levelGroup.add(beaconInst);
 
-    // Floating holographic Dharma polyhedron in skyline
+    // Floating holographic Dharma polyhedron in distant skyline
     const holoGeo = new THREE.OctahedronGeometry(4.5, 1);
     const holoMat = new THREE.MeshBasicMaterial({
       color: 0x00f0ff,
       wireframe: true,
       transparent: true,
-      opacity: 0.55
+      opacity: 0.5
     });
     this.holoPolyhedron = new THREE.Mesh(holoGeo, holoMat);
-    this.holoPolyhedron.position.set(-22, 26, -85);
-    this.scene.add(this.holoPolyhedron);
+    this.holoPolyhedron.position.set(-42, 28, -90);
+    this.levelGroup.add(this.holoPolyhedron);
   }
 
   private buildDecorProps(world: World): void {
@@ -371,7 +396,7 @@ export class LevelBuilder {
       const mesh = new THREE.Mesh(new THREE.PlaneGeometry(bb.w, bb.h), mat);
       mesh.position.set(bb.x, bb.y, bb.z);
       mesh.rotation.y = bb.rotY;
-      this.scene.add(mesh);
+      this.levelGroup.add(mesh);
     }
 
     // 2. Wet Puddle Neon Reflections (Screenshot 1 red/pink/cyan puddle glow!)
@@ -382,7 +407,7 @@ export class LevelBuilder {
       );
       plane.rotation.x = -Math.PI * 0.5;
       plane.position.set(pg.x, pg.y + 0.015, pg.z);
-      this.scene.add(plane);
+      this.levelGroup.add(plane);
     }
 
     // 3. Industrial Exhaust Fan Vents (Screenshot 2)
@@ -391,7 +416,7 @@ export class LevelBuilder {
       const vent = new THREE.Mesh(ventGeo, Materials.ventGrille);
       vent.position.set(v.x, v.y, v.z);
       if (v.rotY !== undefined) vent.rotation.y = v.rotY;
-      this.scene.add(vent);
+      this.levelGroup.add(vent);
       this.ventFans.push(vent);
     }
 
@@ -408,16 +433,16 @@ export class LevelBuilder {
   }
 
   private buildVolumetricLightShafts(): void {
-    // Angled translucent cyan light beams slicing through the misty Dharma skyline
+    // Place atmospheric light beams strictly in exterior skyline abyss so corridors stay crystal clear
     const shaftGeos: THREE.BufferGeometry[] = [];
     const positions = [
-      { x: -12, y: 18, z: -20, rotZ: -0.28 },
-      { x: 32, y: 20, z: -78, rotZ: 0.25 },
-      { x: 2, y: 22, z: -135, rotZ: -0.22 },
-      { x: -28, y: 24, z: -225, rotZ: 0.26 }
+      { x: -58, y: 26, z: -25, rotZ: -0.25 },
+      { x: 72, y: 28, z: -85, rotZ: 0.24 },
+      { x: -64, y: 28, z: -155, rotZ: -0.22 },
+      { x: -82, y: 30, z: -245, rotZ: 0.24 }
     ];
     for (const p of positions) {
-      const g = new THREE.ConeGeometry(7.5, 42, 12, 1, true);
+      const g = new THREE.ConeGeometry(8.5, 48, 12, 1, true);
       g.rotateZ(p.rotZ);
       g.translate(p.x, p.y, p.z);
       shaftGeos.push(g);
@@ -462,7 +487,7 @@ export class LevelBuilder {
 
     this.rainParticles = new THREE.Points(rainGeo, rainMat);
     this.rainParticles.frustumCulled = false;
-    this.scene.add(this.rainParticles);
+    this.levelGroup.add(this.rainParticles);
   }
 
   private buildSteamSystem(world: World): void {
@@ -496,7 +521,7 @@ export class LevelBuilder {
     });
     this.steamParticles = new THREE.Points(steamGeo, steamMat);
     this.steamParticles.frustumCulled = false;
-    this.scene.add(this.steamParticles);
+    this.levelGroup.add(this.steamParticles);
   }
 
   public update(world: World, alpha: number, frameDt: number = 0.016): void {
@@ -612,23 +637,5 @@ export class LevelBuilder {
 
     // 7. Update Enemies, Projectiles, Sparks
     this.enemyRenderer.update(world, alpha, dt);
-
-    // 8. Update Holographic Ghost Runners
-    for (let g = 0; g < world.ghosts.length; g++) {
-      const ghost = world.ghosts[g];
-      const mesh = this.ghostMeshes[g];
-      if (mesh) {
-        if (ghost.isActive && ghost.recording && !ghost.isFinished && !ghost.isDiverged) {
-          mesh.visible = true;
-          const x = MathUtil.lerp(ghost.player.prevPosX, ghost.player.posX, alpha);
-          const y = MathUtil.lerp(ghost.player.prevPosY, ghost.player.posY, alpha) + ghost.player.currentHeight * 0.5;
-          const z = MathUtil.lerp(ghost.player.prevPosZ, ghost.player.posZ, alpha);
-          mesh.position.set(x, y, z);
-          (mesh.material as THREE.ShaderMaterial).uniforms.uTime.value = this.elapsed;
-        } else {
-          mesh.visible = false;
-        }
-      }
-    }
   }
 }
