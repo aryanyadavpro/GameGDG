@@ -39,8 +39,12 @@ export function buildNeonArcology(world: World): void {
 
   world.sectorSpawns = [
     { sectorId: 0, posX: 0, posY: 0.1, posZ: 0, yaw: 0 },
-    { sectorId: 1, posX: 41, posY: 1.1, posZ: -56, yaw: 0 },
-    { sectorId: 2, posX: -10, posY: 7.1, posZ: -127, yaw: 0 }
+    { sectorId: 1, posX: 0, posY: 0.7, posZ: -51.5, yaw: -Math.PI * 0.5 },
+    { sectorId: 2, posX: 41, posY: 1.1, posZ: -56.5, yaw: 0 },
+    { sectorId: 3, posX: 41, posY: 7.1, posZ: -103.5, yaw: Math.PI * 0.5 },
+    { sectorId: 4, posX: -10, posY: 7.1, posZ: -126.0, yaw: 0 },
+    { sectorId: 5, posX: -10, posY: 8.1, posZ: -178.5, yaw: 0 },
+    { sectorId: 6, posX: -42, posY: 15.1, posZ: -249.5, yaw: 0 }
   ];
 
   // ==================== SECTOR 0: Rooftop Neon Alley -> 90° Right Wall-Run ====================
@@ -103,10 +107,23 @@ export function buildNeonArcology(world: World): void {
     type: 'swordsman',
     posX: 0,
     posY: 0.6,
-    posZ: -48.0,
+    posZ: -45.0,
     yaw: Math.PI,
     sectorId: 0,
     fireOffset: 0
+  });
+
+  // Respawn Point 1 right before 90-deg Wall-Run
+  world.checkpoints.push({
+    id: 'cp_1',
+    sectorId: 0,
+    posX: 0,
+    posY: 3.1,
+    posZ: -51.5,
+    sizeX: 10,
+    sizeY: 5,
+    sizeZ: 2.5,
+    isReached: false
   });
 
   // 90° RIGHT TURN (+X): Twin Wall-Run Panels + Lower Recovery Catwalk
@@ -144,16 +161,16 @@ export function buildNeonArcology(world: World): void {
   // 1A: Industrial Bay Entry (x: 35..47, z: -74..-54, top y = 1.0)
   addTopPlatform(world, 's1_entry', 41, 1.0, -64, 12, 1, 20);
 
-  // Checkpoint 1 Gate at (41, 3.0, -55)
+  // Respawn Point 2 at Industrial Bay entry
   world.checkpoints.push({
     id: 'cp_sector1',
-    sectorId: 0,
+    sectorId: 1,
     posX: 41,
-    posY: 3.0,
-    posZ: -55,
-    sizeX: 8,
-    sizeY: 4,
-    sizeZ: 1.5,
+    posY: 3.5,
+    posZ: -55.5,
+    sizeX: 12,
+    sizeY: 5,
+    sizeZ: 2.5,
     isReached: false
   });
 
@@ -198,7 +215,7 @@ export function buildNeonArcology(world: World): void {
     posY: 1.2,
     posZ: -85.0,
     yaw: Math.PI,
-    sectorId: 1,
+    sectorId: 2,
     fireOffset: 0
   });
   world.enemies.addEnemy({
@@ -208,7 +225,7 @@ export function buildNeonArcology(world: World): void {
     posY: 1.2,
     posZ: -88.5,
     yaw: Math.PI,
-    sectorId: 1,
+    sectorId: 2,
     fireOffset: 15
   });
   world.enemies.addEnemy({
@@ -218,7 +235,7 @@ export function buildNeonArcology(world: World): void {
     posY: 4.5,
     posZ: -93.0,
     yaw: Math.PI,
-    sectorId: 1,
+    sectorId: 2,
     fireOffset: 24
   });
 
@@ -235,6 +252,18 @@ export function buildNeonArcology(world: World): void {
 
   // 1C: Upper Gantry after launch (x: 35..47, z: -110..-98, top y = 7.0)
   addTopPlatform(world, 's1_upper', 41, 7.0, -104, 12, 1, 12);
+  // Respawn Point 3 right before S-Curve Canyon
+  world.checkpoints.push({
+    id: 'cp_3',
+    sectorId: 2,
+    posX: 41,
+    posY: 9.5,
+    posZ: -101.0,
+    sizeX: 12,
+    sizeY: 5,
+    sizeZ: 3.0,
+    isReached: false
+  });
   addBox(world, 's1_shaft_back', 41, 8.0, -110.5, 14, 14, 1, 'wall');
   world.decorBillboards.push(
     { x: 41, y: 11.2, z: -109.9, w: 6.5, h: 3.2, rotY: 0, kind: 'kanjiCyan' }
@@ -259,25 +288,25 @@ export function buildNeonArcology(world: World): void {
     posY: 7.0,
     posZ: -107.0,
     yaw: -Math.PI * 0.5,
-    sectorId: 1,
+    sectorId: 3,
     fireOffset: 10
   });
 
   // 90° RIGHT TURN (-Z) -> 7.5m Dash Chasm + Breakable Cyan Glass Pane
   addGlassPanel(world, 'glass_s1', -10, 9.2, -116, 9, 4.4, 0.35);
 
-  // ==================== SECTOR 2: Grapple Abyss -> Paradox Switch / Bypass -> Crumbling Bridge -> Summit Finale ====================
-  // 2A: Sector 2 Entry Platform (x: -16..-4, z: -137.5..-119.5, top y = 7.0)
+  // ==================== SECTOR 4: Grapple Abyss -> Paradox Switch / Bypass ====================
+  // 2A: Sector 4 Entry Platform (x: -16..-4, z: -137.5..-119.5, top y = 7.0)
   addTopPlatform(world, 's2_entry', -10, 7.0, -128.5, 12, 1, 18);
   world.checkpoints.push({
     id: 'cp_sector2',
-    sectorId: 1,
+    sectorId: 3,
     posX: -10,
-    posY: 9.0,
-    posZ: -125,
-    sizeX: 8,
-    sizeY: 4,
-    sizeZ: 1.5,
+    posY: 9.5,
+    posZ: -124.0,
+    sizeX: 12,
+    sizeY: 5,
+    sizeZ: 2.5,
     isReached: false
   });
   world.decorPuddleGlows.push(
@@ -344,14 +373,25 @@ export function buildNeonArcology(world: World): void {
 
   // 2C: Post-Door Deck (x: -17..-3, z: -190..-176, top y = 8.0)
   addTopPlatform(world, 's2_post_door', -10, 8.0, -183, 14, 1, 14);
+  world.checkpoints.push({
+    id: 'cp_5',
+    sectorId: 4,
+    posX: -10,
+    posY: 10.5,
+    posZ: -178.0,
+    sizeX: 14,
+    sizeY: 5,
+    sizeZ: 2.5,
+    isReached: false
+  });
   world.enemies.addEnemy({
     id: 'e_s2_blade1',
     type: 'swordsman',
     posX: -10,
     posY: 8.0,
-    posZ: -184,
+    posZ: -186.5,
     yaw: Math.PI,
-    sectorId: 2,
+    sectorId: 5,
     fireOffset: 0
   });
 
@@ -372,7 +412,7 @@ export function buildNeonArcology(world: World): void {
     posY: 8.0,
     posZ: -181,
     yaw: -Math.PI * 0.5,
-    sectorId: 2,
+    sectorId: 5,
     fireOffset: 5
   });
   world.enemies.addEnemy({
@@ -382,7 +422,7 @@ export function buildNeonArcology(world: World): void {
     posY: 11.2,
     posZ: -186,
     yaw: -Math.PI * 0.5,
-    sectorId: 2,
+    sectorId: 5,
     fireOffset: 30
   });
 
@@ -420,6 +460,17 @@ export function buildNeonArcology(world: World): void {
 
   // 2E: Summit Core Deck (x: -50..-34, z: -273..-247, top y = 15.0)
   addTopPlatform(world, 's2_summit', -42, 15.0, -260, 16, 1, 26);
+  world.checkpoints.push({
+    id: 'cp_6',
+    sectorId: 5,
+    posX: -42,
+    posY: 17.5,
+    posZ: -249.5,
+    sizeX: 16,
+    sizeY: 5,
+    sizeZ: 2.5,
+    isReached: false
+  });
   world.decorBoxes.push(
     { x: -49.9, y: 15.75, z: -260, w: 0.08, h: 1.5, d: 25.5, kind: 'fence' },
     { x: -34.1, y: 15.75, z: -260, w: 0.08, h: 1.5, d: 25.5, kind: 'fence' },
@@ -435,7 +486,7 @@ export function buildNeonArcology(world: World): void {
     posY: 15.0,
     posZ: -257,
     yaw: Math.PI,
-    sectorId: 2,
+    sectorId: 6,
     fireOffset: 0
   });
   world.enemies.addEnemy({
@@ -445,7 +496,7 @@ export function buildNeonArcology(world: World): void {
     posY: 15.0,
     posZ: -260,
     yaw: Math.PI,
-    sectorId: 2,
+    sectorId: 6,
     fireOffset: 18
   });
   world.enemies.addEnemy({
@@ -455,7 +506,7 @@ export function buildNeonArcology(world: World): void {
     posY: 18.2,
     posZ: -265,
     yaw: Math.PI,
-    sectorId: 2,
+    sectorId: 6,
     fireOffset: 10
   });
 
@@ -640,8 +691,10 @@ export function buildNeonSpine(world: World): void {
 
   world.sectorSpawns = [
     { sectorId: 0, posX: 0, posY: 0.1, posZ: 0, yaw: 0 },
-    { sectorId: 1, posX: -28, posY: 4.1, posZ: -64, yaw: 0 },
-    { sectorId: 2, posX: 16, posY: 9.1, posZ: -130, yaw: 0 }
+    { sectorId: 1, posX: -28, posY: 4.1, posZ: -51.5, yaw: 0 },
+    { sectorId: 2, posX: -28, posY: 4.1, posZ: -98.0, yaw: 0 },
+    { sectorId: 3, posX: 16, posY: 9.1, posZ: -121.0, yaw: 0 },
+    { sectorId: 4, posX: 16, posY: 9.1, posZ: -160.5, yaw: 0 }
   ];
 
   // SECTOR 0: Rapid Rooftop Sprint -> 90° Left Canyon -> Vertical Jump Pad
@@ -671,7 +724,7 @@ export function buildNeonSpine(world: World): void {
 
   // Elevated Sector 1 entry (top y = 4.0)
   addTopPlatform(world, 'l2_s1_entry', -28, 4.0, -58, 12, 1, 24);
-  world.checkpoints.push({ id: 'l2_cp1', sectorId: 0, posX: -28, posY: 6.0, posZ: -52, sizeX: 8, sizeY: 4, sizeZ: 1.5, isReached: false });
+  world.checkpoints.push({ id: 'l2_cp1', sectorId: 0, posX: -28, posY: 6.5, posZ: -50, sizeX: 12, sizeY: 5, sizeZ: 2.5, isReached: false });
 
   // SECTOR 1: Timed Laser Bay -> Glass Shatter Dash -> 90° Right Grapple Sweep
   addBox(world, 'l2_s1_w1', -34.5, 7.5, -72, 1, 7, 32, 'wall');
@@ -683,28 +736,30 @@ export function buildNeonSpine(world: World): void {
   // Dash across 7.5m chasm through breakable glass onto Drone/Blade deck
   addGlassPanel(world, 'l2_glass1', -28, 6.2, -91, 10, 4.4, 0.35);
   addTopPlatform(world, 'l2_s1_deck', -28, 4.0, -104, 14, 1, 18);
-  world.enemies.addEnemy({ id: 'l2_e3', type: 'swordsman', posX: -26, posY: 4.0, posZ: -104, yaw: Math.PI, sectorId: 1, fireOffset: 0 });
-  world.enemies.addEnemy({ id: 'l2_e4', type: 'drone', posX: -31, posY: 7.5, posZ: -108, yaw: Math.PI, sectorId: 1, fireOffset: 20 });
+  world.checkpoints.push({ id: 'l2_cp2', sectorId: 1, posX: -28, posY: 6.5, posZ: -97.5, sizeX: 14, sizeY: 5, sizeZ: 2.5, isReached: false });
+  world.enemies.addEnemy({ id: 'l2_e3', type: 'swordsman', posX: -26, posY: 4.0, posZ: -106, yaw: Math.PI, sectorId: 2, fireOffset: 0 });
+  world.enemies.addEnemy({ id: 'l2_e4', type: 'drone', posX: -31, posY: 7.5, posZ: -109, yaw: Math.PI, sectorId: 2, fireOffset: 20 });
 
   // 90° RIGHT TURN (+X) via Grapple + Wall-Run Chain up to y = 9.0
   world.grappleAnchors.push({ id: 'l2_a1', posX: -12, posY: 11.5, posZ: -106 });
   addBox(world, 'l2_wr3', 0, 9.5, -102, 16, 8, 1, 'wallrun');
   world.grappleAnchors.push({ id: 'l2_a2', posX: 12, posY: 14.0, posZ: -112 });
   addTopPlatform(world, 'l2_s2_entry', 16, 9.0, -126, 12, 1, 22);
-  world.checkpoints.push({ id: 'l2_cp2', sectorId: 1, posX: 16, posY: 11.0, posZ: -122, sizeX: 8, sizeY: 4, sizeZ: 1.5, isReached: false });
+  world.checkpoints.push({ id: 'l2_cp3', sectorId: 2, posX: 16, posY: 11.5, posZ: -119, sizeX: 12, sizeY: 5, sizeZ: 2.5, isReached: false });
 
-  // SECTOR 2: Twin Crumbling Chasm -> Summit Gauntlet
+  // SECTOR 3-4: Twin Crumbling Chasm -> Summit Gauntlet
   addCrumbling(world, 'l2_crumb1', 16, 9.0, -142.5, 6, 0.8, 6);
   addCrumbling(world, 'l2_crumb2', 16, 9.0, -151.5, 6, 0.8, 6);
   addTopPlatform(world, 'l2_s2_summit', 16, 9.0, -172, 16, 1, 28);
+  world.checkpoints.push({ id: 'l2_cp4', sectorId: 3, posX: 16, posY: 11.5, posZ: -160, sizeX: 16, sizeY: 5, sizeZ: 2.5, isReached: false });
   world.decorBoxes.push(
     { x: 16, y: 9.02, z: -172, w: 0.9, h: 0.02, d: 22, kind: 'amberSlot' },
     { x: 8.1, y: 9.75, z: -172, w: 0.08, h: 1.5, d: 27, kind: 'fence' },
     { x: 23.9, y: 9.75, z: -172, w: 0.08, h: 1.5, d: 27, kind: 'fence' }
   );
-  world.enemies.addEnemy({ id: 'l2_e5', type: 'swordsman', posX: 13, posY: 9.0, posZ: -168, yaw: Math.PI, sectorId: 2, fireOffset: 0 });
-  world.enemies.addEnemy({ id: 'l2_e6', type: 'swordsman', posX: 19, posY: 9.0, posZ: -172, yaw: Math.PI, sectorId: 2, fireOffset: 14 });
-  world.enemies.addEnemy({ id: 'l2_e7', type: 'drone', posX: 16, posY: 12.4, posZ: -176, yaw: Math.PI, sectorId: 2, fireOffset: 28 });
+  world.enemies.addEnemy({ id: 'l2_e5', type: 'swordsman', posX: 13, posY: 9.0, posZ: -168, yaw: Math.PI, sectorId: 4, fireOffset: 0 });
+  world.enemies.addEnemy({ id: 'l2_e6', type: 'swordsman', posX: 19, posY: 9.0, posZ: -172, yaw: Math.PI, sectorId: 4, fireOffset: 14 });
+  world.enemies.addEnemy({ id: 'l2_e7', type: 'drone', posX: 16, posY: 12.4, posZ: -176, yaw: Math.PI, sectorId: 4, fireOffset: 28 });
 
   world.goal = { posX: 16, posY: 11.5, posZ: -183, radius: 3.0 };
   world.grid.addCollider({
@@ -721,8 +776,10 @@ export function buildCoreCitadel(world: World): void {
 
   world.sectorSpawns = [
     { sectorId: 0, posX: 0, posY: 0.1, posZ: 0, yaw: 0 },
-    { sectorId: 1, posX: 0, posY: 12.1, posZ: -62, yaw: 0 },
-    { sectorId: 2, posX: 28, posY: 16.1, posZ: -124, yaw: 0 }
+    { sectorId: 1, posX: 0, posY: 6.1, posZ: -19.5, yaw: 0 },
+    { sectorId: 2, posX: 0, posY: 12.1, posZ: -61.5, yaw: 0 },
+    { sectorId: 3, posX: 28, posY: 16.1, posZ: -110.5, yaw: 0 },
+    { sectorId: 4, posX: 28, posY: 16.1, posZ: -172.5, yaw: 0 }
   ];
 
   // SECTOR 0: Dual Vertical Lift Shaft (+6m -> +12m!)
@@ -731,42 +788,44 @@ export function buildCoreCitadel(world: World): void {
   world.decorBillboards.push({ x: 7, y: 7.0, z: -20, w: 9.0, h: 4.5, rotY: -Math.PI * 0.25, kind: 'kanjiOrange' });
   world.jumpPads.push({ id: 'l3_jp1', posX: 0, posY: 0.1, posZ: -13, sizeX: 4, sizeZ: 4, speed: 20.5 });
 
-  // Mid Shaft Deck (top y = 6.0) + Swordsman
+  // Mid Shaft Deck (top y = 6.0) + Respawn Point 1 + Swordsman
   addTopPlatform(world, 'l3_s0_mid', 0, 6.0, -25, 12, 1, 16);
-  world.enemies.addEnemy({ id: 'l3_e1', type: 'swordsman', posX: 0, posY: 6.0, posZ: -26, yaw: Math.PI, sectorId: 0, fireOffset: 0 });
+  world.checkpoints.push({ id: 'l3_cp1', sectorId: 0, posX: 0, posY: 8.5, posZ: -19.0, sizeX: 12, sizeY: 5, sizeZ: 2.5, isReached: false });
+  world.enemies.addEnemy({ id: 'l3_e1', type: 'swordsman', posX: 0, posY: 6.0, posZ: -26, yaw: Math.PI, sectorId: 1, fireOffset: 0 });
   world.jumpPads.push({ id: 'l3_jp2', posX: 0, posY: 6.1, posZ: -31, sizeX: 4, sizeZ: 4, speed: 20.5 });
 
-  // High Shaft Deck (top y = 12.0) -> Breakable Glass -> CP1
+  // High Shaft Deck (top y = 12.0) -> Breakable Glass -> Respawn Point 2
   addTopPlatform(world, 'l3_s0_high', 0, 12.0, -44, 12, 1, 16);
   addGlassPanel(world, 'l3_glass0', 0, 14.2, -55, 10, 4.4, 0.35);
   addTopPlatform(world, 'l3_s1_entry', 0, 12.0, -68, 12, 1, 20);
-  world.checkpoints.push({ id: 'l3_cp1', sectorId: 0, posX: 0, posY: 14.0, posZ: -60, sizeX: 8, sizeY: 4, sizeZ: 1.5, isReached: false });
+  world.checkpoints.push({ id: 'l3_cp2', sectorId: 1, posX: 0, posY: 14.5, posZ: -60, sizeX: 12, sizeY: 5, sizeZ: 2.5, isReached: false });
 
-  // SECTOR 1: S-Curve Laser + Wall-Run Switchback (+X) -> Summit
+  // SECTOR 2: S-Curve Laser + Wall-Run Switchback (+X) -> Respawn Point 3
   addTimedLaser(world, 'tlaser_l3_1', 0, 13.8, -73, 11, 3.6, 0.25, 95, 36, 0);
   addBox(world, 'l3_wr1', 10, 14.5, -84, 16, 8, 1, 'wallrun');
   addBox(world, 'l3_wr2', 19, 16.5, -77.5, 16, 8, 1, 'wallrun');
   world.grappleAnchors.push({ id: 'l3_a1', posX: 28, posY: 22.0, posZ: -94 });
   addTopPlatform(world, 'l3_s2_entry', 28, 16.0, -118, 14, 1, 28);
-  world.checkpoints.push({ id: 'l3_cp2', sectorId: 1, posX: 28, posY: 18.0, posZ: -120, sizeX: 8, sizeY: 4, sizeZ: 1.5, isReached: false });
+  world.checkpoints.push({ id: 'l3_cp3', sectorId: 2, posX: 28, posY: 18.5, posZ: -109, sizeX: 14, sizeY: 5, sizeZ: 2.5, isReached: false });
 
-  // SECTOR 2: Citadel Enforcer Gauntlet + Final Grapple Leap
+  // SECTOR 3: Citadel Bridge -> Respawn Point 4 -> Final Citadel
   addTopPlatform(world, 'l3_s2_bridge', 28, 16.0, -142, 10, 1, 16);
   addKillBox(world, 'laser_l3_slide', 28, 19.45, -140, 10, 4.0, 0.25);
-  world.enemies.addEnemy({ id: 'l3_e2', type: 'swordsman', posX: 26, posY: 16.0, posZ: -145, yaw: Math.PI, sectorId: 2, fireOffset: 0 });
-  world.enemies.addEnemy({ id: 'l3_e3', type: 'drone', posX: 31, posY: 19.5, posZ: -148, yaw: Math.PI, sectorId: 2, fireOffset: 18 });
+  world.enemies.addEnemy({ id: 'l3_e2', type: 'swordsman', posX: 26, posY: 16.0, posZ: -145, yaw: Math.PI, sectorId: 3, fireOffset: 0 });
+  world.enemies.addEnemy({ id: 'l3_e3', type: 'drone', posX: 31, posY: 19.5, posZ: -148, yaw: Math.PI, sectorId: 3, fireOffset: 18 });
 
   world.grappleAnchors.push({ id: 'l3_a2', posX: 28, posY: 23.0, posZ: -162 });
   addTopPlatform(world, 'l3_s2_citadel', 28, 16.0, -184, 18, 1, 28);
+  world.checkpoints.push({ id: 'l3_cp4', sectorId: 3, posX: 28, posY: 18.5, posZ: -172, sizeX: 18, sizeY: 5, sizeZ: 2.5, isReached: false });
   world.decorBoxes.push(
     { x: 28, y: 16.02, z: -184, w: 1.0, h: 0.02, d: 24, kind: 'amberSlot' },
     { x: 19.1, y: 16.75, z: -184, w: 0.08, h: 1.5, d: 27, kind: 'fence' },
     { x: 36.9, y: 16.75, z: -184, w: 0.08, h: 1.5, d: 27, kind: 'fence' }
   );
-  world.enemies.addEnemy({ id: 'l3_e4', type: 'swordsman', posX: 24, posY: 16.0, posZ: -180, yaw: Math.PI, sectorId: 2, fireOffset: 0 });
-  world.enemies.addEnemy({ id: 'l3_e5', type: 'swordsman', posX: 32, posY: 16.0, posZ: -182, yaw: Math.PI, sectorId: 2, fireOffset: 12 });
-  world.enemies.addEnemy({ id: 'l3_e6', type: 'swordsman', posX: 28, posY: 16.0, posZ: -187, yaw: Math.PI, sectorId: 2, fireOffset: 24 });
-  world.enemies.addEnemy({ id: 'l3_e7', type: 'drone', posX: 28, posY: 19.5, posZ: -190, yaw: Math.PI, sectorId: 2, fireOffset: 30 });
+  world.enemies.addEnemy({ id: 'l3_e4', type: 'swordsman', posX: 24, posY: 16.0, posZ: -180, yaw: Math.PI, sectorId: 4, fireOffset: 0 });
+  world.enemies.addEnemy({ id: 'l3_e5', type: 'swordsman', posX: 32, posY: 16.0, posZ: -182, yaw: Math.PI, sectorId: 4, fireOffset: 12 });
+  world.enemies.addEnemy({ id: 'l3_e6', type: 'swordsman', posX: 28, posY: 16.0, posZ: -187, yaw: Math.PI, sectorId: 4, fireOffset: 24 });
+  world.enemies.addEnemy({ id: 'l3_e7', type: 'drone', posX: 28, posY: 19.5, posZ: -190, yaw: Math.PI, sectorId: 4, fireOffset: 30 });
 
   world.goal = { posX: 28, posY: 18.5, posZ: -195, radius: 3.0 };
   world.grid.addCollider({

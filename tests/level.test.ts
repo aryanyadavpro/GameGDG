@@ -20,7 +20,8 @@ describe('Level Integrity & Determinism (All Unlocked Levels)', () => {
       const world = new World();
       buildLevel(world, idx);
 
-      expect(world.sectorSpawns.length).toBeGreaterThanOrEqual(3);
+      expect(world.sectorSpawns.length).toBeGreaterThanOrEqual(5);
+      expect(world.checkpoints.length).toBe(world.sectorSpawns.length - 1);
       expect(world.grid.count).toBeLessThan(2000);
       expect(world.enemies.enemies.length).toBeGreaterThanOrEqual(5);
       expect(world.enemies.enemies.length).toBeLessThan(60);
@@ -113,6 +114,22 @@ describe('Level Integrity & Determinism (All Unlocked Levels)', () => {
     }
     expect(world.player.deaths).toBe(0);
     expect(world.player.posZ).toBeLessThan(-64.5);
+
+    // Verify stepping into cp_1 activates respawn point 1 cleanly
+    const cp1 = world.checkpoints[0];
+    world.player.posX = cp1.posX;
+    world.player.posY = cp1.posY - 0.9;
+    world.player.posZ = cp1.posZ;
+    world.snapshotPrev();
+    world.tick(makeFrame(BUTTONS.NONE, 110), dt);
+    expect(cp1.isReached).toBe(true);
+    expect(world.currentSector).toBe(1);
+    world.player.die('VOID');
+    world.snapshotPrev();
+    world.tick(makeFrame(BUTTONS.NONE, 111), dt);
+    const expectedSp1 = world.getSectorSpawn(1);
+    expect(world.player.posX).toBe(expectedSp1.posX);
+    expect(world.player.posZ).toBe(expectedSp1.posZ);
 
     // Verify all 3 levels have valid tlaser_ timed lasers cycling OFF cleanly
     for (let idx = 0; idx < LEVELS.length; idx++) {
