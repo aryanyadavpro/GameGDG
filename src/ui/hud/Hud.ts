@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { World } from '../../sim/World';
 import { MathUtil } from '../../core/MathUtil';
 import { Config } from '../../core/Config';
@@ -21,12 +22,16 @@ export class Hud {
   private grappleStatusEl!: HTMLElement;
   private grappleDistEl!: HTMLElement;
   private grappleBracketEl!: HTMLElement;
-  private speedLinesEl!: HTMLElement;
   private sectorLabelEl!: HTMLElement;
   private cpLabelEl!: HTMLElement;
+  private cpBarContainerEl!: HTMLElement;
   private cpSegments: HTMLElement[] = [];
+  private prevTotalSectors = -1;
   private objectiveSubEl!: HTMLElement;
   private bannerEl!: HTMLElement;
+
+  // Preallocated projection vector for 3D grapple [E] indicator
+  private readonly grappleProj = new THREE.Vector3();
 
   private prevSpeedStr = '';
   private prevStateStr = '';
@@ -37,7 +42,6 @@ export class Hud {
   private prevBlockStr = '';
   private prevSlowmoPct = '';
   private prevSector = -1;
-  private prevDeaths = -1;
   private prevGrappleVisible = false;
   private prevGrappleDist = '';
   private bannerTimer = 0;
@@ -45,31 +49,31 @@ export class Hud {
   constructor() {
     this.root = document.createElement('div');
     this.root.id = 'hud-root';
-    this.root.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:50;display:flex;flex-direction:column;justify-content:space-between;padding:24px 32px;font-family:var(--font-ui);color:var(--text);';
+    this.root.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:50;display:flex;flex-direction:column;justify-content:space-between;padding:18px 24px;font-family:var(--font-ui);color:var(--text);';
     this.createDom();
     this.setupEvents();
   }
 
   private setupEvents(): void {
     EventBus.on('CheckpointReached', (p) => {
-      this.showBanner(`SECTOR 0${p.sectorId + 1} // CHECKPOINT LOCKED`, '#E6FF00');
+      this.showBanner(`RESPAWN POINT ${p.sectorId} SAVED`, '#00F0FF', 1.6);
     });
     EventBus.on('EnemyKilled', (p) => {
       if (p.wasParry) {
-        this.showBanner('PARRY COUNTER // INSTANT SLAY', '#E6FF00');
+        this.showBanner('PARRY SLAY', '#E6FF00', 1.0);
       }
     });
     EventBus.on('DeflectTriggered', () => {
-      this.showBanner('PERFECT PARRY // DEFLECTED', '#00F0FF');
+      this.showBanner('DEFLECTED', '#00F0FF', 0.9);
     });
     EventBus.on('BlockClashed', () => {
-      this.showBanner('STRIKE BLOCKED', '#FFAA20', 0.9);
+      this.showBanner('BLOCKED', '#FFAA20', 0.8);
     });
     EventBus.on('PlayerDied', (p) => {
-      this.showBanner(`TERMINATED // ${p.cause}`, '#FF2E88', 1.6);
+      this.showBanner(`RESPAWN // ${p.cause}`, '#FF4088', 1.5);
     });
     EventBus.on('SectorCleared', (p) => {
-      this.showBanner(`SECTOR CLEARED // ${p.time.toFixed(2)}s [RANK ${p.rank}] // PRESS [N] NEXT MAP OR [R] REPLAY`, '#00F0FF', 8.0);
+      this.showBanner(`CLEARED // ${p.time.toFixed(2)}s [RANK ${p.rank}] // PRESS [N] NEXT MAP OR [R] REPLAY`, '#00F0FF', 8.0);
     });
   }
 
@@ -77,7 +81,7 @@ export class Hud {
     this.levelBadgeEl.textContent = title;
   }
 
-  public showBanner(msg: string, color: string = '#00F0FF', duration: number = 2.0): void {
+  public showBanner(msg: string, color: string = '#00F0FF', duration: number = 1.6): void {
     this.bannerEl.textContent = msg;
     this.bannerEl.style.color = color;
     this.bannerEl.style.borderColor = color;
@@ -87,137 +91,116 @@ export class Hud {
 
   private createDom(): void {
     this.root.innerHTML = `
-      <div id="hud-vignette" style="position:fixed;inset:0;pointer-events:none;background:radial-gradient(circle at center, transparent 54%, rgba(4,12,22,0.68) 100%);"></div>
-      <svg id="hud-speed-lines" style="position:fixed;inset:0;width:100%;height:100%;pointer-events:none;opacity:0;" viewBox="0 0 1920 1080" preserveAspectRatio="none">
-        <line x1="0" y1="120" x2="300" y2="300" stroke="#00F0FF" stroke-width="1.5"></line>
-        <line x1="0" y1="940" x2="280" y2="760" stroke="#00F0FF" stroke-width="1.5"></line>
-        <line x1="1920" y1="140" x2="1620" y2="320" stroke="#00F0FF" stroke-width="1.5"></line>
-        <line x1="1920" y1="920" x2="1640" y2="750" stroke="#00F0FF" stroke-width="1.5"></line>
-      </svg>
-
-      <!-- TOP BAR -->
+      <!-- TOP BAR (Clean Ghostrunner HUD — no obstructing overlays) -->
       <header style="display:flex;align-items:flex-start;justify-content:space-between;position:relative;">
-        <!-- Top-Left: Map Title & Loop -->
-        <div class="chamfer" style="background:var(--panel);border:1px solid var(--cyan);padding:8px 16px;box-shadow:var(--glow-cyan);">
-          <span id="hud-level-badge" style="font-family:var(--font-head);font-size:14px;font-weight:700;color:var(--cyan);letter-spacing:0.15em;">01 // DHARMA ROOFTOPS</span>
+        <div class="chamfer" style="background:rgba(8,14,24,0.58);border:1px solid rgba(0,240,255,0.4);padding:6px 14px;">
+          <span id="hud-level-badge" style="font-family:var(--font-head);font-size:13px;font-weight:700;color:var(--cyan);letter-spacing:0.14em;">01 // DHARMA ROOFTOPS</span>
         </div>
 
-        <!-- Top-Center: Timer -->
-        <div class="chamfer" style="background:rgba(5,11,19,0.88);border:1px solid rgba(124,141,168,0.4);padding:6px 28px;text-align:center;">
-          <div id="hud-timer" style="font-family:var(--font-mono);font-size:32px;font-weight:700;letter-spacing:-0.02em;">00:00.00</div>
-          <div style="font-family:var(--font-mono);font-size:11px;color:var(--cyan);letter-spacing:0.12em;">60 HZ DETERMINISTIC</div>
+        <div style="display:flex;flex-direction:column;align-items:center;gap:6px;">
+          <div class="chamfer" style="background:rgba(8,14,24,0.62);border:1px solid rgba(124,141,168,0.35);padding:4px 20px;text-align:center;">
+            <div id="hud-timer" style="font-family:var(--font-mono);font-size:24px;font-weight:700;letter-spacing:-0.02em;">00:00.00</div>
+          </div>
+          <div id="hud-banner" style="background:rgba(6,12,22,0.86);border:1px solid #00F0FF;padding:4px 14px;font-family:var(--font-mono);font-size:12px;font-weight:700;letter-spacing:0.12em;opacity:0;transition:opacity 0.15s;"></div>
         </div>
 
-        <!-- Top-Right: Sector Progress + Objective -->
-        <div style="display:flex;flex-direction:column;align-items:flex-end;gap:10px;">
-          <div class="chamfer" style="background:var(--panel);border:1px solid rgba(124,141,168,0.4);padding:10px 16px;width:250px;">
-            <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:6px;font-weight:600;">
+        <div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px;">
+          <div class="chamfer" style="background:rgba(8,14,24,0.58);border:1px solid rgba(124,141,168,0.35);padding:7px 12px;width:210px;">
+            <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:4px;font-weight:600;">
               <span style="color:var(--text-dim);" id="hud-sector-label">SECTOR 1/3</span>
               <span style="font-family:var(--font-mono);color:var(--yellow);" id="hud-cp-label">CP 1/3</span>
             </div>
-            <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:4px;">
-              <div class="cp-seg" style="height:7px;background:var(--cyan);box-shadow:var(--glow-cyan);"></div>
-              <div class="cp-seg" style="height:7px;background:var(--steel);"></div>
-              <div class="cp-seg" style="height:7px;background:var(--steel);"></div>
+            <div id="cp-bar" style="display:grid;grid-template-columns:repeat(3, 1fr);gap:4px;">
+              <div class="cp-seg" style="height:5px;background:var(--cyan);"></div>
+              <div class="cp-seg" style="height:5px;background:var(--steel);"></div>
+              <div class="cp-seg" style="height:5px;background:var(--steel);"></div>
             </div>
           </div>
 
-          <div style="background:linear-gradient(90deg, rgba(0,180,235,0.28), rgba(0,180,235,0.06));border-left:3px solid #00F0FF;padding:7px 14px;width:260px;">
-            <div style="font-family:var(--font-head);font-size:13px;font-weight:700;color:#E8F1FF;letter-spacing:0.06em;">&gt;: Whisper in your head</div>
-            <div id="hud-obj-sub" style="font-family:var(--font-mono);font-size:11px;color:#8CE8FF;margin-top:2px;">Ascend Dharma Rooftops</div>
+          <div style="background:linear-gradient(90deg, rgba(0,175,230,0.22), rgba(0,175,230,0.04));border-left:2px solid #00F0FF;padding:5px 12px;width:230px;">
+            <div style="font-family:var(--font-head);font-size:12px;font-weight:700;color:#E8F1FF;letter-spacing:0.05em;">&gt;: Whisper in your head</div>
+            <div id="hud-obj-sub" style="font-family:var(--font-mono);font-size:10px;color:#8CE8FF;margin-top:1px;">Ascend Dharma Rooftops</div>
           </div>
         </div>
       </header>
 
-      <!-- CENTER HUD: Reticle & Grapple Bracket -->
-      <main style="position:relative;flex:1;display:flex;align-items:center;justify-content:center;">
-        <div id="hud-banner" class="chamfer" style="position:absolute;top:16%;background:rgba(5,12,22,0.9);border:1px solid #00F0FF;padding:8px 22px;font-family:var(--font-head);font-size:16px;font-weight:700;letter-spacing:0.15em;opacity:0;transition:opacity 0.2s;"></div>
-
-        <div id="grapple-bracket" style="position:absolute;top:38%;left:52%;display:none;align-items:center;gap:8px;">
-          <div style="width:34px;height:34px;border:2px solid var(--yellow);box-shadow:var(--glow-yellow);display:flex;align-items:center;justify-content:center;">
-            <div style="width:10px;height:10px;border:1px solid var(--yellow);transform:rotate(45deg);"></div>
+      <!-- CENTER HUD: Minimal Clean Reticle + World-Projected [E] Grapple Bracket -->
+      <main style="position:fixed;inset:0;pointer-events:none;">
+        <!-- World-Projected Yellow Grapple Reticle with crisp [E] Prompt -->
+        <div id="grapple-bracket" style="position:fixed;top:0;left:0;display:none;flex-direction:column;align-items:center;gap:4px;will-change:transform;">
+          <div style="width:42px;height:42px;border:2px solid #E6FF00;background:rgba(10,16,8,0.65);display:flex;align-items:center;justify-content:center;">
+            <span style="font-family:var(--font-head);font-size:20px;font-weight:700;color:#E6FF00;">E</span>
           </div>
-          <span id="grapple-dist" style="font-family:var(--font-mono);font-size:12px;color:var(--yellow);background:rgba(5,7,13,0.85);padding:2px 6px;border:1px solid rgba(230,255,0,0.5);">24 m</span>
+          <span id="grapple-dist" style="font-family:var(--font-mono);font-size:11px;font-weight:700;color:#E6FF00;background:rgba(5,10,16,0.85);padding:1px 6px;border:1px solid rgba(230,255,0,0.5);">[E] GRAB • 14m</span>
         </div>
 
-        <div style="position:relative;width:36px;height:36px;display:flex;align-items:center;justify-content:center;">
-          <span style="width:4px;height:4px;background:var(--cyan);box-shadow:var(--glow-cyan);"></span>
-          <span style="position:absolute;top:4px;width:1px;height:7px;background:var(--cyan);"></span>
-          <span style="position:absolute;bottom:4px;width:1px;height:7px;background:var(--cyan);"></span>
-          <span style="position:absolute;left:4px;height:1px;width:7px;background:var(--cyan);"></span>
-          <span style="position:absolute;right:4px;height:1px;width:7px;background:var(--cyan);"></span>
+        <!-- Crisp minimal center dot crosshair -->
+        <div style="position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:16px;height:16px;display:flex;align-items:center;justify-content:center;">
+          <span style="width:4px;height:4px;background:#E8F1FF;border:1px solid rgba(0,240,255,0.8);"></span>
         </div>
       </main>
 
-      <!-- BOTTOM BAR -->
-      <footer style="display:flex;align-items:flex-end;justify-content:space-between;gap:20px;">
-        <div style="display:flex;align-items:flex-end;gap:10px;">
-          <div id="block-card" class="chamfer" style="background:var(--panel);border:1px solid rgba(0,240,255,0.65);padding:9px 11px;width:116px;">
-            <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:600;margin-bottom:5px;">
+      <!-- BOTTOM BAR (Compact low-profile telemetry) -->
+      <footer style="display:flex;align-items:flex-end;justify-content:space-between;gap:16px;">
+        <div style="display:flex;align-items:flex-end;gap:8px;">
+          <div id="block-card" class="chamfer" style="background:rgba(8,14,24,0.58);border:1px solid rgba(0,240,255,0.45);padding:6px 10px;width:102px;">
+            <div style="display:flex;justify-content:space-between;font-size:10px;font-weight:600;margin-bottom:3px;">
               <span style="color:var(--cyan);">BLOCK</span>
               <span style="font-family:var(--font-mono);color:var(--cyan);">[LMB]</span>
             </div>
-            <span id="block-status" style="font-family:var(--font-mono);font-size:12px;color:var(--text);">GUARD</span>
+            <span id="block-status" style="font-family:var(--font-mono);font-size:11px;color:var(--text);">GUARD</span>
           </div>
 
-          <div class="chamfer" style="background:var(--panel);border:1px solid rgba(255,46,136,0.6);padding:9px 11px;width:118px;">
-            <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:600;margin-bottom:5px;">
+          <div class="chamfer" style="background:rgba(8,14,24,0.58);border:1px solid rgba(255,46,136,0.45);padding:6px 10px;width:104px;">
+            <div style="display:flex;justify-content:space-between;font-size:10px;font-weight:600;margin-bottom:3px;">
               <span style="color:var(--magenta);">ATTACK</span>
               <span style="font-family:var(--font-mono);color:var(--magenta);">[RMB]</span>
             </div>
-            <span id="attack-status" style="font-family:var(--font-mono);font-size:12px;color:var(--text);">READY</span>
+            <span id="attack-status" style="font-family:var(--font-mono);font-size:11px;color:var(--text);">READY</span>
           </div>
 
-          <div class="chamfer" style="background:var(--panel);border:1px solid var(--cyan);padding:9px 11px;width:116px;">
-            <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:600;margin-bottom:5px;">
+          <div class="chamfer" style="background:rgba(8,14,24,0.58);border:1px solid rgba(0,240,255,0.45);padding:6px 10px;width:102px;">
+            <div style="display:flex;justify-content:space-between;font-size:10px;font-weight:600;margin-bottom:3px;">
               <span style="color:var(--cyan);">DASH</span>
               <span style="font-family:var(--font-mono);color:var(--text);">[SHIFT]</span>
             </div>
             <div style="display:flex;justify-content:space-between;align-items:center;">
-              <span style="width:9px;height:9px;background:var(--cyan);box-shadow:var(--glow-cyan);" id="dash-pip"></span>
-              <span style="font-family:var(--font-mono);font-size:12px;color:var(--text);" id="dash-timer">READY</span>
+              <span style="width:7px;height:7px;background:var(--cyan);" id="dash-pip"></span>
+              <span style="font-family:var(--font-mono);font-size:11px;color:var(--text);" id="dash-timer">READY</span>
             </div>
           </div>
 
-          <div class="chamfer" style="background:var(--panel);border:1px solid rgba(230,255,0,0.6);padding:9px 11px;width:118px;">
-            <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:600;margin-bottom:5px;">
+          <div class="chamfer" style="background:rgba(8,14,24,0.58);border:1px solid rgba(230,255,0,0.45);padding:6px 10px;width:104px;">
+            <div style="display:flex;justify-content:space-between;font-size:10px;font-weight:600;margin-bottom:3px;">
               <span style="color:var(--yellow);">GRAPPLE</span>
               <span style="font-family:var(--font-mono);color:var(--yellow);">[E]</span>
             </div>
-            <span style="font-family:var(--font-mono);font-size:12px;color:var(--text-dim);" id="grapple-status">SCANNING</span>
+            <span style="font-family:var(--font-mono);font-size:11px;color:var(--text-dim);" id="grapple-status">SCAN</span>
           </div>
 
-          <div class="chamfer" style="background:var(--panel);border:1px solid rgba(124,141,168,0.4);padding:9px 11px;width:118px;">
-            <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:600;margin-bottom:6px;">
+          <div class="chamfer" style="background:rgba(8,14,24,0.58);border:1px solid rgba(124,141,168,0.35);padding:6px 10px;width:102px;">
+            <div style="display:flex;justify-content:space-between;font-size:10px;font-weight:600;margin-bottom:5px;">
               <span>SLOW-MO</span>
               <span style="font-family:var(--font-mono);color:var(--cyan);">[Q]</span>
             </div>
-            <div style="height:6px;background:var(--steel);width:100%;overflow:hidden;">
-              <div id="slowmo-bar" style="height:100%;background:var(--cyan);width:100%;box-shadow:var(--glow-cyan);"></div>
+            <div style="height:5px;background:var(--steel);width:100%;overflow:hidden;">
+              <div id="slowmo-bar" style="height:100%;background:var(--cyan);width:100%;"></div>
             </div>
           </div>
         </div>
 
-        <!-- Bottom-Right Physics Telemetry -->
-        <div class="chamfer" style="background:var(--panel);border:1px solid rgba(0,240,255,0.5);padding:12px 14px;width:300px;">
-          <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:6px;">
-            <div>
-              <span style="display:block;font-size:10px;font-weight:600;color:var(--text-dim);">SPEED</span>
-              <span style="font-family:var(--font-mono);font-size:24px;font-weight:700;color:var(--cyan);"><span id="hud-speed-val">0.0</span> <span style="font-size:13px;color:var(--text-dim);">m/s</span></span>
-            </div>
-            <div style="text-align:right;">
-              <span style="display:block;font-size:10px;font-weight:600;color:var(--text-dim);">STATE</span>
-              <span id="hud-state" style="font-family:var(--font-head);font-size:13px;font-weight:700;color:var(--cyan);background:rgba(0,240,255,0.15);border:1px solid var(--cyan);padding:2px 8px;">GROUNDED</span>
-            </div>
+        <!-- Bottom-Right Compact Speed & State -->
+        <div class="chamfer" style="background:rgba(8,14,24,0.58);border:1px solid rgba(0,240,255,0.35);padding:8px 12px;width:230px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+            <span style="font-family:var(--font-mono);font-size:20px;font-weight:700;color:var(--cyan);"><span id="hud-speed-val">0.0</span> <span style="font-size:11px;color:var(--text-dim);">m/s</span></span>
+            <span id="hud-state" style="font-family:var(--font-head);font-size:11px;font-weight:700;color:var(--cyan);border:1px solid rgba(0,240,255,0.5);padding:1px 6px;">GROUNDED</span>
           </div>
-
-          <div style="position:relative;height:5px;background:var(--steel);width:100%;margin-bottom:8px;">
-            <div id="hud-speed-bar" style="height:100%;background:var(--cyan);box-shadow:var(--glow-cyan);width:0%;"></div>
+          <div style="height:4px;background:var(--steel);width:100%;margin-bottom:4px;">
+            <div id="hud-speed-bar" style="height:100%;background:var(--cyan);width:0%;"></div>
           </div>
-
-          <div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid rgba(124,141,168,0.2);padding-top:6px;">
-            <span style="font-size:11px;font-weight:600;color:var(--text-dim);">WALL-RUN</span>
-            <span style="font-family:var(--font-mono);font-size:11px;color:var(--cyan);" id="hud-wall-timer">4.0 s</span>
+          <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--text-dim);">
+            <span>WALL-RUN</span>
+            <span style="font-family:var(--font-mono);color:var(--cyan);" id="hud-wall-timer">4.0 s</span>
           </div>
         </div>
       </footer>
@@ -240,15 +223,15 @@ export class Hud {
     this.grappleStatusEl = document.getElementById('grapple-status')!;
     this.grappleDistEl = document.getElementById('grapple-dist')!;
     this.grappleBracketEl = document.getElementById('grapple-bracket')!;
-    this.speedLinesEl = document.getElementById('hud-speed-lines')!;
     this.sectorLabelEl = document.getElementById('hud-sector-label')!;
     this.cpLabelEl = document.getElementById('hud-cp-label')!;
     this.objectiveSubEl = document.getElementById('hud-obj-sub')!;
     this.bannerEl = document.getElementById('hud-banner')!;
+    this.cpBarContainerEl = document.getElementById('cp-bar')!;
     this.cpSegments = Array.from(this.root.querySelectorAll('.cp-seg'));
   }
 
-  public flush(world: World, frameDt: number = 0.016): void {
+  public flush(world: World, frameDt: number = 0.016, camera?: THREE.Camera): void {
     const player = world.player;
 
     if (this.bannerTimer > 0) {
@@ -273,7 +256,6 @@ export class Hud {
       this.speedValEl.textContent = speedStr;
       const pct = Math.min(100, (speed / Config.speedCap) * 100);
       this.speedBarEl.style.width = `${pct.toFixed(1)}%`;
-      this.speedLinesEl.style.opacity = (Math.max(0, (speed - 11) / 29.0) * 0.65).toFixed(2);
       this.prevSpeedStr = speedStr;
     }
 
@@ -300,7 +282,7 @@ export class Hud {
     const blockStr = player.isBlocking ? (player.blockHeldTicks <= 14 ? 'PARRY!' : 'BLOCKING') : 'GUARD';
     if (blockStr !== this.prevBlockStr) {
       this.blockStatusEl.textContent = blockStr;
-      this.blockCardEl.style.borderColor = player.isBlocking ? '#E6FF00' : 'rgba(0,240,255,0.65)';
+      this.blockCardEl.style.borderColor = player.isBlocking ? '#E6FF00' : 'rgba(0,240,255,0.45)';
       this.blockStatusEl.style.color = player.isBlocking ? '#E6FF00' : '#E8F1FF';
       this.prevBlockStr = blockStr;
     }
@@ -318,40 +300,63 @@ export class Hud {
       this.prevSlowmoPct = energyPct;
     }
 
+    const totalSectors = Math.max(1, world.sectorSpawns.length);
+    if (totalSectors !== this.prevTotalSectors) {
+      this.prevTotalSectors = totalSectors;
+      this.prevSector = -1;
+      this.cpBarContainerEl.style.gridTemplateColumns = `repeat(${totalSectors}, 1fr)`;
+      let html = '';
+      for (let i = 0; i < totalSectors; i++) {
+        html += '<div class="cp-seg" style="height:5px;background:var(--steel);"></div>';
+      }
+      this.cpBarContainerEl.innerHTML = html;
+      this.cpSegments = Array.from(this.cpBarContainerEl.querySelectorAll('.cp-seg'));
+    }
+
     if (world.currentSector !== this.prevSector) {
       this.prevSector = world.currentSector;
       const sNum = world.currentSector + 1;
-      this.sectorLabelEl.textContent = `SECTOR ${sNum}/3`;
-      this.cpLabelEl.textContent = `CP ${sNum}/3`;
+      this.sectorLabelEl.textContent = `RESPAWN ${sNum}/${totalSectors}`;
+      this.cpLabelEl.textContent = `CP ${sNum}/${totalSectors}`;
       this.objectiveSubEl.textContent =
-        sNum === 1 ? 'Ascend Dharma Rooftops' : sNum === 2 ? 'Breach Industrial Shaft' : 'Clear Reactor Summit';
+        sNum <= 2 ? 'Ascend Dharma Rooftops' : sNum <= 4 ? 'Breach Industrial Shaft' : 'Clear Reactor Summit';
       for (let i = 0; i < this.cpSegments.length; i++) {
         this.cpSegments[i].style.background = i <= world.currentSector ? 'var(--cyan)' : 'var(--steel)';
       }
     }
 
-    if (player.deaths !== this.prevDeaths) {
-      this.prevDeaths = player.deaths;
-    }
+    // World-projected Yellow [E] Grapple Lock-on Reticle right over the 3D anchor
+    if (player.hasGrappleTarget && camera) {
+      this.grappleProj.set(player.grappleAnchorX, player.grappleAnchorY, player.grappleAnchorZ);
+      this.grappleProj.project(camera);
+      const inFront = this.grappleProj.z < 1.0;
 
-    if (player.hasGrappleTarget) {
-      if (!this.prevGrappleVisible) {
-        this.grappleBracketEl.style.display = 'flex';
-        this.grappleStatusEl.textContent = 'LOCKED';
-        this.grappleStatusEl.style.color = 'var(--yellow)';
-        this.prevGrappleVisible = true;
-      }
-      const dx = player.grappleAnchorX - player.posX;
-      const dy = player.grappleAnchorY - (player.posY + player.eyeHeight);
-      const dz = player.grappleAnchorZ - player.posZ;
-      const dist = `${Math.round(Math.sqrt(dx * dx + dy * dy + dz * dz))} m`;
-      if (dist !== this.prevGrappleDist) {
-        this.grappleDistEl.textContent = dist;
-        this.prevGrappleDist = dist;
+      if (inFront) {
+        const sx = MathUtil.clamp((this.grappleProj.x * 0.5 + 0.5) * window.innerWidth, 64, window.innerWidth - 64);
+        const sy = MathUtil.clamp((-this.grappleProj.y * 0.5 + 0.5) * window.innerHeight, 64, window.innerHeight - 64);
+        if (!this.prevGrappleVisible) {
+          this.grappleBracketEl.style.display = 'flex';
+          this.grappleStatusEl.textContent = 'PRESS E';
+          this.grappleStatusEl.style.color = 'var(--yellow)';
+          this.prevGrappleVisible = true;
+        }
+        this.grappleBracketEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%)`;
+
+        const dx = player.grappleAnchorX - player.posX;
+        const dy = player.grappleAnchorY - (player.posY + player.eyeHeight);
+        const dz = player.grappleAnchorZ - player.posZ;
+        const dist = `[E] GRAB • ${Math.round(Math.sqrt(dx * dx + dy * dy + dz * dz))}m`;
+        if (dist !== this.prevGrappleDist) {
+          this.grappleDistEl.textContent = dist;
+          this.prevGrappleDist = dist;
+        }
+      } else if (this.prevGrappleVisible) {
+        this.grappleBracketEl.style.display = 'none';
+        this.prevGrappleVisible = false;
       }
     } else if (this.prevGrappleVisible) {
       this.grappleBracketEl.style.display = 'none';
-      this.grappleStatusEl.textContent = 'SCANNING';
+      this.grappleStatusEl.textContent = 'SCAN';
       this.grappleStatusEl.style.color = 'var(--text-dim)';
       this.prevGrappleVisible = false;
     }

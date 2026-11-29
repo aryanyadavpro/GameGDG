@@ -76,10 +76,14 @@ export class EnemyRenderer {
   constructor(scene: THREE.Scene) {
     this.scene = scene;
 
-    // Preallocate 64 projectile meshes
-    const boltGeo = new THREE.BoxGeometry(0.14, 0.14, 0.9);
+    // Preallocate 64 high-visibility plasma bolt meshes (glowing shell + bright white hot core)
+    const boltGeo = new THREE.BoxGeometry(0.24, 0.24, 1.15);
+    const coreGeo = new THREE.SphereGeometry(0.20, 8, 8);
     for (let i = 0; i < 64; i++) {
       const m = new THREE.Mesh(boltGeo, Materials.enemyBoltMat);
+      const core = new THREE.Mesh(coreGeo, Materials.boltCoreMat);
+      core.position.set(0, 0, 0.35);
+      m.add(core);
       m.visible = false;
       this.scene.add(m);
       this.boltMeshes.push(m);
@@ -336,22 +340,23 @@ export class EnemyRenderer {
   private createDroneMesh(): DroneVisual {
     const root = new THREE.Group();
     const body = new THREE.Group();
+    body.scale.set(1.35, 1.35, 1.35);
     root.add(body);
 
-    const hull = new THREE.Mesh(new THREE.OctahedronGeometry(0.45, 0), Materials.enforcerDarkArmor);
+    const hull = new THREE.Mesh(new THREE.OctahedronGeometry(0.48, 0), Materials.enforcerDarkArmor);
     hull.scale.set(1.25, 0.72, 1.35);
     body.add(hull);
 
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 10), Materials.enforcerCrimsonTrim);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.19, 10, 10), Materials.enforcerVisorGlow);
     eye.position.set(0, 0, -0.45);
     body.add(eye);
 
-    const wingGeo = new THREE.BoxGeometry(0.95, 0.08, 0.25);
+    const wingGeo = new THREE.BoxGeometry(1.05, 0.09, 0.28);
     const wings = new THREE.Mesh(wingGeo, Materials.enforcerRedArmor);
     body.add(wings);
 
     const telegraphRing = new THREE.Mesh(this.ringGeo, this.telegraphMat);
-    telegraphRing.position.set(0, 0, -0.45);
+    telegraphRing.position.set(0, 0, -0.52);
     telegraphRing.visible = false;
     root.add(telegraphRing);
 

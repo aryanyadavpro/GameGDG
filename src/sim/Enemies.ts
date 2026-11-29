@@ -479,7 +479,8 @@ export class EnemyManager {
     dist3D: number,
     grid: SpatialGrid
   ): void {
-    const canSee = dist3D <= 32.0 && !grid.isLineBlocked(e.posX, e.posY, e.posZ, player.posX, playerEyeY, player.posZ);
+    // Engage only at fair mid-range (17m max, never sniping from across distant platforms)
+    const canSee = dist3D <= 17.0 && !grid.isLineBlocked(e.posX, e.posY, e.posZ, player.posX, playerEyeY, player.posZ);
 
     switch (e.state) {
       case EnemyState.Idle: {
@@ -498,7 +499,7 @@ export class EnemyManager {
           break;
         }
         // Fire cadence aligned deterministically to sectorTick + fireOffset
-        if (((sectorTick + e.fireOffset) % 108) === 0 || e.stateTicks >= 54) {
+        if (((sectorTick + e.fireOffset) % 120) === 0 || e.stateTicks >= 60) {
           e.state = EnemyState.Telegraph;
           e.stateTicks = 0;
         }
@@ -507,18 +508,18 @@ export class EnemyManager {
 
       case EnemyState.Telegraph: {
         e.yaw = MathUtil.atan2(-dx, -dz);
-        // 30 ticks = 0.50s charge glow before firing
-        if (e.stateTicks >= 30) {
+        // 36 ticks = 0.60s clear visual charge before firing
+        if (e.stateTicks >= 36) {
           e.state = EnemyState.Attack;
           e.stateTicks = 0;
-          if (dist3D > 0.1) {
-            const boltSpeed = 22.0;
+          if (dist3D > 0.1 && dist3D <= 19.0) {
+            const boltSpeed = 11.5;
             const ty = (player.posY + 1.15) - e.posY;
             const len = MathUtil.len3D(dx, ty, dz);
             this.spawnProjectile(
-              e.posX + (dx / len) * 0.7,
+              e.posX + (dx / len) * 0.85,
               e.posY,
-              e.posZ + (dz / len) * 0.7,
+              e.posZ + (dz / len) * 0.85,
               (dx / len) * boltSpeed,
               (ty / len) * boltSpeed,
               (dz / len) * boltSpeed
@@ -561,7 +562,7 @@ export class EnemyManager {
         p.velX = vx;
         p.velY = vy;
         p.velZ = vz;
-        p.lifeTicks = 180;
+        p.lifeTicks = 240;
         return;
       }
     }

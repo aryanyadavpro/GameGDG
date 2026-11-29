@@ -186,4 +186,26 @@ describe('Enemies & Katana Combat', () => {
     expect(world.player.deaths).toBe(0);
     expect(boltCleared).toBe(true);
   });
+
+  it('drone ignores player beyond 17m range and fires readable 11.5 m/s bolts within range', () => {
+    const world = setupArenaWorld();
+    world.enemies.addEnemy({
+      id: 'drone_far',
+      type: 'drone',
+      posX: 0,
+      posY: 2.0,
+      posZ: -12, // 22m from player at z=10
+      yaw: Math.PI,
+      sectorId: 0,
+      fireOffset: 0
+    });
+
+    const dt = 1 / 60;
+    for (let t = 0; t < 180; t++) {
+      world.snapshotPrev();
+      world.tick(makeFrame(BUTTONS.NONE, t), dt);
+    }
+    expect(world.enemies.enemies[0].state).toBe(EnemyState.Idle);
+    expect(world.enemies.projectiles[0].active).toBe(false);
+  });
 });

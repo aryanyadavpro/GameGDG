@@ -469,10 +469,17 @@ export class World {
       const cp = this.checkpoints[i];
       if (!cp.isReached &&
           Math.abs(this.player.posX - cp.posX) < cp.sizeX * 0.5 &&
-          Math.abs(this.player.posY - cp.posY) < cp.sizeY * 0.5 &&
+          Math.abs((this.player.posY + 0.9) - cp.posY) < cp.sizeY * 0.5 &&
           Math.abs(this.player.posZ - cp.posZ) < cp.sizeZ * 0.5) {
         cp.isReached = true;
-        this.currentSector = cp.sectorId + 1;
+        // Mark any earlier checkpoints reached as well
+        for (let k = 0; k < i; k++) {
+          this.checkpoints[k].isReached = true;
+        }
+        const nextSector = cp.sectorId + 1;
+        if (nextSector > this.currentSector) {
+          this.currentSector = nextSector;
+        }
         this.cpPayload.sectorId = this.currentSector;
         this.cpPayload.splitTime = this.sectorTick / 60.0;
         EventBus.emit('CheckpointReached', this.cpPayload);

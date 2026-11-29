@@ -208,16 +208,16 @@ export class CyberKatana {
       const ridgeY = curveY + halfW * 0.22;
       const edgeY = curveY - halfW * 1.05;
 
-      // 0: spine (+Z side)
-      positions.push(x, spineY, thick * 0.65); uvs.push(t, 0.0);
+      // 0: spine (+Z side) -> v=1.0 maps to top of canvas (dark folded steel spine)
+      positions.push(x, spineY, thick * 0.65); uvs.push(t, 1.0);
       // 1: shinogi ridge (+Z camera side)
-      positions.push(x, ridgeY, thick); uvs.push(t, 0.42);
-      // 2: razor ha cutting edge (bottom)
-      positions.push(x, edgeY, 0); uvs.push(t, 1.0);
+      positions.push(x, ridgeY, thick); uvs.push(t, 0.58);
+      // 2: razor ha cutting edge (bottom) -> v=0.0 maps to bottom of canvas (bright hamon edge)
+      positions.push(x, edgeY, 0); uvs.push(t, 0.0);
       // 3: shinogi ridge (-Z far side)
-      positions.push(x, ridgeY, -thick); uvs.push(t, 0.42);
+      positions.push(x, ridgeY, -thick); uvs.push(t, 0.58);
       // 4: spine (-Z side)
-      positions.push(x, spineY, -thick * 0.65); uvs.push(t, 0.0);
+      positions.push(x, spineY, -thick * 0.65); uvs.push(t, 1.0);
     }
 
     const stride = 5;

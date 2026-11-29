@@ -56,9 +56,9 @@ const CyberFxShader = {
         col = mix(col, vec3(1.0, 0.12, 0.35), uGlitch * 0.38);
       }
 
-      // Subtle atmospheric vignette
-      float vig = smoothstep(0.95, 0.32, dist);
-      col *= mix(0.72, 1.0, vig);
+      // Subtle clean vignette (never darkens edges or obscures enemies)
+      float vig = smoothstep(1.05, 0.38, dist);
+      col *= mix(0.88, 1.0, vig);
 
       gl_FragColor = vec4(col, 1.0);
     }
@@ -84,8 +84,8 @@ export class GameRenderer {
 
   constructor() {
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x041421);
-    this.scene.fog = new THREE.FogExp2(0x051b2b, 0.0085);
+    this.scene.background = new THREE.Color(0x061b2c);
+    this.scene.fog = new THREE.FogExp2(0x072133, 0.0062);
 
     this.renderer = new THREE.WebGLRenderer({
       powerPreference: 'high-performance',
@@ -96,7 +96,7 @@ export class GameRenderer {
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.18;
+    this.renderer.toneMappingExposure = 1.28;
 
     this.setupSkyDome();
     this.setupNeonEnvMap();
@@ -118,12 +118,12 @@ export class GameRenderer {
     this.renderPass = new RenderPass(this.scene, camera);
     this.composer.addPass(this.renderPass);
 
-    // Selective neon bloom (half-res)
+    // Clean selective neon bloom (high threshold so concrete, enemies & HUD stay razor sharp)
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5))),
-      0.48, // strength
-      0.32, // radius
-      0.84  // threshold: only bright emissive neon & highlights bloom
+      0.26, // subtle bloom strength
+      0.20, // tight radius
+      0.90  // threshold: only hot emissives bloom
     );
     this.composer.addPass(this.bloomPass);
 
@@ -219,11 +219,11 @@ export class GameRenderer {
   }
 
   private setupLights(): void {
-    // Max 2 real-time lights (Rule 01): Dharma cyan skylight + angled specular key light
-    const hemi = new THREE.HemisphereLight(0x3ad6ff, 0x09131f, 1.3);
+    // Max 2 real-time lights (Rule 01): Bright clear Dharma skylight + directional key for crisp contrast
+    const hemi = new THREE.HemisphereLight(0x52dcff, 0x162432, 1.75);
     this.scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xc2f2ff, 2.2);
+    const keyLight = new THREE.DirectionalLight(0xdaf7ff, 2.65);
     keyLight.position.set(28, 70, 36);
     this.scene.add(keyLight);
   }

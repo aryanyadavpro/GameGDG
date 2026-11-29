@@ -49,6 +49,7 @@ export class LevelBuilder {
   public readonly crumbMeshes: Map<string, THREE.Mesh> = new Map();
   public readonly glassMeshes: Map<string, THREE.Mesh> = new Map();
   public readonly timedLaserMeshes: Map<string, THREE.Group> = new Map();
+  public readonly checkpointVisuals: Map<string, { frame: THREE.Mesh[]; beam: THREE.Mesh; wasReached: boolean }> = new Map();
   public readonly grappleMeshes: THREE.Mesh[] = [];
 
   private readonly ventFans: THREE.Mesh[] = [];
@@ -85,6 +86,7 @@ export class LevelBuilder {
     this.crumbMeshes.clear();
     this.glassMeshes.clear();
     this.timedLaserMeshes.clear();
+    this.checkpointVisuals.clear();
     this.grappleMeshes.length = 0;
     this.ventFans.length = 0;
     this.steamOrigins.length = 0;
@@ -130,7 +132,7 @@ export class LevelBuilder {
       const cz = (col.minZ + col.maxZ) * 0.5;
 
       if (col.surface === 'wallrun') {
-        wallrunGeos.push(createWorldUVBox(cx, cy, cz, w, h, d, 5.0, 3.5));
+        wallrunGeos.push(createWorldUVBox(cx, cy, cz, w, h, d, 5.0, h));
       } else if (col.isKill) {
         // Render laser kill barriers as 5 crisp thin horizontal beams so hallways & slide gaps stay clearly visible
         const beamCount = 5;
@@ -250,10 +252,13 @@ export class LevelBuilder {
       this.levelGroup.add(padMesh);
     }
 
-    const torusGeo = new THREE.TorusGeometry(0.62, 0.13, 8, 24);
+    const torusGeo = new THREE.TorusGeometry(0.75, 0.14, 8, 24);
+    const coreDiamondGeo = new THREE.OctahedronGeometry(0.32, 0);
     for (const anchor of world.grappleAnchors) {
       const mesh = new THREE.Mesh(torusGeo, Materials.grappleYellow);
       mesh.position.set(anchor.posX, anchor.posY, anchor.posZ);
+      const inner = new THREE.Mesh(coreDiamondGeo, Materials.grappleYellow);
+      mesh.add(inner);
       this.levelGroup.add(mesh);
       this.grappleMeshes.push(mesh);
     }
@@ -266,15 +271,40 @@ export class LevelBuilder {
     this.grappleTether.visible = false;
     this.levelGroup.add(this.grappleTether);
 
-    // Checkpoints (yellow arch frames)
-    const cpGeos: THREE.BufferGeometry[] = [];
+    // Respawn Checkpoints (arch frame + floor beacon strip + translucent scan beam; flips yellow -> cyan when locked!)
     for (const gate of world.checkpoints) {
-      const leftPillar = createWorldUVBox(gate.posX - gate.sizeX * 0.5, gate.posY, gate.posZ, 0.35, gate.sizeY, 0.35, 1, 1);
-      const rightPillar = createWorldUVBox(gate.posX + gate.sizeX * 0.5, gate.posY, gate.posZ, 0.35, gate.sizeY, 0.35, 1, 1);
-      const topBeam = createWorldUVBox(gate.posX, gate.posY + gate.sizeY * 0.5, gate.posZ, gate.sizeX + 0.35, 0.35, 0.35, 1, 1);
-      cpGeos.push(leftPillar, rightPillar, topBeam);
+      const spanX = gate.sizeX >= gate.sizeZ;
+      const halfSpan = (spanX ? gate.sizeX : gate.sizeZ) * 0.48;
+      const archH = Math.min(4.2, gate.sizeY * 0.75);
+      const baseY = gate.posY - gate.sizeY * 0.5;
+
+      const p1 = new THREE.Mesh(unitBox, Materials.grappleYellow);
+      p1.scale.set(0.32, archH, 0.32);
+      p1.position.set(gate.posX - (spanX ? halfSpan : 0), baseY + archH * 0.5, gate.posZ - (spanX ? 0 : halfSpan));
+
+      const p2 = new THREE.Mesh(unitBox, Materials.grappleYellow);
+      p2.scale.set(0.32, archH, 0.32);
+      p2.position.set(gate.posX + (spanX ? halfSpan : 0), baseY + archH * 0.5, gate.posZ + (spanX ? 0 : halfSpan));
+
+      const top = new THREE.Mesh(unitBox, Materials.grappleYellow);
+      top.scale.set(spanX ? halfSpan * 2 + 0.32 : 0.32, 0.28, spanX ? 0.32 : halfSpan * 2 + 0.32);
+      top.position.set(gate.posX, baseY + archH, gate.posZ);
+
+      const pad = new THREE.Mesh(unitBox, Materials.grappleYellow);
+      pad.scale.set(spanX ? halfSpan * 1.9 : 1.2, 0.06, spanX ? 1.2 : halfSpan * 1.9);
+      pad.position.set(gate.posX, baseY + 0.04, gate.posZ);
+
+      const beam = new THREE.Mesh(unitBox, Materials.checkpointYellow);
+      beam.scale.set(spanX ? halfSpan * 1.9 : 0.08, archH - 0.15, spanX ? 0.08 : halfSpan * 1.9);
+      beam.position.set(gate.posX, baseY + archH * 0.5, gate.posZ);
+
+      this.levelGroup.add(p1, p2, top, pad, beam);
+      this.checkpointVisuals.set(gate.id, {
+        frame: [p1, p2, top, pad],
+        beam,
+        wasReached: gate.isReached
+      });
     }
-    this.mergeAndAdd(cpGeos, Materials.grappleYellow);
 
     // Goal Portal
     const goalGeo = new THREE.TorusGeometry(world.goal.radius, 0.28, 12, 32);
@@ -337,6 +367,10 @@ export class LevelBuilder {
     if (towerPlacements.length === 0) return;
 
     const towerGeo = new THREE.BoxGeometry(1, 1, 1);
+    const towerUv = towerGeo.attributes.uv as THREE.BufferAttribute;
+    for (let i = 0; i < towerUv.count; i++) {
+      towerUv.setXY(i, towerUv.getX(i) * 2.0, towerUv.getY(i) * 7.0);
+    }
     const towerInst = new THREE.InstancedMesh(towerGeo, Materials.skyscraper, towerPlacements.length);
     const spireGeo = new THREE.CylinderGeometry(0.15, 0.35, 1, 6);
     const spireInst = new THREE.InstancedMesh(spireGeo, Materials.darkMetalPipe, towerPlacements.length);
@@ -633,6 +667,19 @@ export class LevelBuilder {
       const tl = world.timedLasers[l];
       const mesh = this.timedLaserMeshes.get(tl.id);
       if (mesh) mesh.visible = tl.isActive;
+    }
+
+    for (let cp = 0; cp < world.checkpoints.length; cp++) {
+      const gate = world.checkpoints[cp];
+      const vis = this.checkpointVisuals.get(gate.id);
+      if (vis && gate.isReached !== vis.wasReached) {
+        vis.wasReached = gate.isReached;
+        const fMat = gate.isReached ? Materials.checkpointActiveFrame : Materials.grappleYellow;
+        for (let f = 0; f < vis.frame.length; f++) {
+          vis.frame[f].material = fMat;
+        }
+        vis.beam.material = gate.isReached ? Materials.checkpointActiveCyan : Materials.checkpointYellow;
+      }
     }
 
     // 7. Update Enemies, Projectiles, Sparks

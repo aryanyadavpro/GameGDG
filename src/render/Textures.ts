@@ -21,6 +21,7 @@ function configureRepeat(tex: THREE.CanvasTexture, rx: number, ry: number, srgb:
   if (srgb) {
     tex.colorSpace = THREE.SRGBColorSpace;
   }
+  tex.needsUpdate = true;
   return tex;
 }
 
@@ -49,7 +50,7 @@ export class ProceduralTextures {
     bumpCanvas.height = size;
     const bumpCtx = bumpCanvas.getContext('2d')!;
 
-    diffCtx.fillStyle = '#141b24';
+    diffCtx.fillStyle = '#2b3847';
     diffCtx.fillRect(0, 0, size, size);
 
     roughCtx.fillStyle = '#c8c8c8';
@@ -66,10 +67,10 @@ export class ProceduralTextures {
     const bData = bumpImg.data;
 
     for (let i = 0; i < dData.length; i += 4) {
-      const n = (rng() - 0.5) * 24;
-      dData[i] = Math.max(8, Math.min(54, 21 + n));
-      dData[i + 1] = Math.max(12, Math.min(62, 28 + n));
-      dData[i + 2] = Math.max(16, Math.min(72, 36 + n));
+      const n = (rng() - 0.5) * 26;
+      dData[i] = Math.max(20, Math.min(82, 43 + n));
+      dData[i + 1] = Math.max(28, Math.min(96, 56 + n));
+      dData[i + 2] = Math.max(36, Math.min(112, 71 + n));
 
       const rn = (rng() - 0.5) * 40;
       const rv = Math.max(135, Math.min(235, 195 + rn));
@@ -216,7 +217,7 @@ export class ProceduralTextures {
     emisCanvas.height = size;
     const eCtx = emisCanvas.getContext('2d')!;
 
-    dCtx.fillStyle = '#182430';
+    dCtx.fillStyle = '#2d3e4f';
     dCtx.fillRect(0, 0, size, size);
     rCtx.fillStyle = '#8e8e8e';
     rCtx.fillRect(0, 0, size, size);
@@ -227,8 +228,8 @@ export class ProceduralTextures {
 
     // Subtle vertical metal/concrete streaking
     for (let x = 0; x < size; x += 2) {
-      const shade = Math.floor((rng() - 0.5) * 14);
-      dCtx.fillStyle = `rgba(${24 + shade}, ${38 + shade}, ${50 + shade}, 0.35)`;
+      const shade = Math.floor((rng() - 0.5) * 16);
+      dCtx.fillStyle = `rgba(${46 + shade}, ${64 + shade}, ${82 + shade}, 0.42)`;
       dCtx.fillRect(x, 0, 2, size);
     }
 
@@ -355,7 +356,7 @@ export class ProceduralTextures {
     };
   }
 
-  // 4. Chainlink Wire Fence (Alpha-tested rooftop perimeter, Screenshot 1)
+  // 4. Chainlink Wire Fence (Alpha-tested rooftop perimeter, crisp at all distances)
   public static createChainlinkTexture(): THREE.CanvasTexture {
     const size = 128;
     const canvas = document.createElement('canvas');
@@ -364,8 +365,8 @@ export class ProceduralTextures {
     const ctx = canvas.getContext('2d')!;
 
     ctx.clearRect(0, 0, size, size);
-    ctx.strokeStyle = '#6c8599';
-    ctx.lineWidth = 4;
+    ctx.strokeStyle = '#92b0c8';
+    ctx.lineWidth = 6;
 
     const step = 32;
     for (let i = -size; i < size * 2; i += step) {
@@ -381,11 +382,14 @@ export class ProceduralTextures {
     }
 
     // Top & bottom rail bar
-    ctx.fillStyle = '#384958';
-    ctx.fillRect(0, 0, size, 6);
-    ctx.fillRect(0, size - 6, size, 6);
+    ctx.fillStyle = '#526a80';
+    ctx.fillRect(0, 0, size, 8);
+    ctx.fillRect(0, size - 8, size, 8);
 
-    return configureRepeat(new THREE.CanvasTexture(canvas), 1, 1, true);
+    const tex = configureRepeat(new THREE.CanvasTexture(canvas), 1, 1, true);
+    tex.generateMipmaps = false;
+    tex.minFilter = THREE.LinearFilter;
+    return tex;
   }
 
   // 5. Recessed Glowing Amber Floor Slots (Screenshot 3 catwalk detail)
@@ -523,8 +527,10 @@ export class ProceduralTextures {
     const diff = new THREE.CanvasTexture(dCanvas);
     diff.colorSpace = THREE.SRGBColorSpace;
     diff.anisotropy = 4;
+    diff.needsUpdate = true;
     const rough = new THREE.CanvasTexture(rCanvas);
     rough.anisotropy = 4;
+    rough.needsUpdate = true;
     return { diffuse: diff, roughness: rough };
   }
 
@@ -589,6 +595,7 @@ export class ProceduralTextures {
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
     return tex;
   }
 
@@ -617,6 +624,7 @@ export class ProceduralTextures {
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
     return tex;
   }
 
@@ -669,7 +677,7 @@ export class ProceduralTextures {
     ctx.bezierCurveTo(cx + 60, cy + 30, cx + 80, cy + 90, cx, cy + 140);
     ctx.fill();
 
-    ctx.font = '900 68px "Chakra Petch", sans-serif';
+    ctx.font = '900 68px Impact, "Arial Black", sans-serif';
     ctx.fillStyle = '#FF2844';
     ctx.shadowColor = '#FF1834';
     ctx.shadowBlur = 20;
@@ -681,6 +689,7 @@ export class ProceduralTextures {
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
     return tex;
   }
 
@@ -726,17 +735,17 @@ export class ProceduralTextures {
     ctx.lineTo(165, 260);
     ctx.stroke();
 
-    ctx.font = '900 110px "Chakra Petch", sans-serif';
+    ctx.font = '900 110px Impact, "Arial Black", sans-serif';
     ctx.fillStyle = '#FFFFFF';
     ctx.shadowColor = '#FF2E88';
     ctx.shadowBlur = 24;
     ctx.fillText('EN', 380, 160);
 
-    ctx.font = '900 92px "Chakra Petch", sans-serif';
+    ctx.font = '900 92px Impact, "Arial Black", sans-serif';
     ctx.fillStyle = '#FFC0E4';
     ctx.fillText('HANCE', 380, 270);
 
-    ctx.font = '700 24px "JetBrains Mono", monospace';
+    ctx.font = '700 24px monospace';
     ctx.fillStyle = '#00F0FF';
     ctx.shadowColor = '#00F0FF';
     ctx.shadowBlur = 10;
@@ -749,6 +758,7 @@ export class ProceduralTextures {
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
     return tex;
   }
 
@@ -768,7 +778,7 @@ export class ProceduralTextures {
     ctx.lineWidth = 4;
     ctx.strokeRect(10, 10, w - 20, h - 20);
 
-    ctx.font = 'italic 700 68px "Brush Script MT", cursive, sans-serif';
+    ctx.font = 'italic 700 68px Georgia, serif';
     ctx.fillStyle = '#00F0FF';
     ctx.shadowColor = '#00F0FF';
     ctx.shadowBlur = 22;
@@ -782,6 +792,7 @@ export class ProceduralTextures {
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
     return tex;
   }
 
@@ -810,6 +821,7 @@ export class ProceduralTextures {
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
     return tex;
   }
 

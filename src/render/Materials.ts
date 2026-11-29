@@ -53,7 +53,7 @@ export class Materials {
   // Chainlink Rooftop Fence
   public static readonly chainlink = new THREE.MeshStandardMaterial({
     map: ProceduralTextures.createChainlinkTexture(),
-    alphaTest: 0.42,
+    alphaTest: 0.25,
     side: THREE.DoubleSide,
     roughness: 0.45,
     metalness: 0.75
@@ -199,8 +199,24 @@ export class Materials {
   public static readonly checkpointYellow = new THREE.MeshBasicMaterial({
     color: 0xe6ff00,
     transparent: true,
-    opacity: 0.55,
-    side: THREE.DoubleSide
+    opacity: 0.24,
+    side: THREE.DoubleSide,
+    depthWrite: false
+  });
+
+  public static readonly checkpointActiveCyan = new THREE.MeshBasicMaterial({
+    color: 0x00f0ff,
+    transparent: true,
+    opacity: 0.16,
+    side: THREE.DoubleSide,
+    depthWrite: false
+  });
+
+  public static readonly checkpointActiveFrame = new THREE.MeshStandardMaterial({
+    color: 0x003344,
+    emissive: 0x00f0ff,
+    emissiveIntensity: 1.4,
+    roughness: 0.2
   });
 
   public static readonly goalRing = new THREE.MeshBasicMaterial({
@@ -230,41 +246,49 @@ export class Materials {
     metalness: 0.15
   });
 
-  // Enforcer Swordsman Armor Materials (Screenshot 3 exact match)
+  // Enforcer Swordsman Armor Materials (high readability against Dharma concrete)
   public static readonly enforcerDarkArmor = new THREE.MeshStandardMaterial({
-    color: 0x1d232b,
-    roughness: 0.45,
-    metalness: 0.72,
-    envMapIntensity: 1.2
+    color: 0x33404d,
+    roughness: 0.42,
+    metalness: 0.68,
+    envMapIntensity: 1.35
   });
 
   public static readonly enforcerRedArmor = new THREE.MeshStandardMaterial({
-    color: 0x9c201e,
-    roughness: 0.42,
-    metalness: 0.55,
-    envMapIntensity: 1.1
+    color: 0xd92626,
+    emissive: 0x380505,
+    emissiveIntensity: 0.6,
+    roughness: 0.38,
+    metalness: 0.45,
+    envMapIntensity: 1.15
   });
 
   public static readonly enforcerYellowAccent = new THREE.MeshStandardMaterial({
-    color: 0xd9a818,
-    roughness: 0.45,
-    metalness: 0.35
+    color: 0xf5c218,
+    emissive: 0x332400,
+    emissiveIntensity: 0.45,
+    roughness: 0.4,
+    metalness: 0.3
   });
 
   public static readonly enforcerVisorGlow = new THREE.MeshBasicMaterial({
-    color: 0xffa820
+    color: 0xffb824
   });
 
   public static readonly enforcerCrimsonTrim = new THREE.MeshBasicMaterial({
-    color: 0xff2848
+    color: 0xff3050
   });
 
   public static readonly enemyBoltMat = new THREE.MeshBasicMaterial({
-    color: 0xff2e88
+    color: 0xff4098
+  });
+
+  public static readonly boltCoreMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff
   });
 
   public static readonly playerBoltMat = new THREE.MeshBasicMaterial({
-    color: 0x00f0ff
+    color: 0x00f8ff
   });
 
   // Volumetric Cyan Light Shaft

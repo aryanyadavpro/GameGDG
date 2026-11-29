@@ -96,7 +96,7 @@ export class GameLoop {
     this.levelBuilder.update(this.world, alpha, frameTime * this.world.timeScale);
     this.renderer.render(this.camera.camera, frameTime);
 
-    this.hud.flush(this.world, frameTime);
+    this.hud.flush(this.world, frameTime, this.camera.camera);
     this.tutorial.update(this.world);
 
     if (this.onFramePerf) {
