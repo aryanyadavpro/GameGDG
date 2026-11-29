@@ -1,0 +1,301 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GHOSTLOOP — Ghost Manager</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#00F0FF',
+        'on-primary': '#05070D',
+        'secondary': '#FF2E88',
+        'on-secondary': '#05070D',
+        'tertiary': '#E6FF00',
+        'on-tertiary': '#05070D',
+        'surface': '#05070D',
+        'on-surface': '#E8F1FF',
+        'surface-container': '#0B1220',
+        'on-surface-container': '#E8F1FF',
+        'surface-steel': '#2A3547',
+        'on-surface-steel': '#E8F1FF',
+        'on-surface-variant': '#7C8DA8',
+        'outline': '#7C8DA8',
+        'danger': '#FF2E88',
+        'on-danger': '#05070D',
+        'success': '#E6FF00',
+        'on-success': '#05070D',
+      },
+      borderRadius: {
+        'none': '0px',
+        'sm': '0px',
+        'DEFAULT': '0px',
+        'md': '0px',
+        'lg': '0px',
+        'full': '0px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '32px',
+      },
+      fontFamily: {
+        'display': ['"Chakra Petch"', 'sans-serif'],
+        'headline': ['"Chakra Petch"', 'sans-serif'],
+        'title': ['"Rajdhani"', 'sans-serif'],
+        'body': ['"Rajdhani"', 'sans-serif'],
+        'label': ['"Chakra Petch"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['56px', { lineHeight: '62px', letterSpacing: '0.15em', fontWeight: '700' }],
+        'display-lg-mobile': ['32px', { lineHeight: '36px', letterSpacing: '0.12em', fontWeight: '700' }],
+        'display-md': ['40px', { lineHeight: '46px', letterSpacing: '0.15em', fontWeight: '700' }],
+        'display-md-mobile': ['28px', { lineHeight: '32px', letterSpacing: '0.12em', fontWeight: '700' }],
+        'headline-lg': ['32px', { lineHeight: '38px', letterSpacing: '0.15em', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '0.15em', fontWeight: '700' }],
+        'headline-sm': ['16px', { lineHeight: '22px', letterSpacing: '0.15em', fontWeight: '700' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0.04em', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0.02em', fontWeight: '500' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0.02em', fontWeight: '500' }],
+        'label-lg': ['13px', { lineHeight: '16px', letterSpacing: '0.15em', fontWeight: '700' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.08em', fontWeight: '600' }],
+        'mono-lg': ['28px', { lineHeight: '32px', letterSpacing: '-0.02em', fontWeight: '700' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0em', fontWeight: '500' }],
+        'mono-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.02em', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '90ms',
+        'surface-enter': '180ms',
+        'surface-exit': '120ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-enter': 'cubic-bezier(0.16, 1, 0.3, 1)',
+        'surface-exit': 'ease-in',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <style>/* GHOSTLOOP Tactical HUD Utilities */
+.chamfer-sm {
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+}
+.chamfer-md {
+  clip-path: polygon(16px 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%, 0 16px);
+}
+.chamfer-lg {
+  clip-path: polygon(24px 0, 100% 0, 100% calc(100% - 24px), calc(100% - 24px) 100%, 0 100%, 0 24px);
+}
+.hex-chamfer {
+  clip-path: polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%);
+}
+.scanlines {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    rgba(232, 241, 255, 0.03) 0px,
+    rgba(232, 241, 255, 0.03) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+}
+.hazard-stripes-yellow {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(230, 255, 0, 0.35) 0px,
+    rgba(230, 255, 0, 0.35) 6px,
+    rgba(5, 7, 13, 0.85) 6px,
+    rgba(5, 7, 13, 0.85) 12px
+  );
+}
+.hazard-stripes-magenta {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 46, 136, 0.45) 0px,
+    rgba(255, 46, 136, 0.45) 6px,
+    rgba(5, 7, 13, 0.85) 6px,
+    rgba(5, 7, 13, 0.85) 12px
+  );
+}
+.chromatic-title {
+  text-shadow: -2px 0 rgba(0, 240, 255, 0.75), 2px 0 rgba(255, 46, 136, 0.75), 0 0 16px rgba(0, 240, 255, 0.45);
+}
+.chromatic-magenta {
+  text-shadow: -3px 0 rgba(0, 240, 255, 0.8), 3px 0 rgba(255, 46, 136, 0.9), 0 0 24px rgba(255, 46, 136, 0.65);
+}
+.glow-cyan {
+  box-shadow: 0 0 12px rgba(0, 240, 255, 0.6);
+}
+.glow-magenta {
+  box-shadow: 0 0 12px rgba(255, 46, 136, 0.6);
+}
+.glow-yellow {
+  box-shadow: 0 0 12px rgba(230, 255, 0, 0.6);
+}
+.brackets {
+  position: relative;
+}
+.brackets::before,
+.brackets::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  pointer-events: none;
+}
+.brackets::before {
+  left: 0;
+  border-left: 2px solid rgba(0, 240, 255, 0.7);
+  border-top: 2px solid rgba(0, 240, 255, 0.7);
+  border-bottom: 2px solid rgba(0, 240, 255, 0.7);
+}
+.brackets::after {
+  right: 0;
+  border-right: 2px solid rgba(0, 240, 255, 0.7);
+  border-top: 2px solid rgba(0, 240, 255, 0.7);
+  border-bottom: 2px solid rgba(0, 240, 255, 0.7);
+}
+</style>
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&amp;family=JetBrains+Mono:wght@400;500;700&amp;family=Rajdhani:wght@500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-surface text-on-surface overflow-x-hidden">
+  <div class="relative min-h-[1024px] w-full flex flex-col justify-between p-page-margin" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <div class="fixed inset-0 bg-surface -z-20"></div>
+    <div class="fixed inset-0 scanlines pointer-events-none -z-10"></div>
+
+    <header class="flex items-center justify-between border-b border-outline/30 pb-4">
+      <div class="flex items-center gap-4">
+        <h1 data-design-text-token="display-md" class="font-display text-display-md uppercase text-primary chromatic-title">GHOST MANAGER</h1>
+        <span class="border border-primary bg-primary/15 px-3 py-1 font-mono text-mono-md text-primary glow-cyan">GHOSTS 3/5</span>
+      </div>
+      <span class="border border-outline/40 bg-surface-container/70 px-3 py-1 font-mono text-mono-sm text-on-surface">[ESC] BACK</span>
+    </header>
+
+    <main class="grid grid-cols-12 gap-gutter-lg my-6 flex-1">
+      <!-- Left: Vertical List of up to 5 Ghost Cards -->
+      <section class="col-span-12 lg:col-span-6 space-y-3">
+        <!-- Ghost 01 -->
+        <article class="chamfer-sm border border-primary bg-surface-container/70 backdrop-blur-md p-4 flex items-center justify-between gap-4 glow-cyan">
+          <div class="flex items-center gap-4">
+            <span class="font-mono text-mono-lg text-primary">01</span>
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="font-mono text-mono-md text-tertiary tabular-nums">01:12.44</span>
+                <span class="border border-tertiary/60 px-1.5 py-0.5 font-mono text-mono-sm text-tertiary">CLEARED</span>
+              </div>
+              <select class="mt-1 border border-primary/40 bg-surface text-primary font-mono text-mono-sm px-2 py-0.5">
+                <option selected>PACE-SETTER</option>
+                <option>RACE</option>
+                <option>PUZZLE HELPER</option>
+              </select>
+            </div>
+          </div>
+          <svg class="w-24 h-10" viewBox="0 0 100 40" fill="none"><path d="M5 30 L35 12 L65 25 L95 8" stroke="#E6FF00" stroke-width="2"></path></svg>
+          <div class="flex items-center gap-2">
+            <button type="button" class="border border-tertiary bg-tertiary/15 px-2.5 py-1 font-mono text-mono-sm text-tertiary">CHALLENGE</button>
+            <button type="button" role="switch" aria-checked="true" class="relative inline-flex h-6 w-11 items-center border border-primary bg-primary/20 p-0.5"><span class="inline-block h-4 w-4 translate-x-5 bg-primary"></span></button>
+            <button type="button" aria-label="Delete Ghost 01" class="p-1.5 text-outline hover:text-secondary"><span class="material-symbols-outlined text-[18px]">delete</span></button>
+          </div>
+        </article>
+
+        <!-- Ghost 02 -->
+        <article class="chamfer-sm border border-outline/40 bg-surface-container/70 backdrop-blur-md p-4 flex items-center justify-between gap-4">
+          <div class="flex items-center gap-4">
+            <span class="font-mono text-mono-lg text-primary">02</span>
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="font-mono text-mono-md text-on-surface tabular-nums">00:48.10</span>
+                <span class="border border-secondary/60 px-1.5 py-0.5 font-mono text-mono-sm text-secondary">LASER GRID</span>
+              </div>
+              <select class="mt-1 border border-outline/40 bg-surface text-on-surface font-mono text-mono-sm px-2 py-0.5">
+                <option>PACE-SETTER</option>
+                <option>RACE</option>
+                <option selected>PUZZLE HELPER</option>
+              </select>
+            </div>
+          </div>
+          <svg class="w-24 h-10" viewBox="0 0 100 40" fill="none"><path d="M5 30 L40 30 L60 15 L80 20" stroke="#00F0FF" stroke-width="2"></path></svg>
+          <div class="flex items-center gap-2">
+            <button type="button" class="border border-outline/40 px-2.5 py-1 font-mono text-mono-sm text-outline hover:text-tertiary">SET CHALLENGE</button>
+            <button type="button" role="switch" aria-checked="true" class="relative inline-flex h-6 w-11 items-center border border-primary bg-primary/20 p-0.5"><span class="inline-block h-4 w-4 translate-x-5 bg-primary"></span></button>
+            <button type="button" aria-label="Delete Ghost 02" class="p-1.5 text-outline hover:text-secondary"><span class="material-symbols-outlined text-[18px]">delete</span></button>
+          </div>
+        </article>
+
+        <!-- Ghost 03 -->
+        <article class="chamfer-sm border border-outline/40 bg-surface-container/70 backdrop-blur-md p-4 flex items-center justify-between gap-4">
+          <div class="flex items-center gap-4">
+            <span class="font-mono text-mono-lg text-outline">03</span>
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="font-mono text-mono-md text-on-surface tabular-nums">00:31.75</span>
+                <span class="border border-secondary/60 px-1.5 py-0.5 font-mono text-mono-sm text-secondary">KILL VOID</span>
+              </div>
+              <select class="mt-1 border border-outline/40 bg-surface text-on-surface font-mono text-mono-sm px-2 py-0.5">
+                <option>PACE-SETTER</option>
+                <option selected>RACE</option>
+                <option>PUZZLE HELPER</option>
+              </select>
+            </div>
+          </div>
+          <svg class="w-24 h-10" viewBox="0 0 100 40" fill="none"><path d="M5 30 L35 20 L55 32" stroke="#7C8DA8" stroke-width="2"></path></svg>
+          <div class="flex items-center gap-2">
+            <button type="button" class="border border-outline/40 px-2.5 py-1 font-mono text-mono-sm text-outline hover:text-tertiary">SET CHALLENGE</button>
+            <button type="button" role="switch" aria-checked="false" class="relative inline-flex h-6 w-11 items-center border border-outline/60 bg-surface p-0.5"><span class="inline-block h-4 w-4 translate-x-0 bg-outline"></span></button>
+            <button type="button" aria-label="Delete Ghost 03" class="p-1.5 text-outline hover:text-secondary"><span class="material-symbols-outlined text-[18px]">delete</span></button>
+          </div>
+        </article>
+
+        <!-- Empty Slots 04 & 05 -->
+        <div class="border border-dashed border-outline/30 bg-surface/40 p-4 flex items-center justify-between text-outline font-mono text-mono-sm">
+          <span>04 // EMPTY GHOST SLOT</span>
+          <span>60 HZ RECORDING READY</span>
+        </div>
+        <div class="border border-dashed border-outline/30 bg-surface/40 p-4 flex items-center justify-between text-outline font-mono text-mono-sm">
+          <span>05 // EMPTY GHOST SLOT</span>
+          <span>60 HZ RECORDING READY</span>
+        </div>
+      </section>
+
+      <!-- Right: 3D-Style Route Preview -->
+      <section class="col-span-12 lg:col-span-6 chamfer-md border border-primary/50 bg-surface-container/70 backdrop-blur-md p-6 brackets flex flex-col justify-between">
+        <div class="flex items-center justify-between border-b border-outline/30 pb-3">
+          <h2 class="font-headline text-headline-sm uppercase text-primary">3D ROUTE PREVIEW // NEON ARCOLOGY</h2>
+          <span class="font-mono text-mono-sm text-outline">3 ACTIVE TRAILS</span>
+        </div>
+        <svg class="w-full h-96 my-4 bg-surface/90 border border-outline/30" viewBox="0 0 600 360" fill="none" aria-label="3D isometric ghost trails">
+          <path d="M40 280 L300 180 L560 280 L300 340 Z" stroke="#2A3547" stroke-width="1.5" fill="rgba(42,53,71,0.2)"></path>
+          <path d="M80 260 Q200 140 310 170 T520 120" stroke="#E6FF00" stroke-width="3"></path>
+          <path d="M80 260 Q210 210 340 220 T430 160" stroke="#00F0FF" stroke-width="2.5"></path>
+          <path d="M80 260 Q180 250 260 285" stroke="#FF2E88" stroke-width="2" stroke-dasharray="5 4"></path>
+          <circle cx="520" cy="120" r="8" stroke="#E6FF00" stroke-width="2" fill="#05070D"></circle>
+          <text x="480" y="102" fill="#E6FF00" font-family="JetBrains Mono" font-size="11">GOAL PORTAL</text>
+        </svg>
+        <div class="flex items-center justify-between font-mono text-mono-sm">
+          <span class="text-tertiary">GHOST 01 (CHALLENGE)</span>
+          <span class="text-primary">GHOST 02 (PUZZLE HELPER)</span>
+          <span class="text-secondary">GHOST 03 (INACTIVE)</span>
+        </div>
+      </section>
+    </main>
+  </div>
+
+
+</body></html>

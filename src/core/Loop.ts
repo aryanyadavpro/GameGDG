@@ -1,0 +1,106 @@
+import { World } from '../sim/World';
+import { InputSampler } from '../input/InputSampler';
+import { PointerLook } from '../input/PointerLook';
+import { FPPCamera } from '../render/Camera';
+import { CyberKatana } from '../render/Katana';
+import { GameRenderer } from '../render/Renderer';
+import { LevelBuilder } from '../render/LevelBuilder';
+import { Hud } from '../ui/hud/Hud';
+import { TutorialSystem } from '../ui/tutorial/Tutorial';
+
+export class GameLoop {
+  public static readonly DT = 1.0 / 60.0;
+  private readonly maxFrameTime = 0.1;
+
+  private world: World;
+  private input: InputSampler;
+  private look: PointerLook;
+  private camera: FPPCamera;
+  private katana: CyberKatana;
+  private renderer: GameRenderer;
+  private levelBuilder: LevelBuilder;
+  private hud: Hud;
+  private tutorial: TutorialSystem;
+  private onFramePerf?: (frameMs: number, simMs: number) => void;
+
+  private isRunning = false;
+  private lastTime = 0;
+  private accumulator = 0;
+
+  constructor(
+    world: World,
+    input: InputSampler,
+    look: PointerLook,
+    camera: FPPCamera,
+    katana: CyberKatana,
+    renderer: GameRenderer,
+    levelBuilder: LevelBuilder,
+    hud: Hud,
+    tutorial: TutorialSystem,
+    onFramePerf?: (frameMs: number, simMs: number) => void
+  ) {
+    this.world = world;
+    this.input = input;
+    this.look = look;
+    this.camera = camera;
+    this.katana = katana;
+    this.renderer = renderer;
+    this.levelBuilder = levelBuilder;
+    this.hud = hud;
+    this.tutorial = tutorial;
+    this.onFramePerf = onFramePerf;
+  }
+
+  public start(): void {
+    if (this.isRunning) return;
+    this.isRunning = true;
+    this.lastTime = performance.now();
+    this.accumulator = 0;
+    requestAnimationFrame((t) => this.onFrame(t));
+  }
+
+  public stop(): void {
+    this.isRunning = false;
+  }
+
+  private onFrame(now: number): void {
+    if (!this.isRunning) return;
+    requestAnimationFrame((t) => this.onFrame(t));
+
+    const frameStart = performance.now();
+    let frameTime = (now - this.lastTime) * 0.001;
+    if (frameTime > this.maxFrameTime) frameTime = this.maxFrameTime;
+    if (frameTime < 0) frameTime = 0;
+    this.lastTime = now;
+
+    // Slow-mo scales the accumulator rate, NEVER dt!
+    this.accumulator += frameTime * this.world.timeScale;
+
+    const simStart = performance.now();
+    let catchupTicks = 0;
+    while (this.accumulator >= GameLoop.DT && catchupTicks < 6) {
+      const frame = this.input.sample(this.world.tickCount, this.look.yaw, this.look.pitch);
+      this.world.snapshotPrev();
+      this.world.tick(frame, GameLoop.DT);
+      this.accumulator -= GameLoop.DT;
+      catchupTicks++;
+    }
+    const simMs = performance.now() - simStart;
+
+    const alpha = this.accumulator / GameLoop.DT;
+
+    this.camera.update(this.world.player, alpha, this.look, frameTime);
+    if (!this.camera.isInHitStop) {
+      this.katana.update(frameTime * this.world.timeScale, this.world.player, this.look);
+    }
+    this.levelBuilder.update(this.world, alpha, frameTime * this.world.timeScale);
+    this.renderer.render(this.camera.camera, frameTime);
+
+    this.hud.flush(this.world, frameTime);
+    this.tutorial.update(this.world);
+
+    if (this.onFramePerf) {
+      this.onFramePerf(performance.now() - frameStart, simMs);
+    }
+  }
+}

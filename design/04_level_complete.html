@@ -1,0 +1,312 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GHOSTLOOP — Level Complete + Ghost Comparison</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#00F0FF',
+        'on-primary': '#05070D',
+        'secondary': '#FF2E88',
+        'on-secondary': '#05070D',
+        'tertiary': '#E6FF00',
+        'on-tertiary': '#05070D',
+        'surface': '#05070D',
+        'on-surface': '#E8F1FF',
+        'surface-container': '#0B1220',
+        'on-surface-container': '#E8F1FF',
+        'surface-steel': '#2A3547',
+        'on-surface-steel': '#E8F1FF',
+        'on-surface-variant': '#7C8DA8',
+        'outline': '#7C8DA8',
+        'danger': '#FF2E88',
+        'on-danger': '#05070D',
+        'success': '#E6FF00',
+        'on-success': '#05070D',
+      },
+      borderRadius: {
+        'none': '0px',
+        'sm': '0px',
+        'DEFAULT': '0px',
+        'md': '0px',
+        'lg': '0px',
+        'full': '0px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '32px',
+      },
+      fontFamily: {
+        'display': ['"Chakra Petch"', 'sans-serif'],
+        'headline': ['"Chakra Petch"', 'sans-serif'],
+        'title': ['"Rajdhani"', 'sans-serif'],
+        'body': ['"Rajdhani"', 'sans-serif'],
+        'label': ['"Chakra Petch"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['56px', { lineHeight: '62px', letterSpacing: '0.15em', fontWeight: '700' }],
+        'display-lg-mobile': ['32px', { lineHeight: '36px', letterSpacing: '0.12em', fontWeight: '700' }],
+        'display-md': ['40px', { lineHeight: '46px', letterSpacing: '0.15em', fontWeight: '700' }],
+        'display-md-mobile': ['28px', { lineHeight: '32px', letterSpacing: '0.12em', fontWeight: '700' }],
+        'headline-lg': ['32px', { lineHeight: '38px', letterSpacing: '0.15em', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '0.15em', fontWeight: '700' }],
+        'headline-sm': ['16px', { lineHeight: '22px', letterSpacing: '0.15em', fontWeight: '700' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0.04em', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0.02em', fontWeight: '500' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0.02em', fontWeight: '500' }],
+        'label-lg': ['13px', { lineHeight: '16px', letterSpacing: '0.15em', fontWeight: '700' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.08em', fontWeight: '600' }],
+        'mono-lg': ['28px', { lineHeight: '32px', letterSpacing: '-0.02em', fontWeight: '700' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0em', fontWeight: '500' }],
+        'mono-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.02em', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '90ms',
+        'surface-enter': '180ms',
+        'surface-exit': '120ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-enter': 'cubic-bezier(0.16, 1, 0.3, 1)',
+        'surface-exit': 'ease-in',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <style>/* GHOSTLOOP Tactical HUD Utilities */
+.chamfer-sm {
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+}
+.chamfer-md {
+  clip-path: polygon(16px 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%, 0 16px);
+}
+.chamfer-lg {
+  clip-path: polygon(24px 0, 100% 0, 100% calc(100% - 24px), calc(100% - 24px) 100%, 0 100%, 0 24px);
+}
+.hex-chamfer {
+  clip-path: polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%);
+}
+.scanlines {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    rgba(232, 241, 255, 0.03) 0px,
+    rgba(232, 241, 255, 0.03) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+}
+.hazard-stripes-yellow {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(230, 255, 0, 0.35) 0px,
+    rgba(230, 255, 0, 0.35) 6px,
+    rgba(5, 7, 13, 0.85) 6px,
+    rgba(5, 7, 13, 0.85) 12px
+  );
+}
+.hazard-stripes-magenta {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 46, 136, 0.45) 0px,
+    rgba(255, 46, 136, 0.45) 6px,
+    rgba(5, 7, 13, 0.85) 6px,
+    rgba(5, 7, 13, 0.85) 12px
+  );
+}
+.chromatic-title {
+  text-shadow: -2px 0 rgba(0, 240, 255, 0.75), 2px 0 rgba(255, 46, 136, 0.75), 0 0 16px rgba(0, 240, 255, 0.45);
+}
+.chromatic-magenta {
+  text-shadow: -3px 0 rgba(0, 240, 255, 0.8), 3px 0 rgba(255, 46, 136, 0.9), 0 0 24px rgba(255, 46, 136, 0.65);
+}
+.glow-cyan {
+  box-shadow: 0 0 12px rgba(0, 240, 255, 0.6);
+}
+.glow-magenta {
+  box-shadow: 0 0 12px rgba(255, 46, 136, 0.6);
+}
+.glow-yellow {
+  box-shadow: 0 0 12px rgba(230, 255, 0, 0.6);
+}
+.brackets {
+  position: relative;
+}
+.brackets::before,
+.brackets::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  pointer-events: none;
+}
+.brackets::before {
+  left: 0;
+  border-left: 2px solid rgba(0, 240, 255, 0.7);
+  border-top: 2px solid rgba(0, 240, 255, 0.7);
+  border-bottom: 2px solid rgba(0, 240, 255, 0.7);
+}
+.brackets::after {
+  right: 0;
+  border-right: 2px solid rgba(0, 240, 255, 0.7);
+  border-top: 2px solid rgba(0, 240, 255, 0.7);
+  border-bottom: 2px solid rgba(0, 240, 255, 0.7);
+}
+</style>
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&amp;family=JetBrains+Mono:wght@400;500;700&amp;family=Rajdhani:wght@500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-surface text-on-surface overflow-x-hidden">
+  <div class="relative min-h-[1024px] w-full flex flex-col justify-between p-page-margin" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <img src="https://lh3.googleusercontent.com/aida/ALJJyrC-N47yiMFvrU2C6GQbTX-mNMfnSjnOCAxpCetpsp0upHvOvhSlouf0nOW4ElmBa9msXUBsDcvJFAUA447MWyZGbA_WAa8u2snuR7ZwX0ojbMShpz2m15Q7N1ULIdMADOY_ivys9YiWMU_eh96PIP8d49vznUks77_Z7mi0Lx6MBC-x7YioDr4Vs3_kWR7UMxRMiBXIMUxxHES2fnRpy35PH6gdyxvfp4BV3KOm1r8nRTSk3TLa5lcqjQ4" alt="Neon Arcology backdrop" class="fixed inset-0 w-full h-full object-cover -z-20 opacity-35">
+    <div class="fixed inset-0 bg-surface/80 -z-10"></div>
+    <div class="fixed inset-0 scanlines pointer-events-none -z-10"></div>
+
+    <!-- TOP HEADER -->
+    <header class="flex items-center justify-between border-b border-tertiary/40 pb-4">
+      <div>
+        <h1 data-design-text-token="display-md" class="font-display text-display-md uppercase text-tertiary drop-shadow-[0_0_12px_rgba(230,255,0,0.6)]">SECTOR CLEARED</h1>
+        <p data-design-text-token="mono-md" class="font-mono text-mono-md text-primary uppercase">NEON ARCOLOGY // 02</p>
+      </div>
+      <div class="flex items-center gap-3">
+        <span data-component-id="badge-success" data-component-type="badge" data-component-variant="success" class="border border-tertiary bg-tertiary/20 px-4 py-1.5 text-tertiary glow-yellow">
+          <span data-design-text-token="label-lg" class="font-label text-label-lg uppercase">NEW BEST</span>
+        </span>
+      </div>
+    </header>
+
+    <!-- MAIN: Stat Panel (Left) + Ghost Comparison (Right) -->
+    <main class="grid grid-cols-12 gap-gutter-lg my-6">
+      <!-- Left: Run Stats & Rank Hexagon -->
+      <section class="col-span-12 lg:col-span-5 chamfer-md border border-primary/50 bg-surface-container/70 backdrop-blur-md p-6 brackets flex flex-col justify-between">
+        <div class="flex items-center justify-between border-b border-outline/30 pb-5 mb-5">
+          <div>
+            <span data-design-text-token="label-sm" class="block font-body text-label-sm uppercase text-outline">CLEAR TIME</span>
+            <span data-design-text-token="display-md" class="font-mono text-display-md text-on-surface tabular-nums">01:12.44</span>
+          </div>
+          <!-- Rank S in Chamfered Hexagon -->
+          <div class="hex-chamfer w-24 h-20 bg-tertiary/20 border border-tertiary flex items-center justify-center glow-yellow">
+            <span data-design-text-token="display-md" class="font-display text-display-md text-tertiary">S</span>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-4">
+          <div class="border border-outline/30 bg-surface/60 p-3.5">
+            <span data-design-text-token="label-sm" class="block font-body text-label-sm uppercase text-outline">DEATHS</span>
+            <span data-design-text-token="mono-lg" class="font-mono text-mono-lg text-secondary tabular-nums">9</span>
+          </div>
+          <div class="border border-outline/30 bg-surface/60 p-3.5">
+            <span data-design-text-token="label-sm" class="block font-body text-label-sm uppercase text-outline">FLOW SCORE</span>
+            <span data-design-text-token="mono-lg" class="font-mono text-mono-lg text-primary tabular-nums">94%</span>
+          </div>
+          <div class="border border-outline/30 bg-surface/60 p-3.5">
+            <span data-design-text-token="label-sm" class="block font-body text-label-sm uppercase text-outline">TOP SPEED</span>
+            <span data-design-text-token="mono-lg" class="font-mono text-mono-lg text-on-surface tabular-nums">31.2 <span class="text-mono-sm text-outline">m/s</span></span>
+          </div>
+          <div class="border border-outline/30 bg-surface/60 p-3.5">
+            <span data-design-text-token="label-sm" class="block font-body text-label-sm uppercase text-outline">WALL-RUN TIME</span>
+            <span data-design-text-token="mono-lg" class="font-mono text-mono-lg text-primary tabular-nums">14.3 <span class="text-mono-sm text-outline">s</span></span>
+          </div>
+        </div>
+
+        <div class="mt-4 border border-outline/30 bg-surface/60 p-3.5 flex items-center justify-between">
+          <span data-design-text-token="label-sm" class="font-body text-label-sm uppercase text-outline">GRAPPLES USED</span>
+          <span data-design-text-token="mono-md" class="font-mono text-mono-md text-tertiary tabular-nums">6</span>
+        </div>
+      </section>
+
+      <!-- Right: Ghost Comparison Panel -->
+      <section class="col-span-12 lg:col-span-7 chamfer-md border border-outline/40 bg-surface-container/70 backdrop-blur-md p-6 flex flex-col justify-between">
+        <div class="flex items-center justify-between border-b border-outline/30 pb-3 mb-4">
+          <h2 data-design-text-token="headline-sm" class="font-headline text-headline-sm uppercase text-primary">GHOST COMPARISON</h2>
+          <div class="flex items-center gap-4">
+            <span class="flex items-center gap-2 font-mono text-mono-sm text-primary"><span class="w-4 h-0.5 bg-primary inline-block"></span> CURRENT RUN</span>
+            <span class="flex items-center gap-2 font-mono text-mono-sm text-tertiary"><span class="w-4 h-0.5 border-t-2 border-dashed border-tertiary inline-block"></span> BEST GHOST</span>
+          </div>
+        </div>
+
+        <!-- Top-Down Route Map SVG -->
+        <div class="relative border border-outline/30 bg-surface/80 p-4 mb-5">
+          <svg class="w-full h-52" viewBox="0 0 640 200" fill="none" aria-label="Top-down route comparison map">
+            <!-- Grid lines -->
+            <path d="M0 50 H640 M0 100 H640 M0 150 H640 M160 0 V200 M320 0 V200 M480 0 V200" stroke="#2A3547" stroke-width="1"></path>
+            <!-- Best Ghost Path (dashed yellow) -->
+            <path d="M30 150 L150 150 L240 80 L380 80 L470 130 L600 60" stroke="#E6FF00" stroke-width="2.5" stroke-dasharray="6 5"></path>
+            <!-- Current Run Path (solid cyan) -->
+            <path d="M30 150 L150 150 L210 50 L360 50 L470 130 L600 60" stroke="#00F0FF" stroke-width="3"></path>
+            <!-- Divergence Markers -->
+            <circle cx="210" cy="50" r="6" fill="#05070D" stroke="#00F0FF" stroke-width="2"></circle>
+            <circle cx="380" cy="80" r="6" fill="#05070D" stroke="#FF2E88" stroke-width="2"></circle>
+            <text x="195" y="34" fill="#00F0FF" font-family="JetBrains Mono" font-size="11">ALT WALL-RUN</text>
+            <text x="345" y="104" fill="#FF2E88" font-family="JetBrains Mono" font-size="11">DIVERGED</text>
+          </svg>
+        </div>
+
+        <!-- Sector Splits Timeline -->
+        <div>
+          <span data-design-text-token="label-sm" class="block font-body text-label-sm uppercase text-outline mb-2">SECTOR SPLITS</span>
+          <div class="grid grid-cols-3 gap-4">
+            <div class="border border-primary/50 bg-primary/10 p-3 flex items-center justify-between">
+              <span data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface">S1</span>
+              <span data-design-text-token="mono-md" class="font-mono text-mono-md text-primary tabular-nums">-1.2s</span>
+            </div>
+            <div class="border border-secondary/50 bg-secondary/10 p-3 flex items-center justify-between">
+              <span data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface">S2</span>
+              <span data-design-text-token="mono-md" class="font-mono text-mono-md text-secondary tabular-nums">+0.8s</span>
+            </div>
+            <div class="border border-primary/50 bg-primary/10 p-3 flex items-center justify-between">
+              <span data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface">S3</span>
+              <span data-design-text-token="mono-md" class="font-mono text-mono-md text-primary tabular-nums">-2.4s</span>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- BOTTOM ACTIONS -->
+    <footer class="flex flex-wrap items-center justify-between gap-4 border-t border-outline/30 pt-4">
+      <label data-component-id="toggle-label" data-component-type="toggle" data-component-variant="with-label" class="flex items-center gap-4 border border-outline/40 bg-surface-container/70 px-4 py-2.5 cursor-pointer">
+        <span data-design-text-token="body-md" class="font-body text-body-md uppercase text-on-surface">SAVE AS CHALLENGE GHOST</span>
+        <button type="button" role="switch" aria-checked="true" class="relative inline-flex h-6 w-12 items-center border border-primary bg-primary/20 p-0.5">
+          <span class="inline-block h-4 w-5 translate-x-5 bg-primary glow-cyan"></span>
+        </button>
+      </label>
+
+      <div class="flex items-center gap-4">
+        <button data-component-id="button-ghost" data-component-type="button" data-component-variant="secondary" type="button" class="chamfer-sm border border-outline/50 bg-surface-container/70 px-6 py-3 text-on-surface hover:border-primary hover:text-primary cursor-pointer">
+          <span data-design-text-token="label-lg" class="font-label text-label-lg uppercase">MENU</span>
+        </button>
+        <button data-component-id="button-ghost" data-component-type="button" data-component-variant="secondary" type="button" class="chamfer-sm border border-outline/50 bg-surface-container/70 px-6 py-3 text-on-surface hover:border-primary hover:text-primary cursor-pointer">
+          <span data-design-text-token="label-lg" class="font-label text-label-lg uppercase">RETRY</span>
+        </button>
+        <button data-component-id="button-ghost" data-component-type="button" data-component-variant="secondary" type="button" class="chamfer-sm border border-outline/50 bg-surface-container/70 px-6 py-3 text-on-surface hover:border-primary hover:text-primary cursor-pointer">
+          <span data-design-text-token="label-lg" class="font-label text-label-lg uppercase">WATCH REPLAY</span>
+        </button>
+        <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="chamfer-sm -skew-x-10 border border-primary bg-primary/15 px-8 py-3 text-primary glow-cyan hover:bg-primary hover:text-on-primary cursor-pointer">
+          <span data-design-text-token="label-lg" class="inline-block skew-x-10 font-label text-label-lg uppercase">NEXT LEVEL</span>
+        </button>
+      </div>
+    </footer>
+  </div>
+
+
+</body></html>

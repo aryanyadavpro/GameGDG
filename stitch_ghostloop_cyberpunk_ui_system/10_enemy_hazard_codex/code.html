@@ -1,0 +1,308 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GHOSTLOOP — Enemy &amp; Hazard Codex</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#00F0FF',
+        'on-primary': '#05070D',
+        'secondary': '#FF2E88',
+        'on-secondary': '#05070D',
+        'tertiary': '#E6FF00',
+        'on-tertiary': '#05070D',
+        'surface': '#05070D',
+        'on-surface': '#E8F1FF',
+        'surface-container': '#0B1220',
+        'on-surface-container': '#E8F1FF',
+        'surface-steel': '#2A3547',
+        'on-surface-steel': '#E8F1FF',
+        'on-surface-variant': '#7C8DA8',
+        'outline': '#7C8DA8',
+        'danger': '#FF2E88',
+        'on-danger': '#05070D',
+        'success': '#E6FF00',
+        'on-success': '#05070D',
+      },
+      borderRadius: {
+        'none': '0px',
+        'sm': '0px',
+        'DEFAULT': '0px',
+        'md': '0px',
+        'lg': '0px',
+        'full': '0px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '32px',
+      },
+      fontFamily: {
+        'display': ['"Chakra Petch"', 'sans-serif'],
+        'headline': ['"Chakra Petch"', 'sans-serif'],
+        'title': ['"Rajdhani"', 'sans-serif'],
+        'body': ['"Rajdhani"', 'sans-serif'],
+        'label': ['"Chakra Petch"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['56px', { lineHeight: '62px', letterSpacing: '0.15em', fontWeight: '700' }],
+        'display-lg-mobile': ['32px', { lineHeight: '36px', letterSpacing: '0.12em', fontWeight: '700' }],
+        'display-md': ['40px', { lineHeight: '46px', letterSpacing: '0.15em', fontWeight: '700' }],
+        'display-md-mobile': ['28px', { lineHeight: '32px', letterSpacing: '0.12em', fontWeight: '700' }],
+        'headline-lg': ['32px', { lineHeight: '38px', letterSpacing: '0.15em', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '0.15em', fontWeight: '700' }],
+        'headline-sm': ['16px', { lineHeight: '22px', letterSpacing: '0.15em', fontWeight: '700' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0.04em', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0.02em', fontWeight: '500' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0.02em', fontWeight: '500' }],
+        'label-lg': ['13px', { lineHeight: '16px', letterSpacing: '0.15em', fontWeight: '700' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.08em', fontWeight: '600' }],
+        'mono-lg': ['28px', { lineHeight: '32px', letterSpacing: '-0.02em', fontWeight: '700' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0em', fontWeight: '500' }],
+        'mono-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.02em', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '90ms',
+        'surface-enter': '180ms',
+        'surface-exit': '120ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-enter': 'cubic-bezier(0.16, 1, 0.3, 1)',
+        'surface-exit': 'ease-in',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <style>/* GHOSTLOOP Tactical HUD Utilities */
+.chamfer-sm {
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+}
+.chamfer-md {
+  clip-path: polygon(16px 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%, 0 16px);
+}
+.chamfer-lg {
+  clip-path: polygon(24px 0, 100% 0, 100% calc(100% - 24px), calc(100% - 24px) 100%, 0 100%, 0 24px);
+}
+.hex-chamfer {
+  clip-path: polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%);
+}
+.scanlines {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    rgba(232, 241, 255, 0.03) 0px,
+    rgba(232, 241, 255, 0.03) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+}
+.hazard-stripes-yellow {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(230, 255, 0, 0.35) 0px,
+    rgba(230, 255, 0, 0.35) 6px,
+    rgba(5, 7, 13, 0.85) 6px,
+    rgba(5, 7, 13, 0.85) 12px
+  );
+}
+.hazard-stripes-magenta {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 46, 136, 0.45) 0px,
+    rgba(255, 46, 136, 0.45) 6px,
+    rgba(5, 7, 13, 0.85) 6px,
+    rgba(5, 7, 13, 0.85) 12px
+  );
+}
+.chromatic-title {
+  text-shadow: -2px 0 rgba(0, 240, 255, 0.75), 2px 0 rgba(255, 46, 136, 0.75), 0 0 16px rgba(0, 240, 255, 0.45);
+}
+.chromatic-magenta {
+  text-shadow: -3px 0 rgba(0, 240, 255, 0.8), 3px 0 rgba(255, 46, 136, 0.9), 0 0 24px rgba(255, 46, 136, 0.65);
+}
+.glow-cyan {
+  box-shadow: 0 0 12px rgba(0, 240, 255, 0.6);
+}
+.glow-magenta {
+  box-shadow: 0 0 12px rgba(255, 46, 136, 0.6);
+}
+.glow-yellow {
+  box-shadow: 0 0 12px rgba(230, 255, 0, 0.6);
+}
+.brackets {
+  position: relative;
+}
+.brackets::before,
+.brackets::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  pointer-events: none;
+}
+.brackets::before {
+  left: 0;
+  border-left: 2px solid rgba(0, 240, 255, 0.7);
+  border-top: 2px solid rgba(0, 240, 255, 0.7);
+  border-bottom: 2px solid rgba(0, 240, 255, 0.7);
+}
+.brackets::after {
+  right: 0;
+  border-right: 2px solid rgba(0, 240, 255, 0.7);
+  border-top: 2px solid rgba(0, 240, 255, 0.7);
+  border-bottom: 2px solid rgba(0, 240, 255, 0.7);
+}
+</style>
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&amp;family=JetBrains+Mono:wght@400;500;700&amp;family=Rajdhani:wght@500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-surface text-on-surface overflow-x-hidden">
+  <div class="relative min-h-[1024px] w-full flex flex-col justify-between p-page-margin" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <div class="fixed inset-0 bg-surface -z-20"></div>
+    <div class="fixed inset-0 scanlines pointer-events-none -z-10"></div>
+
+    <header class="flex items-center justify-between border-b border-outline/30 pb-4">
+      <div>
+        <span class="font-mono text-mono-sm text-secondary uppercase">CODEX // 03</span>
+        <h1 data-design-text-token="display-md" class="font-display text-display-md uppercase text-on-surface chromatic-title">ENEMY &amp; HAZARD CODEX</h1>
+      </div>
+      <span class="border border-outline/40 bg-surface-container/70 px-3 py-1 font-mono text-mono-sm text-on-surface">[ESC] BACK</span>
+    </header>
+
+    <!-- 5 Enemy Cards -->
+    <main class="grid grid-cols-12 gap-gutter-md my-6">
+      <!-- DRONE -->
+      <article class="col-span-12 md:col-span-6 lg:col-span-4 chamfer-md border border-secondary/50 bg-surface-container/70 backdrop-blur-md p-5">
+        <div class="flex items-center justify-between border-b border-outline/30 pb-3 mb-4">
+          <div class="flex items-center gap-3">
+            <span class="material-symbols-outlined text-secondary text-[28px]">flight</span>
+            <h2 class="font-headline text-headline-md uppercase text-secondary">DRONE</h2>
+          </div>
+          <span class="border border-secondary bg-secondary/15 px-2 py-0.5 font-mono text-mono-sm text-secondary">HP: 1 HIT</span>
+        </div>
+        <div class="space-y-2 font-mono text-mono-sm">
+          <p class="text-on-surface">ATTACK: <span class="text-secondary">PLASMA BOLTS (DEFLECTABLE)</span></p>
+          <p class="text-on-surface">TELEGRAPH: <span class="text-tertiary">0.4 s FLASH</span></p>
+          <p class="text-outline">WEAKNESS: SLASH / DEFLECT</p>
+        </div>
+        <div class="mt-4">
+          <span class="block font-mono text-mono-sm text-outline mb-1">THREAT LEVEL</span>
+          <div class="grid grid-cols-5 gap-1"><span class="h-2 bg-secondary"></span><span class="h-2 bg-secondary"></span><span class="h-2 bg-surface-steel"></span><span class="h-2 bg-surface-steel"></span><span class="h-2 bg-surface-steel"></span></div>
+        </div>
+      </article>
+
+      <!-- SNIPER -->
+      <article class="col-span-12 md:col-span-6 lg:col-span-4 chamfer-md border border-secondary/50 bg-surface-container/70 backdrop-blur-md p-5">
+        <div class="flex items-center justify-between border-b border-outline/30 pb-3 mb-4">
+          <div class="flex items-center gap-3">
+            <span class="material-symbols-outlined text-secondary text-[28px]">gps_fixed</span>
+            <h2 class="font-headline text-headline-md uppercase text-secondary">SNIPER</h2>
+          </div>
+          <span class="border border-secondary bg-secondary/15 px-2 py-0.5 font-mono text-mono-sm text-secondary">HP: 1 HIT</span>
+        </div>
+        <div class="space-y-2 font-mono text-mono-sm">
+          <p class="text-on-surface">ATTACK: <span class="text-secondary">LONG-RANGE LASER BEAM</span></p>
+          <p class="text-on-surface">TELEGRAPH: <span class="text-tertiary">0.8 s CHARGE</span></p>
+          <p class="text-outline">WEAKNESS: DASH PERPENDICULAR</p>
+        </div>
+        <div class="mt-4">
+          <span class="block font-mono text-mono-sm text-outline mb-1">THREAT LEVEL</span>
+          <div class="grid grid-cols-5 gap-1"><span class="h-2 bg-secondary"></span><span class="h-2 bg-secondary"></span><span class="h-2 bg-secondary"></span><span class="h-2 bg-secondary"></span><span class="h-2 bg-surface-steel"></span></div>
+        </div>
+      </article>
+
+      <!-- BLADE -->
+      <article class="col-span-12 md:col-span-6 lg:col-span-4 chamfer-md border border-secondary/50 bg-surface-container/70 backdrop-blur-md p-5">
+        <div class="flex items-center justify-between border-b border-outline/30 pb-3 mb-4">
+          <div class="flex items-center gap-3">
+            <span class="material-symbols-outlined text-secondary text-[28px]">swords</span>
+            <h2 class="font-headline text-headline-md uppercase text-secondary">BLADE</h2>
+          </div>
+          <span class="border border-secondary bg-secondary/15 px-2 py-0.5 font-mono text-mono-sm text-secondary">HP: 1 HIT</span>
+        </div>
+        <div class="space-y-2 font-mono text-mono-sm">
+          <p class="text-on-surface">ATTACK: <span class="text-secondary">MELEE LUNGE DASHER</span></p>
+          <p class="text-on-surface">TELEGRAPH: <span class="text-tertiary">0.5 s STANCE</span></p>
+          <p class="text-outline">WEAKNESS: PARRY / GRAPPLE OVER</p>
+        </div>
+        <div class="mt-4">
+          <span class="block font-mono text-mono-sm text-outline mb-1">THREAT LEVEL</span>
+          <div class="grid grid-cols-5 gap-1"><span class="h-2 bg-secondary"></span><span class="h-2 bg-secondary"></span><span class="h-2 bg-secondary"></span><span class="h-2 bg-surface-steel"></span><span class="h-2 bg-surface-steel"></span></div>
+        </div>
+      </article>
+
+      <!-- TURRET -->
+      <article class="col-span-12 md:col-span-6 lg:col-span-6 chamfer-md border border-secondary/50 bg-surface-container/70 backdrop-blur-md p-5">
+        <div class="flex items-center justify-between border-b border-outline/30 pb-3 mb-4">
+          <div class="flex items-center gap-3">
+            <span class="material-symbols-outlined text-secondary text-[28px]">radar</span>
+            <h2 class="font-headline text-headline-md uppercase text-secondary">TURRET</h2>
+          </div>
+          <span class="border border-secondary bg-secondary/15 px-2 py-0.5 font-mono text-mono-sm text-secondary">HP: 1 HIT</span>
+        </div>
+        <div class="space-y-2 font-mono text-mono-sm">
+          <p class="text-on-surface">ATTACK: <span class="text-secondary">FIXED BURST FIRE</span></p>
+          <p class="text-on-surface">TELEGRAPH: <span class="text-tertiary">0.3 s LOCK BEEP</span></p>
+          <p class="text-outline">WEAKNESS: DEFLECT / FLANK WALL-RUN</p>
+        </div>
+        <div class="mt-4">
+          <span class="block font-mono text-mono-sm text-outline mb-1">THREAT LEVEL</span>
+          <div class="grid grid-cols-5 gap-1"><span class="h-2 bg-secondary"></span><span class="h-2 bg-secondary"></span><span class="h-2 bg-surface-steel"></span><span class="h-2 bg-surface-steel"></span><span class="h-2 bg-surface-steel"></span></div>
+        </div>
+      </article>
+
+      <!-- BOSS DRONE -->
+      <article class="col-span-12 md:col-span-6 lg:col-span-6 chamfer-md border-2 border-secondary bg-surface-container/70 backdrop-blur-md p-5 glow-magenta">
+        <div class="flex items-center justify-between border-b border-outline/30 pb-3 mb-4">
+          <div class="flex items-center gap-3">
+            <span class="material-symbols-outlined text-secondary text-[28px]">security</span>
+            <h2 class="font-headline text-headline-md uppercase text-secondary">BOSS DRONE</h2>
+          </div>
+          <span class="border border-secondary bg-secondary/20 px-2 py-0.5 font-mono text-mono-sm text-secondary">HP: 1 HIT (SHIELDED)</span>
+        </div>
+        <div class="space-y-2 font-mono text-mono-sm">
+          <p class="text-on-surface">ATTACK: <span class="text-secondary">SWEEP LASER + PLASMA VOLLEY</span></p>
+          <p class="text-on-surface">TELEGRAPH: <span class="text-tertiary">1.0 s CORE OPEN</span></p>
+          <p class="text-outline">WEAKNESS: DEFLECT VOLLEY TO BREAK SHIELD</p>
+        </div>
+        <div class="mt-4">
+          <span class="block font-mono text-mono-sm text-outline mb-1">THREAT LEVEL</span>
+          <div class="grid grid-cols-5 gap-1"><span class="h-2 bg-secondary"></span><span class="h-2 bg-secondary"></span><span class="h-2 bg-secondary"></span><span class="h-2 bg-secondary"></span><span class="h-2 bg-secondary"></span></div>
+        </div>
+      </article>
+    </main>
+
+    <!-- Deflect Tutorial Strip -->
+    <footer class="chamfer-sm border border-primary/60 bg-primary/10 backdrop-blur-md px-6 py-4 flex items-center justify-between glow-cyan">
+      <div class="flex items-center gap-4">
+        <span class="material-symbols-outlined text-primary text-[28px]">shield</span>
+        <div>
+          <span class="font-headline text-headline-sm uppercase text-primary">DEFLECT WINDOW 150 ms</span>
+          <p class="font-body text-body-md text-on-surface">Time your <span class="font-mono text-primary">[LMB] SLASH</span> within 150 ms of impact to reflect plasma bolts back at enemies.</p>
+        </div>
+      </div>
+      <span class="border border-primary px-3 py-1 font-mono text-mono-sm text-primary">[RMB] SLOW-MO HELPS TIMING</span>
+    </footer>
+  </div>
+
+
+</body></html>

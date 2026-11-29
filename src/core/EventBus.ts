@@ -1,0 +1,61 @@
+/**
+ * High-performance typed EventBus.
+ * Preallocated event dispatching with no closures or heap allocations in hot loop.
+ */
+export type EventCallback<T = any> = (payload: T) => void;
+
+export interface GameEvents {
+  PlayerDied: { cause: string; deathCount: number };
+  PlayerSpawned: { sectorId: number; yaw: number };
+  CheckpointReached: { sectorId: number; splitTime: number };
+  SectorCleared: { sectorId: number; time: number; rank: string };
+  JumpStarted: { isWallJump: boolean };
+  DashStarted: { duration: number };
+  DashEnded: Record<string, never>;
+  WallRunStarted: { side: 'left' | 'right' };
+  WallRunEnded: Record<string, never>;
+  SlideStarted: Record<string, never>;
+  SlideEnded: Record<string, never>;
+  GrappleAttached: { distance: number };
+  GrappleReleased: Record<string, never>;
+  SlowmoToggled: { active: boolean };
+  SlashFired: { comboIndex: number };
+  DeflectTriggered: { posX: number; posY: number; posZ: number };
+  BlockClashed: { posX: number; posY: number; posZ: number };
+  EnemyKilled: { id: string; type: string; posX: number; posY: number; posZ: number; wasParry: boolean };
+  GlassBroken: { id: string; posX: number; posY: number; posZ: number };
+  GhostRecorded: { ghostId: number; duration: number };
+  SpeedChanged: { speed: number; maxSpeed: number };
+}
+
+export class EventBus {
+  private static listeners: { [K in keyof GameEvents]?: EventCallback<any>[] } = {};
+
+  public static on<K extends keyof GameEvents>(event: K, cb: EventCallback<GameEvents[K]>): void {
+    if (!this.listeners[event]) {
+      this.listeners[event] = [];
+    }
+    this.listeners[event]!.push(cb);
+  }
+
+  public static off<K extends keyof GameEvents>(event: K, cb: EventCallback<GameEvents[K]>): void {
+    const list = this.listeners[event];
+    if (!list) return;
+    const idx = list.indexOf(cb);
+    if (idx !== -1) {
+      list.splice(idx, 1);
+    }
+  }
+
+  public static emit<K extends keyof GameEvents>(event: K, payload: GameEvents[K]): void {
+    const list = this.listeners[event];
+    if (!list) return;
+    for (let i = 0; i < list.length; i++) {
+      list[i](payload);
+    }
+  }
+
+  public static clear(): void {
+    this.listeners = {};
+  }
+}

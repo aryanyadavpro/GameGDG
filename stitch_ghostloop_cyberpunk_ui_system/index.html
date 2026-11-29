@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GHOSTLOOP — UI System Index</title>
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=JetBrains+Mono:wght@400;500;700&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: #05070D;
+      color: #E8F1FF;
+      font-family: 'Rajdhani', sans-serif;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background-image: repeating-linear-gradient(
+        to bottom,
+        rgba(232,241,255,0.03) 0px,
+        rgba(232,241,255,0.03) 1px,
+        transparent 1px,
+        transparent 3px
+      );
+      pointer-events: none;
+      z-index: 999;
+    }
+    .container { max-width: 1400px; margin: 0 auto; padding: 32px; }
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid rgba(124,141,168,0.3);
+      padding-bottom: 24px;
+      margin-bottom: 32px;
+    }
+    .logo-group { display: flex; align-items: center; gap: 16px; }
+    .logo-icon {
+      width: 56px; height: 56px;
+      filter: drop-shadow(0 0 12px rgba(0,240,255,0.6));
+    }
+    h1 {
+      font-family: 'Chakra Petch', sans-serif;
+      font-size: 48px;
+      font-weight: 700;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      text-shadow: -2px 0 rgba(0,240,255,0.75), 2px 0 rgba(255,46,136,0.75), 0 0 16px rgba(0,240,255,0.45);
+      line-height: 1;
+    }
+    .tagline {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 14px;
+      color: #00F0FF;
+      letter-spacing: 0.1em;
+      margin-top: 4px;
+    }
+    .build-tag {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      color: #E8F1FF;
+      border: 1px solid rgba(124,141,168,0.4);
+      background: rgba(11,18,32,0.7);
+      padding: 6px 12px;
+      clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+    }
+    .stats-strip {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 13px;
+      color: #7C8DA8;
+      margin-bottom: 24px;
+      display: flex;
+      gap: 24px;
+      flex-wrap: wrap;
+    }
+    .stats-strip strong { color: #00F0FF; }
+    .stats-strip .accent-magenta { color: #FF2E88; }
+    .stats-strip .accent-yellow { color: #E6FF00; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      padding: 20px;
+      border: 1px solid rgba(124,141,168,0.3);
+      background: rgba(11,18,32,0.7);
+      backdrop-filter: blur(12px);
+      clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
+      text-decoration: none;
+      color: inherit;
+      transition: border-color 90ms cubic-bezier(0.2,0,0,1), box-shadow 90ms;
+      cursor: pointer;
+    }
+    .card:hover {
+      border-color: #00F0FF;
+      box-shadow: 0 0 12px rgba(0,240,255,0.4);
+    }
+    .card:hover .card-num { color: #00F0FF; }
+    .card:hover .card-title { color: #00F0FF; }
+    .card-num {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 28px;
+      font-weight: 700;
+      color: #2A3547;
+      min-width: 48px;
+      transition: color 90ms;
+    }
+    .card-content { flex: 1; }
+    .card-title {
+      font-family: 'Chakra Petch', sans-serif;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      transition: color 90ms;
+    }
+    .card-desc {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      color: #7C8DA8;
+      margin-top: 4px;
+    }
+    .card-tag {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      padding: 3px 8px;
+      border: 1px solid;
+    }
+    .tag-gameplay { border-color: #00F0FF; color: #00F0FF; background: rgba(0,240,255,0.1); }
+    .tag-menu { border-color: #E6FF00; color: #E6FF00; background: rgba(230,255,0,0.1); }
+    .tag-codex { border-color: #7C8DA8; color: #7C8DA8; background: rgba(124,141,168,0.1); }
+    .tag-debug { border-color: #FF2E88; color: #FF2E88; background: rgba(255,46,136,0.1); }
+    .footer {
+      margin-top: 40px;
+      padding-top: 16px;
+      border-top: 1px solid rgba(124,141,168,0.2);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      color: #7C8DA8;
+    }
+    .design-system-link {
+      color: #00F0FF;
+      text-decoration: none;
+      border: 1px solid rgba(0,240,255,0.4);
+      padding: 6px 12px;
+    }
+    .design-system-link:hover { background: rgba(0,240,255,0.15); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div class="logo-group">
+        <svg class="logo-icon" viewBox="0 0 48 48" fill="none">
+          <polygon points="8,4 44,4 40,16 16,16 12,32 34,32 30,44 4,44" stroke="#00F0FF" stroke-width="2.5" fill="rgba(0,240,255,0.12)"></polygon>
+          <line x1="18" y1="24" x2="44" y2="24" stroke="#FF2E88" stroke-width="2.5"></line>
+        </svg>
+        <div>
+          <h1>GHOSTLOOP</h1>
+          <div class="tagline">UI SYSTEM // 13 SCREENS // DESIGN SYSTEM INDEX</div>
+        </div>
+      </div>
+      <span class="build-tag">v0.1 HACKATHON BUILD // 4H SOLO</span>
+    </header>
+
+    <div class="stats-strip">
+      <span>SCREENS: <strong>13</strong></span>
+      <span>DESIGN SYSTEM: <strong>UNIFIED</strong></span>
+      <span>FONTS: <strong>CHAKRA PETCH / RAJDHANI / JETBRAINS MONO</strong></span>
+      <span>COLORS: <strong>#00F0FF</strong> <span class="accent-magenta">#FF2E88</span> <span class="accent-yellow">#E6FF00</span></span>
+    </div>
+
+    <div class="grid">
+      <a href="01_main_menu/code.html" class="card">
+        <span class="card-num">01</span>
+        <div class="card-content">
+          <div class="card-title">MAIN MENU</div>
+          <div class="card-desc">Logo, navigation, last run panel, stat strip</div>
+        </div>
+        <span class="card-tag tag-menu">MENU</span>
+      </a>
+
+      <a href="02_in_game_hud/code.html" class="card">
+        <span class="card-num">02</span>
+        <div class="card-content">
+          <div class="card-title">IN-GAME HUD</div>
+          <div class="card-desc">Crosshair, timer, abilities, physics telemetry</div>
+        </div>
+        <span class="card-tag tag-gameplay">GAMEPLAY</span>
+      </a>
+
+      <a href="03_death_respawn_overlay/code.html" class="card">
+        <span class="card-num">03</span>
+        <div class="card-content">
+          <div class="card-title">DEATH / RESPAWN</div>
+          <div class="card-desc">Glitch death text, cause icon, respawn bar</div>
+        </div>
+        <span class="card-tag tag-gameplay">GAMEPLAY</span>
+      </a>
+
+      <a href="04_level_complete_ghost_comparison/code.html" class="card">
+        <span class="card-num">04</span>
+        <div class="card-content">
+          <div class="card-title">LEVEL COMPLETE</div>
+          <div class="card-desc">Stats, rank, ghost route comparison, sector splits</div>
+        </div>
+        <span class="card-tag tag-gameplay">GAMEPLAY</span>
+      </a>
+
+      <a href="05_level_select/code.html" class="card">
+        <span class="card-num">05</span>
+        <div class="card-content">
+          <div class="card-title">LEVEL SELECT</div>
+          <div class="card-desc">Sector carousel, difficulty pips, leaderboard</div>
+        </div>
+        <span class="card-tag tag-menu">MENU</span>
+      </a>
+
+      <a href="06_ai_level_generator/code.html" class="card">
+        <span class="card-num">06</span>
+        <div class="card-content">
+          <div class="card-title">AI LEVEL GENERATOR</div>
+          <div class="card-desc">Theme input, terrain mix, blueprint, validation</div>
+        </div>
+        <span class="card-tag tag-menu">MENU</span>
+      </a>
+
+      <a href="07_pause_settings/code.html" class="card">
+        <span class="card-num">07</span>
+        <div class="card-content">
+          <div class="card-title">PAUSE + SETTINGS</div>
+          <div class="card-desc">Settings tabs, toggles, keybind grid</div>
+        </div>
+        <span class="card-tag tag-menu">MENU</span>
+      </a>
+
+      <a href="08_terrain_surface_codex/code.html" class="card">
+        <span class="card-num">08</span>
+        <div class="card-content">
+          <div class="card-title">TERRAIN CODEX</div>
+          <div class="card-desc">All terrain types, detail card, behavior stats</div>
+        </div>
+        <span class="card-tag tag-codex">CODEX</span>
+      </a>
+
+      <a href="09_movement_physics_codex/code.html" class="card">
+        <span class="card-num">09</span>
+        <div class="card-content">
+          <div class="card-title">MOVEMENT & PHYSICS</div>
+          <div class="card-desc">6 diagram cards, trajectory lines, global physics</div>
+        </div>
+        <span class="card-tag tag-codex">CODEX</span>
+      </a>
+
+      <a href="10_enemy_hazard_codex/code.html" class="card">
+        <span class="card-num">10</span>
+        <div class="card-content">
+          <div class="card-title">ENEMY & HAZARD</div>
+          <div class="card-desc">Enemy cards, threat levels, deflect tutorial</div>
+        </div>
+        <span class="card-tag tag-codex">CODEX</span>
+      </a>
+
+      <a href="11_training_sector_overlays/code.html" class="card">
+        <span class="card-num">11</span>
+        <div class="card-content">
+          <div class="card-title">TRAINING OVERLAYS</div>
+          <div class="card-desc">Wall-run, grapple, ghost switch, hazard prompts</div>
+        </div>
+        <span class="card-tag tag-gameplay">GAMEPLAY</span>
+      </a>
+
+      <a href="12_ghost_manager/code.html" class="card">
+        <span class="card-num">12</span>
+        <div class="card-content">
+          <div class="card-title">GHOST MANAGER</div>
+          <div class="card-desc">Ghost cards, role selector, 3D route preview</div>
+        </div>
+        <span class="card-tag tag-menu">MENU</span>
+      </a>
+
+      <a href="13_dev_physics_tuning_panel/code.html" class="card">
+        <span class="card-num">13</span>
+        <div class="card-content">
+          <div class="card-title">DEV PHYSICS PANEL</div>
+          <div class="card-desc">Live tuning sliders, debug overlay, config export</div>
+        </div>
+        <span class="card-tag tag-debug">DEBUG</span>
+      </a>
+    </div>
+
+    <footer class="footer">
+      <span>GHOSTLOOP UI SYSTEM // TEAM OF 1 // 4-HOUR HACKATHON BUILD</span>
+      <span>FIXED TIMESTEP: 60 HZ DETERMINISTIC // GHOST REPLAY SYSTEM</span>
+    </footer>
+  </div>
+</body>
+</html>
+

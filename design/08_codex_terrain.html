@@ -1,0 +1,308 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GHOSTLOOP — Terrain &amp; Surface Codex</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#00F0FF',
+        'on-primary': '#05070D',
+        'secondary': '#FF2E88',
+        'on-secondary': '#05070D',
+        'tertiary': '#E6FF00',
+        'on-tertiary': '#05070D',
+        'surface': '#05070D',
+        'on-surface': '#E8F1FF',
+        'surface-container': '#0B1220',
+        'on-surface-container': '#E8F1FF',
+        'surface-steel': '#2A3547',
+        'on-surface-steel': '#E8F1FF',
+        'on-surface-variant': '#7C8DA8',
+        'outline': '#7C8DA8',
+        'danger': '#FF2E88',
+        'on-danger': '#05070D',
+        'success': '#E6FF00',
+        'on-success': '#05070D',
+      },
+      borderRadius: {
+        'none': '0px',
+        'sm': '0px',
+        'DEFAULT': '0px',
+        'md': '0px',
+        'lg': '0px',
+        'full': '0px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '32px',
+      },
+      fontFamily: {
+        'display': ['"Chakra Petch"', 'sans-serif'],
+        'headline': ['"Chakra Petch"', 'sans-serif'],
+        'title': ['"Rajdhani"', 'sans-serif'],
+        'body': ['"Rajdhani"', 'sans-serif'],
+        'label': ['"Chakra Petch"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['56px', { lineHeight: '62px', letterSpacing: '0.15em', fontWeight: '700' }],
+        'display-lg-mobile': ['32px', { lineHeight: '36px', letterSpacing: '0.12em', fontWeight: '700' }],
+        'display-md': ['40px', { lineHeight: '46px', letterSpacing: '0.15em', fontWeight: '700' }],
+        'display-md-mobile': ['28px', { lineHeight: '32px', letterSpacing: '0.12em', fontWeight: '700' }],
+        'headline-lg': ['32px', { lineHeight: '38px', letterSpacing: '0.15em', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '0.15em', fontWeight: '700' }],
+        'headline-sm': ['16px', { lineHeight: '22px', letterSpacing: '0.15em', fontWeight: '700' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0.04em', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0.02em', fontWeight: '500' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0.02em', fontWeight: '500' }],
+        'label-lg': ['13px', { lineHeight: '16px', letterSpacing: '0.15em', fontWeight: '700' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.08em', fontWeight: '600' }],
+        'mono-lg': ['28px', { lineHeight: '32px', letterSpacing: '-0.02em', fontWeight: '700' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0em', fontWeight: '500' }],
+        'mono-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.02em', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '90ms',
+        'surface-enter': '180ms',
+        'surface-exit': '120ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-enter': 'cubic-bezier(0.16, 1, 0.3, 1)',
+        'surface-exit': 'ease-in',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <style>/* GHOSTLOOP Tactical HUD Utilities */
+.chamfer-sm {
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+}
+.chamfer-md {
+  clip-path: polygon(16px 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%, 0 16px);
+}
+.chamfer-lg {
+  clip-path: polygon(24px 0, 100% 0, 100% calc(100% - 24px), calc(100% - 24px) 100%, 0 100%, 0 24px);
+}
+.hex-chamfer {
+  clip-path: polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%);
+}
+.scanlines {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    rgba(232, 241, 255, 0.03) 0px,
+    rgba(232, 241, 255, 0.03) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+}
+.hazard-stripes-yellow {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(230, 255, 0, 0.35) 0px,
+    rgba(230, 255, 0, 0.35) 6px,
+    rgba(5, 7, 13, 0.85) 6px,
+    rgba(5, 7, 13, 0.85) 12px
+  );
+}
+.hazard-stripes-magenta {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 46, 136, 0.45) 0px,
+    rgba(255, 46, 136, 0.45) 6px,
+    rgba(5, 7, 13, 0.85) 6px,
+    rgba(5, 7, 13, 0.85) 12px
+  );
+}
+.chromatic-title {
+  text-shadow: -2px 0 rgba(0, 240, 255, 0.75), 2px 0 rgba(255, 46, 136, 0.75), 0 0 16px rgba(0, 240, 255, 0.45);
+}
+.chromatic-magenta {
+  text-shadow: -3px 0 rgba(0, 240, 255, 0.8), 3px 0 rgba(255, 46, 136, 0.9), 0 0 24px rgba(255, 46, 136, 0.65);
+}
+.glow-cyan {
+  box-shadow: 0 0 12px rgba(0, 240, 255, 0.6);
+}
+.glow-magenta {
+  box-shadow: 0 0 12px rgba(255, 46, 136, 0.6);
+}
+.glow-yellow {
+  box-shadow: 0 0 12px rgba(230, 255, 0, 0.6);
+}
+.brackets {
+  position: relative;
+}
+.brackets::before,
+.brackets::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  pointer-events: none;
+}
+.brackets::before {
+  left: 0;
+  border-left: 2px solid rgba(0, 240, 255, 0.7);
+  border-top: 2px solid rgba(0, 240, 255, 0.7);
+  border-bottom: 2px solid rgba(0, 240, 255, 0.7);
+}
+.brackets::after {
+  right: 0;
+  border-right: 2px solid rgba(0, 240, 255, 0.7);
+  border-top: 2px solid rgba(0, 240, 255, 0.7);
+  border-bottom: 2px solid rgba(0, 240, 255, 0.7);
+}
+</style>
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&amp;family=JetBrains+Mono:wght@400;500;700&amp;family=Rajdhani:wght@500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-surface text-on-surface overflow-x-hidden">
+  <div class="relative min-h-[1024px] w-full flex flex-col justify-between p-page-margin" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <div class="fixed inset-0 bg-surface -z-20"></div>
+    <div class="fixed inset-0 scanlines pointer-events-none -z-10"></div>
+
+    <header class="flex items-center justify-between border-b border-outline/30 pb-4">
+      <div>
+        <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-primary uppercase">CODEX // 01</span>
+        <h1 data-design-text-token="display-md" class="font-display text-display-md uppercase text-on-surface chromatic-title">TERRAIN &amp; SURFACE CODEX</h1>
+      </div>
+      <span class="border border-outline/40 bg-surface-container/70 px-3 py-1 font-mono text-mono-sm text-on-surface">[ESC] BACK</span>
+    </header>
+
+    <main class="grid grid-cols-12 gap-gutter-lg my-6 flex-1">
+      <!-- Left: Tabs + Terrain List -->
+      <section class="col-span-12 lg:col-span-5 chamfer-md border border-outline/40 bg-surface-container/70 backdrop-blur-md p-5 flex flex-col gap-4">
+        <div class="grid grid-cols-4 gap-2 border-b border-outline/30 pb-3">
+          <button type="button" class="border border-primary bg-primary/20 py-1.5 font-mono text-mono-sm text-primary">TRAVERSAL</button>
+          <button type="button" class="border border-outline/40 bg-surface/60 py-1.5 font-mono text-mono-sm text-outline hover:text-secondary">HAZARDS</button>
+          <button type="button" class="border border-outline/40 bg-surface/60 py-1.5 font-mono text-mono-sm text-outline hover:text-primary">PUZZLE</button>
+          <button type="button" class="border border-outline/40 bg-surface/60 py-1.5 font-mono text-mono-sm text-outline hover:text-tertiary">SPECIAL</button>
+        </div>
+
+        <div class="space-y-2 overflow-y-auto max-h-[620px] pr-1">
+          <!-- Selected: Wall-Run Surface -->
+          <div class="border border-primary bg-primary/15 px-4 py-2.5 flex items-center justify-between glow-cyan">
+            <span class="font-headline text-headline-sm uppercase text-primary">&gt; WALL-RUN SURFACE</span>
+            <span class="font-mono text-mono-sm text-primary">2.5 s</span>
+          </div>
+          <div class="border border-outline/30 bg-surface/60 px-4 py-2.5 flex items-center justify-between">
+            <span class="font-body text-body-md uppercase text-on-surface">STANDARD FLOOR / PLATFORM</span>
+            <span class="font-mono text-mono-sm text-outline">WALK / SLIDE</span>
+          </div>
+          <div class="border border-outline/30 bg-surface/60 px-4 py-2.5 flex items-center justify-between">
+            <span class="font-body text-body-md uppercase text-outline">NON-RUNNABLE WALL</span>
+            <span class="font-mono text-mono-sm text-outline">[X] BLOCKED</span>
+          </div>
+          <div class="border border-outline/30 bg-surface/60 px-4 py-2.5 flex items-center justify-between">
+            <span class="font-body text-body-md uppercase text-tertiary">GRAPPLE ANCHOR</span>
+            <span class="font-mono text-mono-sm text-tertiary">30 m</span>
+          </div>
+          <div class="border border-outline/30 bg-surface/60 px-4 py-2.5 flex items-center justify-between">
+            <span class="font-body text-body-md uppercase text-tertiary">ZIP-LINE / RAIL</span>
+            <span class="font-mono text-mono-sm text-tertiary">AUTO-SLIDE</span>
+          </div>
+          <div class="border border-outline/30 bg-surface/60 px-4 py-2.5 flex items-center justify-between">
+            <span class="font-body text-body-md uppercase text-primary">JUMP PAD / LAUNCH VENT</span>
+            <span class="font-mono text-mono-sm text-primary">UPWARD BOOST</span>
+          </div>
+          <div class="border border-outline/30 bg-surface/60 px-4 py-2.5 flex items-center justify-between">
+            <span class="font-body text-body-md uppercase text-primary">WIND TUNNEL / UPDRAFT</span>
+            <span class="font-mono text-mono-sm text-primary">LIFT VOLUME</span>
+          </div>
+          <div class="border border-outline/30 bg-surface/60 px-4 py-2.5 flex items-center justify-between">
+            <span class="font-body text-body-md uppercase text-tertiary">MOVING PLATFORM</span>
+            <span class="font-mono text-mono-sm text-outline">HAZARD EDGE</span>
+          </div>
+          <div class="border border-outline/30 bg-surface/60 px-4 py-2.5 flex items-center justify-between">
+            <span class="font-body text-body-md uppercase text-secondary">CRUMBLING PLATFORM</span>
+            <span class="font-mono text-mono-sm text-secondary">0.6 s COLLAPSE</span>
+          </div>
+          <div class="border border-outline/30 bg-surface/60 px-4 py-2.5 flex items-center justify-between">
+            <span class="font-body text-body-md uppercase text-primary">BREAKABLE GLASS</span>
+            <span class="font-mono text-mono-sm text-outline">DASH / SLASH</span>
+          </div>
+          <div class="border border-secondary/40 bg-secondary/10 px-4 py-2.5 flex items-center justify-between">
+            <span class="font-body text-body-md uppercase text-secondary">LASER GRID / ELECTRIC / CRUSHER / VOID</span>
+            <span class="font-mono text-mono-sm text-secondary">INSTANT KILL</span>
+          </div>
+          <div class="border border-primary/40 bg-primary/5 px-4 py-2.5 flex items-center justify-between">
+            <span class="font-body text-body-md uppercase text-primary">GHOST SWITCH PAD / GHOST DOOR</span>
+            <span class="font-mono text-mono-sm text-primary">PUZZLE</span>
+          </div>
+          <div class="border border-outline/30 bg-surface/60 px-4 py-2.5 flex items-center justify-between">
+            <span class="font-body text-body-md uppercase text-primary">TIME-DILATION FIELD</span>
+            <span class="font-mono text-mono-sm text-primary">0.5x SCALE</span>
+          </div>
+          <div class="border border-tertiary/40 bg-tertiary/5 px-4 py-2.5 flex items-center justify-between">
+            <span class="font-body text-body-md uppercase text-tertiary">CHECKPOINT GATE / GOAL PORTAL</span>
+            <span class="font-mono text-mono-sm text-tertiary">SPECIAL</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right: Large Detail Card -->
+      <section class="col-span-12 lg:col-span-7 chamfer-md border border-primary/50 bg-surface-container/70 backdrop-blur-md p-6 brackets flex flex-col justify-between">
+        <div class="flex items-start justify-between border-b border-outline/30 pb-4">
+          <div>
+            <span class="font-mono text-mono-sm text-primary uppercase">TRAVERSAL // SURFACE 02</span>
+            <h2 data-design-text-token="headline-lg" class="font-headline text-headline-lg uppercase text-on-surface">WALL-RUN SURFACE</h2>
+          </div>
+          <div class="flex gap-3">
+            <span class="border border-tertiary bg-tertiary/15 px-3 py-1 font-mono text-mono-sm text-tertiary">KILLS PLAYER: NO</span>
+            <span class="border border-primary bg-primary/15 px-3 py-1 font-mono text-mono-sm text-primary">GHOST CAN INTERACT: YES</span>
+          </div>
+        </div>
+
+        <!-- Isometric / 3D-Style Vector Render -->
+        <div class="my-6 border border-primary/40 bg-surface/90 p-6 flex items-center justify-center">
+          <svg class="w-full max-w-lg h-56" viewBox="0 0 480 220" fill="none" aria-label="Wall-Run Surface isometric diagram">
+            <!-- Dark steel wall panel -->
+            <polygon points="80,40 400,20 400,170 80,190" fill="#2A3547" stroke="#00F0FF" stroke-width="2"></polygon>
+            <!-- Horizontal animated cyan chevron stripes -->
+            <path d="M120 95 L155 110 L120 125" stroke="#00F0FF" stroke-width="4" stroke-linecap="square"></path>
+            <path d="M190 90 L225 105 L190 120" stroke="#00F0FF" stroke-width="4" stroke-linecap="square"></path>
+            <path d="M260 85 L295 100 L260 115" stroke="#00F0FF" stroke-width="4" stroke-linecap="square"></path>
+            <path d="M330 80 L365 95 L330 110" stroke="#00F0FF" stroke-width="4" stroke-linecap="square"></path>
+            <!-- Wall-jump 45 deg trajectory -->
+            <path d="M260 140 L340 60" stroke="#E6FF00" stroke-width="2" stroke-dasharray="5 4"></path>
+            <text x="346" y="58" fill="#E6FF00" font-family="JetBrains Mono" font-size="11">45 DEG KICKOFF</text>
+          </svg>
+        </div>
+
+        <div class="space-y-4">
+          <p data-design-text-token="body-lg" class="font-body text-body-lg text-on-surface">
+            Reinforced dark steel wall panels embedded with horizontal cyan chevron strips that animate in the direction of travel. Engaging a wall-run reduces gravity by 85% for up to 2.5 seconds and enables a 45-degree diagonal wall-jump kickoff.
+          </p>
+
+          <div class="border border-primary/40 bg-surface/80 p-4">
+            <span class="block font-body text-label-sm uppercase text-outline mb-1">BEHAVIOR TELEMETRY</span>
+            <p data-design-text-token="mono-md" class="font-mono text-mono-md text-primary tabular-nums">
+              WALL-RUN: max 2.5 s | gravity -85% | wall-jump 45 deg
+            </p>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+
+</body></html>

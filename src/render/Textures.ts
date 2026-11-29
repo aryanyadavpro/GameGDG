@@ -1,0 +1,849 @@
+import * as THREE from 'three';
+
+/**
+ * Deterministic PRNG for procedural canvas textures so visuals stay consistent across boots.
+ */
+function createSeededRng(seed: number): () => number {
+  let s = seed | 0;
+  return () => {
+    s ^= s << 13;
+    s ^= s >>> 17;
+    s ^= s << 5;
+    return ((s >>> 0) % 100000) / 100000;
+  };
+}
+
+function configureRepeat(tex: THREE.CanvasTexture, rx: number, ry: number, srgb: boolean): THREE.CanvasTexture {
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(rx, ry);
+  tex.anisotropy = 4;
+  if (srgb) {
+    tex.colorSpace = THREE.SRGBColorSpace;
+  }
+  return tex;
+}
+
+export class ProceduralTextures {
+  // 1. Wet Cracked Dharma Concrete with Mirror-Smooth Puddles + Bump Map
+  public static createWetAsphaltTextures(): {
+    diffuse: THREE.CanvasTexture;
+    roughness: THREE.CanvasTexture;
+    bump: THREE.CanvasTexture;
+  } {
+    const size = 512;
+    const rng = createSeededRng(104729);
+
+    const diffCanvas = document.createElement('canvas');
+    diffCanvas.width = size;
+    diffCanvas.height = size;
+    const diffCtx = diffCanvas.getContext('2d')!;
+
+    const roughCanvas = document.createElement('canvas');
+    roughCanvas.width = size;
+    roughCanvas.height = size;
+    const roughCtx = roughCanvas.getContext('2d')!;
+
+    const bumpCanvas = document.createElement('canvas');
+    bumpCanvas.width = size;
+    bumpCanvas.height = size;
+    const bumpCtx = bumpCanvas.getContext('2d')!;
+
+    diffCtx.fillStyle = '#141b24';
+    diffCtx.fillRect(0, 0, size, size);
+
+    roughCtx.fillStyle = '#c8c8c8';
+    roughCtx.fillRect(0, 0, size, size);
+
+    bumpCtx.fillStyle = '#808080';
+    bumpCtx.fillRect(0, 0, size, size);
+
+    const diffImg = diffCtx.getImageData(0, 0, size, size);
+    const roughImg = roughCtx.getImageData(0, 0, size, size);
+    const bumpImg = bumpCtx.getImageData(0, 0, size, size);
+    const dData = diffImg.data;
+    const rData = roughImg.data;
+    const bData = bumpImg.data;
+
+    for (let i = 0; i < dData.length; i += 4) {
+      const n = (rng() - 0.5) * 24;
+      dData[i] = Math.max(8, Math.min(54, 21 + n));
+      dData[i + 1] = Math.max(12, Math.min(62, 28 + n));
+      dData[i + 2] = Math.max(16, Math.min(72, 36 + n));
+
+      const rn = (rng() - 0.5) * 40;
+      const rv = Math.max(135, Math.min(235, 195 + rn));
+      rData[i] = rv;
+      rData[i + 1] = rv;
+      rData[i + 2] = rv;
+
+      const bv = Math.max(95, Math.min(165, 128 + n * 1.4));
+      bData[i] = bv;
+      bData[i + 1] = bv;
+      bData[i + 2] = bv;
+    }
+    diffCtx.putImageData(diffImg, 0, 0);
+    roughCtx.putImageData(roughImg, 0, 0);
+    bumpCtx.putImageData(bumpImg, 0, 0);
+
+    // Concrete slab seams & industrial plate lines
+    diffCtx.strokeStyle = 'rgba(4, 7, 12, 0.72)';
+    diffCtx.lineWidth = 3;
+    bumpCtx.strokeStyle = '#383838';
+    bumpCtx.lineWidth = 4;
+    for (const pos of [0, size * 0.5]) {
+      diffCtx.beginPath();
+      diffCtx.moveTo(0, pos);
+      diffCtx.lineTo(size, pos);
+      diffCtx.moveTo(pos, 0);
+      diffCtx.lineTo(pos, size);
+      diffCtx.stroke();
+
+      bumpCtx.beginPath();
+      bumpCtx.moveTo(0, pos);
+      bumpCtx.lineTo(size, pos);
+      bumpCtx.moveTo(pos, 0);
+      bumpCtx.lineTo(pos, size);
+      bumpCtx.stroke();
+    }
+
+    // Cracks radiating through concrete (like Screenshot 2 & 3)
+    diffCtx.strokeStyle = 'rgba(5, 8, 12, 0.68)';
+    bumpCtx.strokeStyle = '#2a2a2a';
+    for (let c = 0; c < 10; c++) {
+      let cx = rng() * size;
+      let cy = rng() * size;
+      let angle = rng() * Math.PI * 2;
+      diffCtx.lineWidth = 1.5;
+      bumpCtx.lineWidth = 2.0;
+      diffCtx.beginPath();
+      bumpCtx.beginPath();
+      diffCtx.moveTo(cx, cy);
+      bumpCtx.moveTo(cx, cy);
+      for (let s = 0; s < 8; s++) {
+        angle += (rng() - 0.5) * 0.9;
+        cx += Math.cos(angle) * (12 + rng() * 18);
+        cy += Math.sin(angle) * (12 + rng() * 18);
+        diffCtx.lineTo(cx, cy);
+        bumpCtx.lineTo(cx, cy);
+      }
+      diffCtx.stroke();
+      bumpCtx.stroke();
+    }
+
+    // Wet mirror puddles with crisp darkened borders
+    const puddles = [
+      { x: 165, y: 175, rx: 115, ry: 78, rot: 0.32 },
+      { x: 375, y: 345, rx: 98, ry: 64, rot: -0.45 },
+      { x: 115, y: 405, rx: 76, ry: 48, rot: 0.14 },
+      { x: 405, y: 120, rx: 84, ry: 52, rot: 0.72 }
+    ];
+
+    for (const p of puddles) {
+      diffCtx.save();
+      diffCtx.translate(p.x, p.y);
+      diffCtx.rotate(p.rot);
+      const dGrad = diffCtx.createRadialGradient(0, 0, 8, 0, 0, p.rx);
+      dGrad.addColorStop(0, 'rgba(6, 10, 16, 0.88)');
+      dGrad.addColorStop(0.76, 'rgba(8, 14, 22, 0.65)');
+      dGrad.addColorStop(0.92, 'rgba(4, 6, 10, 0.45)');
+      dGrad.addColorStop(1, 'transparent');
+      diffCtx.fillStyle = dGrad;
+      diffCtx.beginPath();
+      diffCtx.ellipse(0, 0, p.rx, p.ry, 0, 0, Math.PI * 2);
+      diffCtx.fill();
+      diffCtx.restore();
+
+      roughCtx.save();
+      roughCtx.translate(p.x, p.y);
+      roughCtx.rotate(p.rot);
+      const rGrad = roughCtx.createRadialGradient(0, 0, 4, 0, 0, p.rx);
+      rGrad.addColorStop(0, '#070707'); // Near-mirror reflection in puddle center
+      rGrad.addColorStop(0.78, '#141414');
+      rGrad.addColorStop(0.95, '#666666');
+      rGrad.addColorStop(1, 'transparent');
+      roughCtx.fillStyle = rGrad;
+      roughCtx.beginPath();
+      roughCtx.ellipse(0, 0, p.rx, p.ry, 0, 0, Math.PI * 2);
+      roughCtx.fill();
+      roughCtx.restore();
+
+      // Flat calm water surface in bump map
+      bumpCtx.save();
+      bumpCtx.translate(p.x, p.y);
+      bumpCtx.rotate(p.rot);
+      bumpCtx.fillStyle = 'rgba(128, 128, 128, 0.9)';
+      bumpCtx.beginPath();
+      bumpCtx.ellipse(0, 0, p.rx * 0.85, p.ry * 0.85, 0, 0, Math.PI * 2);
+      bumpCtx.fill();
+      bumpCtx.restore();
+    }
+
+    return {
+      diffuse: configureRepeat(new THREE.CanvasTexture(diffCanvas), 1, 1, true),
+      roughness: configureRepeat(new THREE.CanvasTexture(roughCanvas), 1, 1, false),
+      bump: configureRepeat(new THREE.CanvasTexture(bumpCanvas), 1, 1, false)
+    };
+  }
+
+  // 2. Dharma Industrial Corrugated & Bolted Concrete Wall (Screenshots 2 & 3)
+  public static createIndustrialWallTextures(): {
+    diffuse: THREE.CanvasTexture;
+    roughness: THREE.CanvasTexture;
+    bump: THREE.CanvasTexture;
+    emissive: THREE.CanvasTexture;
+  } {
+    const size = 512;
+    const rng = createSeededRng(73819);
+
+    const diffCanvas = document.createElement('canvas');
+    diffCanvas.width = size;
+    diffCanvas.height = size;
+    const dCtx = diffCanvas.getContext('2d')!;
+
+    const roughCanvas = document.createElement('canvas');
+    roughCanvas.width = size;
+    roughCanvas.height = size;
+    const rCtx = roughCanvas.getContext('2d')!;
+
+    const bumpCanvas = document.createElement('canvas');
+    bumpCanvas.width = size;
+    bumpCanvas.height = size;
+    const bCtx = bumpCanvas.getContext('2d')!;
+
+    const emisCanvas = document.createElement('canvas');
+    emisCanvas.width = size;
+    emisCanvas.height = size;
+    const eCtx = emisCanvas.getContext('2d')!;
+
+    dCtx.fillStyle = '#182430';
+    dCtx.fillRect(0, 0, size, size);
+    rCtx.fillStyle = '#8e8e8e';
+    rCtx.fillRect(0, 0, size, size);
+    bCtx.fillStyle = '#808080';
+    bCtx.fillRect(0, 0, size, size);
+    eCtx.fillStyle = '#000000';
+    eCtx.fillRect(0, 0, size, size);
+
+    // Subtle vertical metal/concrete streaking
+    for (let x = 0; x < size; x += 2) {
+      const shade = Math.floor((rng() - 0.5) * 14);
+      dCtx.fillStyle = `rgba(${24 + shade}, ${38 + shade}, ${50 + shade}, 0.35)`;
+      dCtx.fillRect(x, 0, 2, size);
+    }
+
+    // Corrugated horizontal steel ribs
+    for (let y = 0; y < size; y += 32) {
+      dCtx.fillStyle = 'rgba(8, 12, 18, 0.5)';
+      dCtx.fillRect(0, y, size, 4);
+      dCtx.fillStyle = 'rgba(70, 96, 120, 0.16)';
+      dCtx.fillRect(0, y + 4, size, 3);
+
+      bCtx.fillStyle = '#484848';
+      bCtx.fillRect(0, y, size, 4);
+      bCtx.fillStyle = '#b4b4b4';
+      bCtx.fillRect(0, y + 4, size, 5);
+    }
+
+    // Heavy vertical structural girder seams & rivets
+    for (const gx of [0, 256]) {
+      dCtx.fillStyle = '#0f161f';
+      dCtx.fillRect(gx, 0, 18, size);
+      bCtx.fillStyle = '#d0d0d0';
+      bCtx.fillRect(gx, 0, 18, size);
+      rCtx.fillStyle = '#585858';
+      rCtx.fillRect(gx, 0, 18, size);
+
+      for (let ry = 20; ry < size; ry += 48) {
+        dCtx.fillStyle = '#334659';
+        dCtx.beginPath();
+        dCtx.arc(gx + 9, ry, 3.5, 0, Math.PI * 2);
+        dCtx.fill();
+        bCtx.fillStyle = '#ffffff';
+        bCtx.beginPath();
+        bCtx.arc(gx + 9, ry, 3.5, 0, Math.PI * 2);
+        bCtx.fill();
+      }
+    }
+
+    // Warm Amber industrial trim conduit bar + small status light (Screenshot 2 vibe!)
+    dCtx.fillStyle = '#c88018';
+    dCtx.fillRect(18, 354, size - 18, 8);
+    eCtx.fillStyle = '#ff9218';
+    eCtx.fillRect(36, 355, 86, 5);
+    eCtx.fillRect(300, 355, 86, 5);
+    eCtx.fillStyle = '#00d8ff';
+    eCtx.fillRect(180, 148, 42, 4);
+
+    return {
+      diffuse: configureRepeat(new THREE.CanvasTexture(diffCanvas), 1, 1, true),
+      roughness: configureRepeat(new THREE.CanvasTexture(roughCanvas), 1, 1, false),
+      bump: configureRepeat(new THREE.CanvasTexture(bumpCanvas), 1, 1, false),
+      emissive: configureRepeat(new THREE.CanvasTexture(emisCanvas), 1, 1, true)
+    };
+  }
+
+  // 3. Monolithic Cyber Skyscraper Facade with Cyan/Blue & Warm Lit Windows (Screenshot 1)
+  public static createSkyscraperTextures(): {
+    diffuse: THREE.CanvasTexture;
+    emissive: THREE.CanvasTexture;
+  } {
+    const w = 512;
+    const h = 512;
+    const rng = createSeededRng(424242);
+
+    const dCanvas = document.createElement('canvas');
+    dCanvas.width = w;
+    dCanvas.height = h;
+    const dCtx = dCanvas.getContext('2d')!;
+
+    const eCanvas = document.createElement('canvas');
+    eCanvas.width = w;
+    eCanvas.height = h;
+    const eCtx = eCanvas.getContext('2d')!;
+
+    dCtx.fillStyle = '#07131e';
+    dCtx.fillRect(0, 0, w, h);
+    eCtx.fillStyle = '#000000';
+    eCtx.fillRect(0, 0, w, h);
+
+    const cols = 16;
+    const rows = 32;
+    const cw = w / cols;
+    const rh = h / rows;
+
+    for (let r = 0; r < rows; r++) {
+      // Dark concrete mechanical floor bands every 8 floors
+      if (r % 8 === 0) {
+        dCtx.fillStyle = '#0c1c2c';
+        dCtx.fillRect(0, r * rh, w, rh);
+        if (r % 16 === 0) {
+          // Cyan architectural accent band
+          eCtx.fillStyle = '#00b8e6';
+          eCtx.fillRect(0, r * rh + rh * 0.35, w, 3);
+        }
+        continue;
+      }
+
+      const floorLitBias = rng();
+      for (let c = 0; c < cols; c++) {
+        if (c % 8 === 0) continue; // Structural vertical column
+        const litRoll = rng();
+        if (litRoll < 0.42 + floorLitBias * 0.25) {
+          const isWarm = rng() < 0.14;
+          const isBright = rng() < 0.35;
+          const color = isWarm
+            ? (isBright ? '#ff9d42' : '#964f24')
+            : (isBright ? '#4ce8ff' : '#147294');
+
+          const wx = c * cw + 3;
+          const wy = r * rh + 3;
+          const ww = cw - 6;
+          const wh = rh - 5;
+
+          dCtx.fillStyle = color;
+          dCtx.fillRect(wx, wy, ww, wh);
+          eCtx.fillStyle = color;
+          eCtx.fillRect(wx, wy, ww, wh);
+        }
+      }
+    }
+
+    return {
+      diffuse: configureRepeat(new THREE.CanvasTexture(dCanvas), 1, 1, true),
+      emissive: configureRepeat(new THREE.CanvasTexture(eCanvas), 1, 1, true)
+    };
+  }
+
+  // 4. Chainlink Wire Fence (Alpha-tested rooftop perimeter, Screenshot 1)
+  public static createChainlinkTexture(): THREE.CanvasTexture {
+    const size = 128;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+
+    ctx.clearRect(0, 0, size, size);
+    ctx.strokeStyle = '#6c8599';
+    ctx.lineWidth = 4;
+
+    const step = 32;
+    for (let i = -size; i < size * 2; i += step) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i + size, size);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(i + size, 0);
+      ctx.lineTo(i, size);
+      ctx.stroke();
+    }
+
+    // Top & bottom rail bar
+    ctx.fillStyle = '#384958';
+    ctx.fillRect(0, 0, size, 6);
+    ctx.fillRect(0, size - 6, size, 6);
+
+    return configureRepeat(new THREE.CanvasTexture(canvas), 1, 1, true);
+  }
+
+  // 5. Recessed Glowing Amber Floor Slots (Screenshot 3 catwalk detail)
+  public static createAmberFloorSlotTexture(): {
+    diffuse: THREE.CanvasTexture;
+    emissive: THREE.CanvasTexture;
+  } {
+    const w = 256;
+    const h = 64;
+    const dCanvas = document.createElement('canvas');
+    dCanvas.width = w;
+    dCanvas.height = h;
+    const dCtx = dCanvas.getContext('2d')!;
+
+    const eCanvas = document.createElement('canvas');
+    eCanvas.width = w;
+    eCanvas.height = h;
+    const eCtx = eCanvas.getContext('2d')!;
+
+    dCtx.fillStyle = '#141c24';
+    dCtx.fillRect(0, 0, w, h);
+    dCtx.fillStyle = '#ffaa28';
+    dCtx.fillRect(28, 16, w - 56, h - 32);
+
+    eCtx.fillStyle = '#ff9818';
+    eCtx.fillRect(28, 16, w - 56, h - 32);
+    eCtx.fillStyle = '#fff0b8';
+    eCtx.fillRect(42, 22, w - 84, h - 44);
+
+    return {
+      diffuse: configureRepeat(new THREE.CanvasTexture(dCanvas), 1, 1, true),
+      emissive: configureRepeat(new THREE.CanvasTexture(eCanvas), 1, 1, true)
+    };
+  }
+
+  // 6. Animated Cyan Wall-Run Chevrons (with crisp dark carbon backing)
+  public static createWallRunTexture(): THREE.CanvasTexture {
+    const w = 512;
+    const h = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d')!;
+
+    ctx.fillStyle = '#070e18';
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle armored grid ribs
+    ctx.strokeStyle = '#102033';
+    ctx.lineWidth = 2;
+    for (let y = 0; y < h; y += 16) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+      ctx.stroke();
+    }
+
+    // Top and bottom cyan energy rail borders
+    ctx.fillStyle = '#00F0FF';
+    ctx.fillRect(0, 8, w, 5);
+    ctx.fillRect(0, h - 13, w, 5);
+
+    // Glowing cyan forward chevrons (>>>)
+    ctx.strokeStyle = '#00F0FF';
+    ctx.lineWidth = 14;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'miter';
+    ctx.shadowColor = '#00F0FF';
+    ctx.shadowBlur = 16;
+
+    for (let x = 32; x < w; x += 96) {
+      ctx.beginPath();
+      ctx.moveTo(x, 48);
+      ctx.lineTo(x + 48, h / 2);
+      ctx.lineTo(x, h - 48);
+      ctx.stroke();
+    }
+
+    return configureRepeat(new THREE.CanvasTexture(canvas), 1, 1, true);
+  }
+
+  // 7. Katana Blade Steel + Wavy Hamon Edge + Tsuka Wrap (Screenshot 2)
+  public static createKatanaBladeTextures(): {
+    diffuse: THREE.CanvasTexture;
+    roughness: THREE.CanvasTexture;
+  } {
+    const w = 512;
+    const h = 128;
+    const dCanvas = document.createElement('canvas');
+    dCanvas.width = w;
+    dCanvas.height = h;
+    const dCtx = dCanvas.getContext('2d')!;
+
+    const rCanvas = document.createElement('canvas');
+    rCanvas.width = w;
+    rCanvas.height = h;
+    const rCtx = rCanvas.getContext('2d')!;
+
+    // Dark folded charcoal steel spine
+    const dGrad = dCtx.createLinearGradient(0, 0, 0, h);
+    dGrad.addColorStop(0.0, '#181e28');
+    dGrad.addColorStop(0.55, '#2b3442');
+    dGrad.addColorStop(0.72, '#8ea4ba');
+    dGrad.addColorStop(1.0, '#eaf4ff');
+    dCtx.fillStyle = dGrad;
+    dCtx.fillRect(0, 0, w, h);
+
+    // Subtle wavy hamon temper line
+    dCtx.fillStyle = 'rgba(225, 242, 255, 0.85)';
+    dCtx.beginPath();
+    dCtx.moveTo(0, h);
+    for (let x = 0; x <= w; x += 12) {
+      const y = h * 0.68 + Math.sin(x * 0.08) * 6 + Math.cos(x * 0.21) * 3;
+      dCtx.lineTo(x, y);
+    }
+    dCtx.lineTo(w, h);
+    dCtx.closePath();
+    dCtx.fill();
+
+    // Fine brushed steel grain
+    dCtx.fillStyle = 'rgba(255,255,255,0.06)';
+    for (let y = 0; y < h; y += 3) {
+      dCtx.fillRect(0, y, w, 1);
+    }
+
+    // Roughness: dark spine satin (0.35), polished cutting edge mirror (0.08)
+    const rGrad = rCtx.createLinearGradient(0, 0, 0, h);
+    rGrad.addColorStop(0.0, '#6a6a6a');
+    rGrad.addColorStop(0.65, '#484848');
+    rGrad.addColorStop(0.85, '#181818');
+    rGrad.addColorStop(1.0, '#101010');
+    rCtx.fillStyle = rGrad;
+    rCtx.fillRect(0, 0, w, h);
+
+    const diff = new THREE.CanvasTexture(dCanvas);
+    diff.colorSpace = THREE.SRGBColorSpace;
+    diff.anisotropy = 4;
+    const rough = new THREE.CanvasTexture(rCanvas);
+    rough.anisotropy = 4;
+    return { diffuse: diff, roughness: rough };
+  }
+
+  public static createTsukaWrapTexture(): THREE.CanvasTexture {
+    const size = 128;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+
+    ctx.fillStyle = '#0d1016';
+    ctx.fillRect(0, 0, size, size);
+
+    // Braided tsuka-ito diamond criss-cross
+    ctx.strokeStyle = '#202632';
+    ctx.lineWidth = 10;
+    for (let i = -size; i < size * 2; i += 32) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i + size, size);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(i + size, 0);
+      ctx.lineTo(i, size);
+      ctx.stroke();
+    }
+
+    return configureRepeat(new THREE.CanvasTexture(canvas), 2, 1, true);
+  }
+
+  // 8. Industrial Exhaust Vent Fan Grille (Screenshot 2)
+  public static createVentGrilleTexture(): THREE.CanvasTexture {
+    const size = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+
+    ctx.fillStyle = '#09121a';
+    ctx.fillRect(0, 0, size, size);
+
+    const cx = size * 0.5;
+    const cy = size * 0.5;
+    ctx.strokeStyle = '#6ec8e8';
+    ctx.lineWidth = 5;
+    for (let r = 28; r <= 112; r += 28) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Fan blades
+    ctx.fillStyle = '#1d3042';
+    for (let b = 0; b < 6; b++) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate((b * Math.PI) / 3);
+      ctx.fillRect(-10, 14, 20, 92);
+      ctx.restore();
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  // 9. Reflective Puddle Neon Wash Decal (Screenshot 1 red/pink puddle reflection!)
+  public static createPuddleReflectionTexture(hexColor: string): THREE.CanvasTexture {
+    const w = 128;
+    const h = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d')!;
+
+    ctx.clearRect(0, 0, w, h);
+    const grad = ctx.createRadialGradient(w * 0.5, h * 0.5, 4, w * 0.5, h * 0.5, h * 0.48);
+    grad.addColorStop(0, hexColor);
+    grad.addColorStop(0.55, hexColor + '88');
+    grad.addColorStop(1, 'transparent');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Horizontal water ripple bands
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    for (let y = 0; y < h; y += 8) {
+      ctx.fillRect(0, y, w, 3);
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  // 10. "AD BBQ" Circular Red Neon Sign (Screenshot 1)
+  public static createBbqSignTexture(): THREE.CanvasTexture {
+    const size = 512;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+
+    ctx.fillStyle = '#08080c';
+    ctx.fillRect(0, 0, size, size);
+
+    const cx = size / 2;
+    const cy = size / 2;
+
+    ctx.strokeStyle = '#FF2844';
+    ctx.lineWidth = 16;
+    ctx.shadowColor = '#FF1834';
+    ctx.shadowBlur = 28;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 210, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#FFE8EC';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 210, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#FF2844';
+    ctx.fillStyle = '#FF2844';
+    ctx.lineWidth = 12;
+    ctx.beginPath();
+    ctx.moveTo(cx - 70, cy - 60);
+    ctx.lineTo(cx - 10, cy - 25);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx + 35, cy - 20, 48, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#FF6600';
+    ctx.shadowColor = '#FF5500';
+    ctx.shadowBlur = 24;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy + 140);
+    ctx.bezierCurveTo(cx - 70, cy + 120, cx - 80, cy + 40, cx - 20, cy + 20);
+    ctx.bezierCurveTo(cx - 10, cy + 45, cx + 15, cy + 30, cx + 5, cy + 5);
+    ctx.bezierCurveTo(cx + 60, cy + 30, cx + 80, cy + 90, cx, cy + 140);
+    ctx.fill();
+
+    ctx.font = '900 68px "Chakra Petch", sans-serif';
+    ctx.fillStyle = '#FF2844';
+    ctx.shadowColor = '#FF1834';
+    ctx.shadowBlur = 20;
+    ctx.fillText('A', cx - 180, cy - 20);
+    ctx.fillText('D', cx - 180, cy + 60);
+    ctx.fillText('B', cx + 120, cy - 40);
+    ctx.fillText('B', cx + 120, cy + 30);
+    ctx.fillText('Q', cx + 120, cy + 100);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  // 11. "EN HANCE" Pink/Magenta Billboard (Screenshot 1)
+  public static createEnhanceBillboardTexture(): THREE.CanvasTexture {
+    const w = 768;
+    const h = 384;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d')!;
+
+    ctx.fillStyle = '#180816';
+    ctx.fillRect(0, 0, w, h);
+
+    const grad = ctx.createLinearGradient(0, 0, w, 0);
+    grad.addColorStop(0, '#5a1040');
+    grad.addColorStop(0.5, '#921c68');
+    grad.addColorStop(1, '#c2247e');
+    ctx.fillStyle = grad;
+    ctx.fillRect(16, 16, w - 32, h - 32);
+
+    ctx.strokeStyle = '#FFA0D8';
+    ctx.lineWidth = 5;
+    ctx.shadowColor = '#FF2E88';
+    ctx.shadowBlur = 18;
+    ctx.beginPath();
+    ctx.ellipse(170, 190, 95, 130, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeRect(185, 150, 48, 36);
+    ctx.fillStyle = '#00F0FF';
+    ctx.shadowColor = '#00F0FF';
+    ctx.beginPath();
+    ctx.arc(209, 168, 10, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = '#00F0FF';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(209, 186);
+    ctx.lineTo(209, 230);
+    ctx.lineTo(165, 260);
+    ctx.stroke();
+
+    ctx.font = '900 110px "Chakra Petch", sans-serif';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.shadowColor = '#FF2E88';
+    ctx.shadowBlur = 24;
+    ctx.fillText('EN', 380, 160);
+
+    ctx.font = '900 92px "Chakra Petch", sans-serif';
+    ctx.fillStyle = '#FFC0E4';
+    ctx.fillText('HANCE', 380, 270);
+
+    ctx.font = '700 24px "JetBrains Mono", monospace';
+    ctx.fillStyle = '#00F0FF';
+    ctx.shadowColor = '#00F0FF';
+    ctx.shadowBlur = 10;
+    ctx.fillText('DHARMA CYBERNETICS // v4.2', 380, 320);
+
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+    for (let y = 16; y < h - 16; y += 6) {
+      ctx.fillRect(16, y, w - 32, 2);
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  // 12. "Cheap Liquor" Cyan Neon Sign
+  public static createCheapLiquorTexture(): THREE.CanvasTexture {
+    const w = 512;
+    const h = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d')!;
+
+    ctx.fillStyle = '#050b12';
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.strokeStyle = '#00F0FF';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(10, 10, w - 20, h - 20);
+
+    ctx.font = 'italic 700 68px "Brush Script MT", cursive, sans-serif';
+    ctx.fillStyle = '#00F0FF';
+    ctx.shadowColor = '#00F0FF';
+    ctx.shadowBlur = 22;
+    ctx.fillText('Cheap', 80, 110);
+    ctx.fillText('Liquor', 170, 190);
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.shadowBlur = 0;
+    ctx.fillText('Cheap', 80, 110);
+    ctx.fillText('Liquor', 170, 190);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  // 13. Kanji Cyberpunk Neon Signs
+  public static createKanjiTexture(text1: string, text2: string, color: string = '#00F0FF'): THREE.CanvasTexture {
+    const w = 384;
+    const h = 192;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d')!;
+
+    ctx.fillStyle = '#060c14';
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 6;
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 18;
+    ctx.strokeRect(12, 12, w - 24, h - 24);
+
+    ctx.font = '900 48px sans-serif';
+    ctx.fillStyle = color;
+    ctx.fillText(text1, 36, 76);
+    ctx.fillText(text2, 36, 142);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  // 14. Industrial Hazard Stripes (Yellow & Black diagonal)
+  public static createHazardStripes(): THREE.CanvasTexture {
+    const size = 128;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+
+    ctx.fillStyle = '#e8b810';
+    ctx.fillRect(0, 0, size, size);
+
+    ctx.fillStyle = '#11141c';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(size * 0.5, 0);
+    ctx.lineTo(0, size * 0.5);
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(size * 0.5, 0);
+    ctx.lineTo(size, 0);
+    ctx.lineTo(0, size);
+    ctx.lineTo(0, size * 0.5);
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(size, size * 0.5);
+    ctx.lineTo(size, size);
+    ctx.lineTo(size * 0.5, size);
+    ctx.fill();
+
+    return configureRepeat(new THREE.CanvasTexture(canvas), 1, 1, true);
+  }
+}

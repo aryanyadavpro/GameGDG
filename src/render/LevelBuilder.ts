@@ -1,0 +1,634 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { World } from '../sim/World';
+import { PlayerState } from '../sim/PlayerStates';
+import { Materials } from './Materials';
+import { EnemyRenderer } from './EnemyRenderer';
+import { MathUtil } from '../core/MathUtil';
+
+/**
+ * Builds an axis-aligned box geometry translated to (cx, cy, cz) with crisp
+ * world-space meter-scaled UVs so textures never stretch across varying box sizes.
+ */
+function createWorldUVBox(
+  cx: number,
+  cy: number,
+  cz: number,
+  w: number,
+  h: number,
+  d: number,
+  tileU: number,
+  tileV: number
+): THREE.BufferGeometry {
+  const geo = new THREE.BoxGeometry(w, h, d);
+  const uv = geo.attributes.uv as THREE.BufferAttribute;
+
+  // BoxGeometry face vertex order: +X (0..3), -X (4..7), +Y (8..11), -Y (12..15), +Z (16..19), -Z (20..23)
+  const scaleFace = (start: number, su: number, sv: number) => {
+    for (let i = start; i < start + 4; i++) {
+      uv.setXY(i, uv.getX(i) * su, uv.getY(i) * sv);
+    }
+  };
+  scaleFace(0, d / tileU, h / tileV);
+  scaleFace(4, d / tileU, h / tileV);
+  scaleFace(8, w / tileU, d / tileV);
+  scaleFace(12, w / tileU, d / tileV);
+  scaleFace(16, w / tileU, h / tileV);
+  scaleFace(20, w / tileU, h / tileV);
+
+  geo.translate(cx, cy, cz);
+  return geo;
+}
+
+export class LevelBuilder {
+  public readonly scene: THREE.Scene;
+  public readonly enemyRenderer: EnemyRenderer;
+  public readonly ghostMeshes: THREE.Mesh[] = [];
+  public readonly doorMeshes: Map<string, THREE.Mesh> = new Map();
+  public readonly padMeshes: Map<string, THREE.Mesh> = new Map();
+  public readonly crumbMeshes: Map<string, THREE.Mesh> = new Map();
+  public readonly glassMeshes: Map<string, THREE.Mesh> = new Map();
+  public readonly timedLaserMeshes: Map<string, THREE.Mesh> = new Map();
+  public readonly grappleMeshes: THREE.Mesh[] = [];
+
+  private readonly ventFans: THREE.Mesh[] = [];
+  private goalMesh!: THREE.Mesh;
+  private grappleTether!: THREE.Mesh;
+  private holoPolyhedron!: THREE.Mesh;
+
+  // Atmospheric rain & industrial steam particles (zero hot-loop GC)
+  private rainParticles!: THREE.Points;
+  private rainPositions!: Float32Array;
+  private steamParticles!: THREE.Points;
+  private steamPositions!: Float32Array;
+  private steamVelocities!: Float32Array;
+  private steamOrigins: { x: number; y: number; z: number }[] = [];
+
+  private readonly scratchVecA = new THREE.Vector3();
+  private readonly scratchVecB = new THREE.Vector3();
+  private elapsed = 0;
+
+  constructor(scene: THREE.Scene) {
+    this.scene = scene;
+    this.enemyRenderer = new EnemyRenderer(scene);
+  }
+
+  private mergeAndAdd(geos: THREE.BufferGeometry[], mat: THREE.Material, castBorder: boolean = false): void {
+    if (geos.length === 0) return;
+    const merged = mergeGeometries(geos, false);
+    for (let i = 0; i < geos.length; i++) geos[i].dispose();
+    if (!merged) return;
+    const mesh = new THREE.Mesh(merged, mat);
+    this.scene.add(mesh);
+
+    if (castBorder) {
+      const edges = new THREE.EdgesGeometry(merged, 40);
+      const lineMat = new THREE.LineBasicMaterial({ color: 0x00f0ff, transparent: true, opacity: 0.45 });
+      this.scene.add(new THREE.LineSegments(edges, lineMat));
+    }
+  }
+
+  public build(world: World): void {
+    // 1. Bucket static colliders by material and merge for minimum draw calls
+    const floorGeos: THREE.BufferGeometry[] = [];
+    const wallGeos: THREE.BufferGeometry[] = [];
+    const wallrunGeos: THREE.BufferGeometry[] = [];
+    const killGeos: THREE.BufferGeometry[] = [];
+    const curbGeos: THREE.BufferGeometry[] = [];
+
+    for (let i = 0; i < world.grid.count; i++) {
+      const col = world.grid.getCollider(i);
+      if (col.id.startsWith('door_') || col.id.startsWith('crumb') || col.id.startsWith('glass_') || col.id.startsWith('tlaser_') || col.id === 'kill_void') {
+        continue;
+      }
+
+      const w = col.maxX - col.minX;
+      const h = col.maxY - col.minY;
+      const d = col.maxZ - col.minZ;
+      const cx = (col.minX + col.maxX) * 0.5;
+      const cy = (col.minY + col.maxY) * 0.5;
+      const cz = (col.minZ + col.maxZ) * 0.5;
+
+      if (col.surface === 'wallrun') {
+        wallrunGeos.push(createWorldUVBox(cx, cy, cz, w, h, d, 5.0, 3.5));
+      } else if (col.isKill) {
+        killGeos.push(createWorldUVBox(cx, cy, cz, w, h, d, 2.0, 2.0));
+      } else if (col.surface === 'wall') {
+        wallGeos.push(createWorldUVBox(cx, cy, cz, w, h, d, 4.5, 4.5));
+      } else {
+        floorGeos.push(createWorldUVBox(cx, cy, cz, w, h, d, 5.0, 5.0));
+        // Auto-trim leading/trailing edges on rooftop slabs with hazard curb accents
+        if (w >= 4 && d >= 4) {
+          curbGeos.push(createWorldUVBox(cx, col.maxY + 0.03, col.minZ + 0.14, w, 0.08, 0.24, 1.4, 0.4));
+          curbGeos.push(createWorldUVBox(cx, col.maxY + 0.03, col.maxZ - 0.14, w, 0.08, 0.24, 1.4, 0.4));
+        }
+      }
+    }
+
+    // Also render deep chasm void plane far below (-35m) with dark abyss + subtle magenta rim
+    const voidGeo = new THREE.PlaneGeometry(600, 600);
+    voidGeo.rotateX(-Math.PI * 0.5);
+    const voidMat = new THREE.MeshBasicMaterial({ color: 0x02060c });
+    const voidMesh = new THREE.Mesh(voidGeo, voidMat);
+    voidMesh.position.set(0, -34, -130);
+    this.scene.add(voidMesh);
+
+    // 2. Bucket static decor boxes from level design
+    const amberSlotGeos: THREE.BufferGeometry[] = [];
+    const fenceGeos: THREE.BufferGeometry[] = [];
+    const pipeGeos: THREE.BufferGeometry[] = [];
+    const tarpGeos: THREE.BufferGeometry[] = [];
+
+    for (const db of world.decorBoxes) {
+      if (db.kind === 'curb') {
+        curbGeos.push(createWorldUVBox(db.x, db.y, db.z, db.w, db.h, db.d, 1.4, 0.4));
+      } else if (db.kind === 'amberSlot') {
+        amberSlotGeos.push(createWorldUVBox(db.x, db.y, db.z, db.w, db.h, db.d, 2.0, 0.5));
+      } else if (db.kind === 'fence') {
+        fenceGeos.push(createWorldUVBox(db.x, db.y, db.z, db.w, db.h, db.d, 1.6, 1.6));
+      } else if (db.kind === 'pipe' || db.kind === 'acUnit' || db.kind === 'crate') {
+        pipeGeos.push(createWorldUVBox(db.x, db.y, db.z, db.w, db.h, db.d, 3.0, 3.0));
+      } else if (db.kind === 'tarp') {
+        tarpGeos.push(createWorldUVBox(db.x, db.y, db.z, db.w, db.h, db.d, 2.0, 2.0));
+      }
+    }
+
+    this.mergeAndAdd(floorGeos, Materials.wetAsphalt);
+    this.mergeAndAdd(wallGeos, Materials.steelDark);
+    this.mergeAndAdd(wallrunGeos, Materials.cyanWallRun, true);
+    this.mergeAndAdd(killGeos, Materials.laserMagenta);
+    this.mergeAndAdd(curbGeos, Materials.hazardStripes);
+    this.mergeAndAdd(amberSlotGeos, Materials.amberFloorSlot);
+    this.mergeAndAdd(fenceGeos, Materials.chainlink);
+    this.mergeAndAdd(pipeGeos, Materials.darkMetalPipe);
+    this.mergeAndAdd(tarpGeos, Materials.yellowTarp);
+
+    // 3. Dynamic Entities (Doors, Pads, Crumbling, Glass, Timed Lasers, Jump Pads, Grapple Anchors)
+    const unitBox = new THREE.BoxGeometry(1, 1, 1);
+
+    for (const door of world.doors) {
+      const mesh = new THREE.Mesh(unitBox, Materials.ghostDoorCyan);
+      mesh.scale.set(door.sizeX, door.sizeY, door.sizeZ);
+      mesh.position.set(door.posX, door.posY, door.posZ);
+      this.scene.add(mesh);
+      this.doorMeshes.set(door.id, mesh);
+    }
+
+    const cylGeo = new THREE.CylinderGeometry(1, 1, 0.18, 24);
+    for (const pad of world.switchPads) {
+      const mesh = new THREE.Mesh(cylGeo, Materials.ghostPadCyan);
+      mesh.scale.set(pad.radius, 1, pad.radius);
+      mesh.position.set(pad.posX, pad.posY, pad.posZ);
+      this.scene.add(mesh);
+      this.padMeshes.set(pad.id, mesh);
+    }
+
+    for (const crumb of world.crumblingPlatforms) {
+      const col = world.grid.getCollider(crumb.colliderIndex);
+      const mesh = new THREE.Mesh(unitBox, Materials.crumblingPlatform);
+      mesh.scale.set(col.maxX - col.minX, col.maxY - col.minY, col.maxZ - col.minZ);
+      mesh.position.set(crumb.posX, (col.minY + col.maxY) * 0.5, crumb.posZ);
+      this.scene.add(mesh);
+      this.crumbMeshes.set(crumb.id, mesh);
+    }
+
+    for (const glass of world.glassPanels) {
+      const mesh = new THREE.Mesh(unitBox, Materials.breakableGlass);
+      mesh.scale.set(glass.sizeX, glass.sizeY, glass.sizeZ);
+      mesh.position.set(glass.posX, glass.posY, glass.posZ);
+      this.scene.add(mesh);
+      this.glassMeshes.set(glass.id, mesh);
+    }
+
+    for (const laser of world.timedLasers) {
+      const mesh = new THREE.Mesh(unitBox, Materials.laserMagenta);
+      mesh.scale.set(laser.sizeX, laser.sizeY, laser.sizeZ);
+      mesh.position.set(laser.posX, laser.posY, laser.posZ);
+      this.scene.add(mesh);
+      this.timedLaserMeshes.set(laser.id, mesh);
+    }
+
+    for (const jp of world.jumpPads) {
+      const padMesh = new THREE.Mesh(unitBox, Materials.jumpPadCyan);
+      padMesh.scale.set(jp.sizeX, 0.18, jp.sizeZ);
+      padMesh.position.set(jp.posX, jp.posY, jp.posZ);
+      this.scene.add(padMesh);
+    }
+
+    const torusGeo = new THREE.TorusGeometry(0.62, 0.13, 8, 24);
+    for (const anchor of world.grappleAnchors) {
+      const mesh = new THREE.Mesh(torusGeo, Materials.grappleYellow);
+      mesh.position.set(anchor.posX, anchor.posY, anchor.posZ);
+      this.scene.add(mesh);
+      this.grappleMeshes.push(mesh);
+    }
+
+    // Grapple tether beam (reused without allocation)
+    const tetherGeo = new THREE.CylinderGeometry(0.035, 0.035, 1.0, 6);
+    tetherGeo.translate(0, 0.5, 0);
+    tetherGeo.rotateX(Math.PI * 0.5);
+    this.grappleTether = new THREE.Mesh(tetherGeo, Materials.grappleYellow);
+    this.grappleTether.visible = false;
+    this.scene.add(this.grappleTether);
+
+    // Checkpoints (yellow arch frames)
+    const cpGeos: THREE.BufferGeometry[] = [];
+    for (const gate of world.checkpoints) {
+      const leftPillar = createWorldUVBox(gate.posX - gate.sizeX * 0.5, gate.posY, gate.posZ, 0.35, gate.sizeY, 0.35, 1, 1);
+      const rightPillar = createWorldUVBox(gate.posX + gate.sizeX * 0.5, gate.posY, gate.posZ, 0.35, gate.sizeY, 0.35, 1, 1);
+      const topBeam = createWorldUVBox(gate.posX, gate.posY + gate.sizeY * 0.5, gate.posZ, gate.sizeX + 0.35, 0.35, 0.35, 1, 1);
+      cpGeos.push(leftPillar, rightPillar, topBeam);
+    }
+    this.mergeAndAdd(cpGeos, Materials.grappleYellow);
+
+    // Goal Portal
+    const goalGeo = new THREE.TorusGeometry(world.goal.radius, 0.28, 12, 32);
+    this.goalMesh = new THREE.Mesh(goalGeo, Materials.goalRing);
+    this.goalMesh.position.set(world.goal.posX, world.goal.posY, world.goal.posZ);
+    this.scene.add(this.goalMesh);
+
+    // 4. Build Dense Dharma Mega-City Skyline, Neon Signs, Industrial Props & Volumetric Shafts
+    this.buildDharmaSkyline(world);
+    this.buildDecorProps(world);
+    this.buildVolumetricLightShafts();
+    this.buildCatenaryCables(world);
+    this.buildRainSystem();
+    this.buildSteamSystem(world);
+
+    // 5. Build Enemy Rigs & Pooled Projectiles/Sparks
+    this.enemyRenderer.build(world);
+
+    // 6. Build 5 Holographic Ghost Runner Meshes
+    const ghostGeo = new THREE.CapsuleGeometry(0.35, 1.1, 4, 12);
+    for (let g = 0; g < 5; g++) {
+      const ghostMat = Materials.createGhostMaterial(g === 0 ? 0xe6ff00 : 0x00f0ff);
+      const ghostMesh = new THREE.Mesh(ghostGeo, ghostMat);
+      ghostMesh.visible = false;
+      this.scene.add(ghostMesh);
+      this.ghostMeshes.push(ghostMesh);
+    }
+  }
+
+  private buildDharmaSkyline(world: World): void {
+    // 110 towering skyscrapers placed deterministically outside gameplay corridors (3 InstancedMeshes!)
+    const towerPlacements: { x: number; y: number; z: number; w: number; h: number; d: number }[] = [];
+
+    let seed = 987654321;
+    const rand = () => {
+      seed ^= seed << 13;
+      seed ^= seed >>> 17;
+      seed ^= seed << 5;
+      return ((seed >>> 0) % 10000) / 10000;
+    };
+
+    // Place dramatic towers along flanking skyline corridors & distant horizon
+    for (let i = 0; i < 120; i++) {
+      const side = (i % 2 === 0 ? 1 : -1);
+      const ring = i % 3;
+      const distOut = 28 + ring * 34 + rand() * 24;
+      const x = (i > 95 ? (rand() - 0.5) * 180 : side * distOut - 10);
+      const z = i > 95 ? -295 - rand() * 80 : 30 - (i / 95) * 340 + (rand() - 0.5) * 18;
+      const w = 14 + rand() * 22;
+      const d = 14 + rand() * 22;
+      const h = 75 + rand() * 145;
+      const baseBottom = -65;
+
+      // Ensure tower never clips near any playable collider
+      let overlapsPlay = false;
+      for (let c = 0; c < world.grid.count; c++) {
+        const col = world.grid.getCollider(c);
+        if (col.id === 'kill_void') continue;
+        if (x + w * 0.5 + 8 > col.minX && x - w * 0.5 - 8 < col.maxX &&
+            z + d * 0.5 + 8 > col.minZ && z - d * 0.5 - 8 < col.maxZ) {
+          overlapsPlay = true;
+          break;
+        }
+      }
+      if (!overlapsPlay) {
+        towerPlacements.push({ x, y: baseBottom + h * 0.5, z, w, h, d });
+      }
+    }
+
+    if (towerPlacements.length === 0) return;
+
+    const towerGeo = new THREE.BoxGeometry(1, 1, 1);
+    const towerInst = new THREE.InstancedMesh(towerGeo, Materials.skyscraper, towerPlacements.length);
+    const spireGeo = new THREE.CylinderGeometry(0.15, 0.35, 1, 6);
+    const spireInst = new THREE.InstancedMesh(spireGeo, Materials.darkMetalPipe, towerPlacements.length);
+    const beaconGeo = new THREE.BoxGeometry(1.1, 0.08, 1.1);
+    const beaconMat = new THREE.MeshBasicMaterial({ color: 0x00e8ff });
+    const beaconInst = new THREE.InstancedMesh(beaconGeo, beaconMat, towerPlacements.length);
+
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < towerPlacements.length; i++) {
+      const t = towerPlacements[i];
+      dummy.position.set(t.x, t.y, t.z);
+      dummy.scale.set(t.w, t.h, t.d);
+      dummy.rotation.set(0, 0, 0);
+      dummy.updateMatrix();
+      towerInst.setMatrixAt(i, dummy.matrix);
+
+      // Rooftop antenna spire
+      const spireH = 12 + (i % 5) * 4;
+      dummy.position.set(t.x, t.y + t.h * 0.5 + spireH * 0.5, t.z);
+      dummy.scale.set(1, spireH, 1);
+      dummy.updateMatrix();
+      spireInst.setMatrixAt(i, dummy.matrix);
+
+      // Glowing rooftop neon crown band
+      dummy.position.set(t.x, t.y + t.h * 0.5 - 1.5, t.z);
+      dummy.scale.set(t.w, 6, t.d);
+      dummy.updateMatrix();
+      beaconInst.setMatrixAt(i, dummy.matrix);
+    }
+
+    this.scene.add(towerInst);
+    this.scene.add(spireInst);
+    this.scene.add(beaconInst);
+
+    // Floating holographic Dharma polyhedron in skyline
+    const holoGeo = new THREE.OctahedronGeometry(4.5, 1);
+    const holoMat = new THREE.MeshBasicMaterial({
+      color: 0x00f0ff,
+      wireframe: true,
+      transparent: true,
+      opacity: 0.55
+    });
+    this.holoPolyhedron = new THREE.Mesh(holoGeo, holoMat);
+    this.holoPolyhedron.position.set(-22, 26, -85);
+    this.scene.add(this.holoPolyhedron);
+  }
+
+  private buildDecorProps(world: World): void {
+    // 1. Billboards & Neon Signs
+    for (const bb of world.decorBillboards) {
+      let mat: THREE.Material = Materials.enhanceBillboard;
+      if (bb.kind === 'bbq') mat = Materials.bbqSign;
+      else if (bb.kind === 'liquor') mat = Materials.cheapLiquor;
+      else if (bb.kind === 'kanjiCyan') mat = Materials.kanjiSign1;
+      else if (bb.kind === 'kanjiOrange') mat = Materials.kanjiSign2;
+
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(bb.w, bb.h), mat);
+      mesh.position.set(bb.x, bb.y, bb.z);
+      mesh.rotation.y = bb.rotY;
+      this.scene.add(mesh);
+    }
+
+    // 2. Wet Puddle Neon Reflections (Screenshot 1 red/pink/cyan puddle glow!)
+    for (const pg of world.decorPuddleGlows) {
+      const plane = new THREE.Mesh(
+        new THREE.PlaneGeometry(pg.w, pg.d),
+        pg.color === 'red' ? Materials.puddleGlowRed : Materials.puddleGlowCyan
+      );
+      plane.rotation.x = -Math.PI * 0.5;
+      plane.position.set(pg.x, pg.y + 0.015, pg.z);
+      this.scene.add(plane);
+    }
+
+    // 3. Industrial Exhaust Fan Vents (Screenshot 2)
+    const ventGeo = new THREE.CircleGeometry(1.1, 20);
+    for (const v of world.decorVents) {
+      const vent = new THREE.Mesh(ventGeo, Materials.ventGrille);
+      vent.position.set(v.x, v.y, v.z);
+      if (v.rotY !== undefined) vent.rotation.y = v.rotY;
+      this.scene.add(vent);
+      this.ventFans.push(vent);
+    }
+
+    // 4. Merged Industrial Barrels
+    if (world.decorBarrels.length > 0) {
+      const barrelGeos: THREE.BufferGeometry[] = [];
+      for (const b of world.decorBarrels) {
+        const g = new THREE.CylinderGeometry(0.38, 0.38, 1.1, 10);
+        g.translate(b.x, b.y + 0.55, b.z);
+        barrelGeos.push(g);
+      }
+      this.mergeAndAdd(barrelGeos, Materials.darkMetalPipe);
+    }
+  }
+
+  private buildVolumetricLightShafts(): void {
+    // Angled translucent cyan light beams slicing through the misty Dharma skyline
+    const shaftGeos: THREE.BufferGeometry[] = [];
+    const positions = [
+      { x: -12, y: 18, z: -20, rotZ: -0.28 },
+      { x: 32, y: 20, z: -78, rotZ: 0.25 },
+      { x: 2, y: 22, z: -135, rotZ: -0.22 },
+      { x: -28, y: 24, z: -225, rotZ: 0.26 }
+    ];
+    for (const p of positions) {
+      const g = new THREE.ConeGeometry(7.5, 42, 12, 1, true);
+      g.rotateZ(p.rotZ);
+      g.translate(p.x, p.y, p.z);
+      shaftGeos.push(g);
+    }
+    this.mergeAndAdd(shaftGeos, Materials.lightShaftCyan);
+  }
+
+  private buildCatenaryCables(world: World): void {
+    if (world.decorCables.length === 0) return;
+    const cableGeos: THREE.BufferGeometry[] = [];
+    for (const c of world.decorCables) {
+      const p1 = new THREE.Vector3(c.x1, c.y1, c.z1);
+      const p2 = new THREE.Vector3(c.x2, c.y2, c.z2);
+      const mid = new THREE.Vector3().addVectors(p1, p2).multiplyScalar(0.5);
+      mid.y -= c.sag;
+      const curve = new THREE.QuadraticBezierCurve3(p1, mid, p2);
+      cableGeos.push(new THREE.TubeGeometry(curve, 14, 0.045, 5, false));
+    }
+    this.mergeAndAdd(cableGeos, Materials.darkMetalPipe);
+  }
+
+  private buildRainSystem(): void {
+    const count = 900;
+    this.rainPositions = new Float32Array(count * 3);
+
+    for (let i = 0; i < count; i++) {
+      this.rainPositions[i * 3 + 0] = (Math.random() - 0.5) * 60;
+      this.rainPositions[i * 3 + 1] = Math.random() * 32 - 4;
+      this.rainPositions[i * 3 + 2] = (Math.random() - 0.5) * 60;
+    }
+
+    const rainGeo = new THREE.BufferGeometry();
+    rainGeo.setAttribute('position', new THREE.BufferAttribute(this.rainPositions, 3));
+
+    const rainMat = new THREE.PointsMaterial({
+      color: 0x8cecff,
+      size: 0.11,
+      transparent: true,
+      opacity: 0.48,
+      blending: THREE.AdditiveBlending
+    });
+
+    this.rainParticles = new THREE.Points(rainGeo, rainMat);
+    this.rainParticles.frustumCulled = false;
+    this.scene.add(this.rainParticles);
+  }
+
+  private buildSteamSystem(world: World): void {
+    this.steamOrigins = world.decorSteamPipes.map((p) => ({ x: p.x, y: p.y, z: p.z }));
+    if (this.steamOrigins.length === 0) return;
+
+    const perOrigin = 18;
+    const total = this.steamOrigins.length * perOrigin;
+    this.steamPositions = new Float32Array(total * 3);
+    this.steamVelocities = new Float32Array(total * 3);
+
+    for (let i = 0; i < total; i++) {
+      const origin = this.steamOrigins[Math.floor(i / perOrigin)];
+      const phase = (i % perOrigin) / perOrigin;
+      this.steamPositions[i * 3 + 0] = origin.x + ((i % 5) - 2) * 0.12;
+      this.steamPositions[i * 3 + 1] = origin.y + phase * 3.5;
+      this.steamPositions[i * 3 + 2] = origin.z + (((i * 3) % 5) - 2) * 0.12;
+      this.steamVelocities[i * 3 + 0] = ((i % 3) - 1) * 0.35;
+      this.steamVelocities[i * 3 + 1] = 1.6 + (i % 4) * 0.35;
+      this.steamVelocities[i * 3 + 2] = (((i * 2) % 3) - 1) * 0.35;
+    }
+
+    const steamGeo = new THREE.BufferGeometry();
+    steamGeo.setAttribute('position', new THREE.BufferAttribute(this.steamPositions, 3));
+    const steamMat = new THREE.PointsMaterial({
+      color: 0xc2e6f5,
+      size: 0.95,
+      transparent: true,
+      opacity: 0.24,
+      depthWrite: false
+    });
+    this.steamParticles = new THREE.Points(steamGeo, steamMat);
+    this.steamParticles.frustumCulled = false;
+    this.scene.add(this.steamParticles);
+  }
+
+  public update(world: World, alpha: number, frameDt: number = 0.016): void {
+    const dt = Math.min(frameDt, 0.05);
+    this.elapsed += dt;
+
+    // 1. Scroll Wall-Run Chevrons
+    Materials.wallRunTex.offset.x -= 1.3 * dt;
+
+    // 2. Rotate Holo Polyhedron, Goal Ring, Grapple Anchors & Exhaust Vents
+    if (this.holoPolyhedron) {
+      this.holoPolyhedron.rotation.x += 0.35 * dt;
+      this.holoPolyhedron.rotation.y += 0.55 * dt;
+    }
+    if (this.goalMesh) {
+      this.goalMesh.rotation.z += 1.2 * dt;
+    }
+    for (let i = 0; i < this.grappleMeshes.length; i++) {
+      this.grappleMeshes[i].rotation.y += 1.6 * dt;
+    }
+    for (let i = 0; i < this.ventFans.length; i++) {
+      this.ventFans[i].rotation.z -= 2.4 * dt;
+    }
+
+    // 3. Wrap Cyber-Rain Particles around Player World Pos (zero allocations!)
+    if (this.rainParticles && this.rainPositions) {
+      const px = world.player.posX;
+      const py = world.player.posY;
+      const pz = world.player.posZ;
+      const count = this.rainPositions.length / 3;
+      const fall = 38.0 * dt;
+
+      for (let i = 0; i < count; i++) {
+        const i3 = i * 3;
+        this.rainPositions[i3 + 1] -= fall;
+
+        // Keep rain volume centered around player in X, Y, Z
+        let rx = this.rainPositions[i3 + 0] - px;
+        let ry = this.rainPositions[i3 + 1] - py;
+        let rz = this.rainPositions[i3 + 2] - pz;
+
+        if (rx > 30) rx -= 60; else if (rx < -30) rx += 60;
+        if (ry < -6) ry += 32; else if (ry > 26) ry -= 32;
+        if (rz > 30) rz -= 60; else if (rz < -30) rz += 60;
+
+        this.rainPositions[i3 + 0] = px + rx;
+        this.rainPositions[i3 + 1] = py + ry;
+        this.rainPositions[i3 + 2] = pz + rz;
+      }
+      this.rainParticles.geometry.attributes.position.needsUpdate = true;
+    }
+
+    // 4. Update Industrial Steam Plumes
+    if (this.steamParticles && this.steamOrigins.length > 0) {
+      const perOrigin = 18;
+      const total = this.steamOrigins.length * perOrigin;
+      for (let i = 0; i < total; i++) {
+        const i3 = i * 3;
+        const origin = this.steamOrigins[Math.floor(i / perOrigin)];
+        this.steamPositions[i3 + 0] += this.steamVelocities[i3 + 0] * dt;
+        this.steamPositions[i3 + 1] += this.steamVelocities[i3 + 1] * dt;
+        this.steamPositions[i3 + 2] += this.steamVelocities[i3 + 2] * dt;
+
+        if (this.steamPositions[i3 + 1] - origin.y > 4.2) {
+          this.steamPositions[i3 + 0] = origin.x + ((i % 5) - 2) * 0.1;
+          this.steamPositions[i3 + 1] = origin.y;
+          this.steamPositions[i3 + 2] = origin.z + (((i * 3) % 5) - 2) * 0.1;
+        }
+      }
+      this.steamParticles.geometry.attributes.position.needsUpdate = true;
+    }
+
+    // 5. Grapple Tether Beam
+    if (world.player.state === PlayerState.Grapple) {
+      const px = MathUtil.lerp(world.player.prevPosX, world.player.posX, alpha);
+      const py = MathUtil.lerp(world.player.prevPosY, world.player.posY, alpha) + world.player.eyeHeight - 0.25;
+      const pz = MathUtil.lerp(world.player.prevPosZ, world.player.posZ, alpha);
+      this.scratchVecA.set(px, py, pz);
+      this.scratchVecB.set(world.player.grappleAnchorX, world.player.grappleAnchorY, world.player.grappleAnchorZ);
+      const dist = this.scratchVecA.distanceTo(this.scratchVecB);
+      this.grappleTether.position.copy(this.scratchVecA);
+      this.grappleTether.lookAt(this.scratchVecB);
+      this.grappleTether.scale.set(1, 1, dist);
+      this.grappleTether.visible = true;
+    } else {
+      this.grappleTether.visible = false;
+    }
+
+    // 6. Update Doors, Crumbling, Glass, Timed Lasers
+    for (let d = 0; d < world.doors.length; d++) {
+      const door = world.doors[d];
+      const mesh = this.doorMeshes.get(door.id);
+      if (mesh) mesh.visible = !door.isOpen;
+    }
+
+    for (let c = 0; c < world.crumblingPlatforms.length; c++) {
+      const crumb = world.crumblingPlatforms[c];
+      const mesh = this.crumbMeshes.get(crumb.id);
+      if (mesh) mesh.visible = !crumb.isFallen;
+    }
+
+    for (let g = 0; g < world.glassPanels.length; g++) {
+      const gp = world.glassPanels[g];
+      const mesh = this.glassMeshes.get(gp.id);
+      if (mesh) mesh.visible = !gp.isBroken;
+    }
+
+    for (let l = 0; l < world.timedLasers.length; l++) {
+      const tl = world.timedLasers[l];
+      const mesh = this.timedLaserMeshes.get(tl.id);
+      if (mesh) mesh.visible = tl.isActive;
+    }
+
+    // 7. Update Enemies, Projectiles, Sparks
+    this.enemyRenderer.update(world, alpha, dt);
+
+    // 8. Update Holographic Ghost Runners
+    for (let g = 0; g < world.ghosts.length; g++) {
+      const ghost = world.ghosts[g];
+      const mesh = this.ghostMeshes[g];
+      if (mesh) {
+        if (ghost.isActive && ghost.recording && !ghost.isFinished && !ghost.isDiverged) {
+          mesh.visible = true;
+          const x = MathUtil.lerp(ghost.player.prevPosX, ghost.player.posX, alpha);
+          const y = MathUtil.lerp(ghost.player.prevPosY, ghost.player.posY, alpha) + ghost.player.currentHeight * 0.5;
+          const z = MathUtil.lerp(ghost.player.prevPosZ, ghost.player.posZ, alpha);
+          mesh.position.set(x, y, z);
+          (mesh.material as THREE.ShaderMaterial).uniforms.uTime.value = this.elapsed;
+        } else {
+          mesh.visible = false;
+        }
+      }
+    }
+  }
+}

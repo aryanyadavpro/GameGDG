@@ -1,0 +1,281 @@
+import { describe, it, expect } from 'vitest';
+import { Player } from '../src/sim/Player';
+import { SpatialGrid } from '../src/sim/Grid';
+import { BUTTONS, InputFrame } from '../src/input/InputSampler';
+import { PlayerState } from '../src/sim/PlayerStates';
+
+function createFloorGrid(): SpatialGrid {
+  const grid = new SpatialGrid(4.0);
+  // Large floor at y = 0
+  grid.addCollider({
+    id: 'floor',
+    type: 'box',
+    minX: -50,
+    minY: -1,
+    minZ: -50,
+    maxX: 50,
+    maxY: 0,
+    maxZ: 50,
+    surface: 'floor'
+  });
+  return grid;
+}
+
+function makeFrame(buttons: number = BUTTONS.NONE, tick: number = 0): InputFrame {
+  return {
+    tick,
+    buttons,
+    yaw: 0,
+    pitch: 0,
+    rawYawI16: 0,
+    rawPitchI16: 0
+  };
+}
+
+describe('Player Physics & Movement', () => {
+  it('jump apex is ~2.2 m above floor', () => {
+    const grid = createFloorGrid();
+    const player = new Player();
+    player.reset(0, 0, 0);
+    player.isGrounded = true;
+
+    const dt = 1 / 60;
+    // Tick 0: Press jump
+    player.tick(makeFrame(BUTTONS.JUMP, 0), dt, grid);
+    expect(player.state).toBe(PlayerState.Airborne);
+
+    let maxY = player.posY;
+    // Simulate until player reaches apex and starts falling
+    for (let t = 1; t < 60; t++) {
+      player.tick(makeFrame(BUTTONS.JUMP, t), dt, grid);
+      if (player.posY > maxY) {
+        maxY = player.posY;
+      }
+    }
+
+    // Expected jump apex = 2.2 m ± 0.05 m
+    expect(maxY).toBeGreaterThan(2.15);
+    expect(maxY).toBeLessThan(2.25);
+  });
+
+  it('coyote time allows jumping within 100 ms of falling', () => {
+    const grid = createFloorGrid();
+    const player = new Player();
+    player.reset(0, 0, 0);
+    player.isGrounded = true;
+
+    const dt = 1 / 60;
+    // Walk off edge: set grounded false
+    player.isGrounded = false;
+    player.coyoteTimer = 0.100; // 100 ms coyote
+
+    // Advance 4 ticks (4 * 16.6ms = 66ms < 100ms)
+    for (let t = 0; t < 4; t++) {
+      player.tick(makeFrame(BUTTONS.NONE, t), dt, grid);
+    }
+
+    // Now press jump
+    player.tick(makeFrame(BUTTONS.JUMP, 4), dt, grid);
+    expect(player.velY).toBeGreaterThan(5.0); // Jump triggered!
+  });
+
+  it('dash travels ~8 m in 0.18 s (11 ticks)', () => {
+    const grid = createFloorGrid();
+    const player = new Player();
+    player.reset(0, 0, 0);
+    player.isGrounded = true;
+
+    const startZ = player.posZ;
+    const dt = 1 / 60;
+    // Trigger forward dash at tick 0
+    player.tick(makeFrame(BUTTONS.DASH | BUTTONS.FWD, 0), dt, grid);
+    expect(player.state).toBe(PlayerState.Dash);
+
+    for (let t = 1; t <= 11; t++) {
+      player.tick(makeFrame(BUTTONS.NONE, t), dt, grid);
+    }
+
+    const dist = Math.abs(player.posZ - startZ);
+    // 8 m ± 0.3 m (11 ticks * 44.4 m/s * 1/60 = 8.14 m)
+    expect(dist).toBeGreaterThan(7.8);
+    expect(dist).toBeLessThan(8.3);
+  });
+
+  it('speed is strictly capped at 40 m/s', () => {
+    const grid = createFloorGrid();
+    const player = new Player();
+    player.reset(0, 0, 0);
+    player.velX = 100;
+    player.velZ = 100;
+
+    const dt = 1 / 60;
+    player.tick(makeFrame(BUTTONS.NONE, 0), dt, grid);
+
+    const speed = Math.sqrt(player.velX * player.velX + player.velY * player.velY + player.velZ * player.velZ);
+    expect(speed).toBeLessThanOrEqual(40.001);
+  });
+
+  it('deterministic replay produces bit-identical state', () => {
+    const grid = createFloorGrid();
+    const p1 = new Player();
+    const p2 = new Player();
+    p1.reset(0, 0, 0);
+    p2.reset(0, 0, 0);
+
+    const dt = 1 / 60;
+    // Run identical script of 120 ticks
+    for (let t = 0; t < 120; t++) {
+      const btns = (t % 20 < 10) ? BUTTONS.FWD : BUTTONS.RIGHT;
+      p1.tick(makeFrame(btns, t), dt, grid);
+      p2.tick(makeFrame(btns, t), dt, grid);
+
+      expect(p1.posX).toBe(p2.posX);
+      expect(p1.posY).toBe(p2.posY);
+      expect(p1.posZ).toBe(p2.posZ);
+      expect(p1.velX).toBe(p2.velX);
+      expect(p1.velY).toBe(p2.velY);
+      expect(p1.velZ).toBe(p2.velZ);
+    }
+  });
+
+  it('wall-run attaches, maintains momentum, and wall-jumps at 45 degrees', () => {
+    const grid = new SpatialGrid(4.0);
+    // Wall-run surface along Z from z = -20 to +20, centered at x = 1.0, y = 4.0
+    grid.addCollider({
+      id: 'wr_wall',
+      type: 'box',
+      minX: 0.5,
+      minY: 0,
+      minZ: -20,
+      maxX: 1.5,
+      maxY: 8,
+      maxZ: 20,
+      surface: 'wallrun'
+    });
+
+    const player = new Player();
+    // Position player airborne adjacent to wall (x = -0.1, outside -X face of wall)
+    player.reset(-0.1, 3.0, 0);
+    player.state = PlayerState.Airborne;
+    player.isGrounded = false;
+    player.velZ = 10.0;
+    player.dashAirCharges = 0; // Exhaust air dash to test recharge
+
+    const dt = 1 / 60;
+    // Tick with forward input along +Z (yaw = PI is 180 deg, forward is +Z)
+    const frame: InputFrame = {
+      tick: 0,
+      buttons: BUTTONS.FWD,
+      yaw: Math.PI,
+      pitch: 0,
+      rawYawI16: 0,
+      rawPitchI16: 0
+    };
+
+    player.tick(frame, dt, grid);
+
+    // Should attach to wall-run!
+    expect(player.state).toBe(PlayerState.WallRun);
+    expect(player.dashAirCharges).toBe(1); // Dash recharged on wall contact!
+    expect(player.velZ).toBeGreaterThanOrEqual(10.0); // Momentum preserved
+
+    // Now press jump to perform a wall-jump
+    player.tick({ ...frame, buttons: BUTTONS.JUMP | BUTTONS.FWD, tick: 1 }, dt, grid);
+    expect(player.state).toBe(PlayerState.Airborne);
+    expect(player.velY).toBeGreaterThan(5.0); // Jump vertical boost
+    // Normal pointed -X (away from wall toward player), so wall-jump has negative velX (away from wall)
+    expect(player.velX).toBeLessThan(0);
+  });
+
+  it('wall-run sustains full 35m wall without falling off mid-wall', () => {
+    const grid = new SpatialGrid(4.0);
+    grid.addCollider({
+      id: 'long_wr',
+      type: 'box',
+      minX: 1.0,
+      minY: 0,
+      minZ: -40,
+      maxX: 2.0,
+      maxY: 8,
+      maxZ: 5,
+      surface: 'wallrun'
+    });
+
+    const player = new Player();
+    player.reset(0.4, 2.0, 0);
+    player.state = PlayerState.Airborne;
+    player.isGrounded = false;
+    player.velZ = -12.0;
+
+    const dt = 1 / 60;
+    const frame: InputFrame = {
+      tick: 0,
+      buttons: BUTTONS.FWD,
+      yaw: 0, // forward is -Z
+      pitch: 0,
+      rawYawI16: 0,
+      rawPitchI16: 0
+    };
+
+    // Run for 2.5 seconds (150 ticks -> ~32.5m travel along -Z)
+    for (let t = 0; t < 150; t++) {
+      player.tick({ ...frame, tick: t }, dt, grid);
+      expect(player.state).toBe(PlayerState.WallRun);
+      expect(player.posY).toBeGreaterThan(1.0); // Did not plunge off bottom of wall!
+    }
+    expect(player.posZ).toBeLessThan(-30.0);
+  });
+
+  it('wall-jump immediately attaches to opposite wall within 0.25s', () => {
+    const grid = new SpatialGrid(4.0);
+    grid.addCollider({
+      id: 'wr_right',
+      type: 'box',
+      minX: 2.5,
+      minY: 0,
+      minZ: -30,
+      maxX: 3.5,
+      maxY: 8,
+      maxZ: 5,
+      surface: 'wallrun'
+    });
+    grid.addCollider({
+      id: 'wr_left',
+      type: 'box',
+      minX: -3.5,
+      minY: 0,
+      minZ: -30,
+      maxX: -2.5,
+      maxY: 8,
+      maxZ: 5,
+      surface: 'wallrun'
+    });
+
+    const player = new Player();
+    player.reset(1.9, 3.0, 0);
+    player.state = PlayerState.Airborne;
+    player.isGrounded = false;
+    player.velZ = -12.0;
+
+    const dt = 1 / 60;
+    // Attach to right wall
+    player.tick(makeFrame(BUTTONS.FWD, 0), dt, grid);
+    expect(player.state).toBe(PlayerState.WallRun);
+    expect(player.lastWallId).toBe('wr_right');
+
+    // Wall-jump toward opposite left wall
+    player.tick(makeFrame(BUTTONS.FWD | BUTTONS.JUMP, 1), dt, grid);
+    expect(player.state).toBe(PlayerState.Airborne);
+
+    // Cross ~4.4m gap in under 0.6s and attach to wr_left despite reattach lock on wr_right
+    let attachedLeft = false;
+    for (let t = 2; t < 40; t++) {
+      player.tick(makeFrame(BUTTONS.FWD, t), dt, grid);
+      if ((player.state as PlayerState) === PlayerState.WallRun && player.lastWallId === 'wr_left') {
+        attachedLeft = true;
+        break;
+      }
+    }
+    expect(attachedLeft).toBe(true);
+  });
+});

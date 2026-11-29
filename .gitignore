@@ -1,0 +1,18 @@
+# Dependencies
+node_modules/
+dist/
+dist.zip
+
+# Environment
+.env
+.env.local
+
+# Editor
+.vscode/
+.idea/
+*.swp
+*.suo
+
+# OS
+.DS_Store
+Thumbs.db

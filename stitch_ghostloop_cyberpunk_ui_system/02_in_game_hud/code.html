@@ -1,0 +1,369 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GHOSTLOOP — In-Game HUD</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#00F0FF',
+        'on-primary': '#05070D',
+        'secondary': '#FF2E88',
+        'on-secondary': '#05070D',
+        'tertiary': '#E6FF00',
+        'on-tertiary': '#05070D',
+        'surface': '#05070D',
+        'on-surface': '#E8F1FF',
+        'surface-container': '#0B1220',
+        'on-surface-container': '#E8F1FF',
+        'surface-steel': '#2A3547',
+        'on-surface-steel': '#E8F1FF',
+        'on-surface-variant': '#7C8DA8',
+        'outline': '#7C8DA8',
+        'danger': '#FF2E88',
+        'on-danger': '#05070D',
+        'success': '#E6FF00',
+        'on-success': '#05070D',
+      },
+      borderRadius: {
+        'none': '0px',
+        'sm': '0px',
+        'DEFAULT': '0px',
+        'md': '0px',
+        'lg': '0px',
+        'full': '0px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '32px',
+      },
+      fontFamily: {
+        'display': ['"Chakra Petch"', 'sans-serif'],
+        'headline': ['"Chakra Petch"', 'sans-serif'],
+        'title': ['"Rajdhani"', 'sans-serif'],
+        'body': ['"Rajdhani"', 'sans-serif'],
+        'label': ['"Chakra Petch"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['56px', { lineHeight: '62px', letterSpacing: '0.15em', fontWeight: '700' }],
+        'display-lg-mobile': ['32px', { lineHeight: '36px', letterSpacing: '0.12em', fontWeight: '700' }],
+        'display-md': ['40px', { lineHeight: '46px', letterSpacing: '0.15em', fontWeight: '700' }],
+        'display-md-mobile': ['28px', { lineHeight: '32px', letterSpacing: '0.12em', fontWeight: '700' }],
+        'headline-lg': ['32px', { lineHeight: '38px', letterSpacing: '0.15em', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '0.15em', fontWeight: '700' }],
+        'headline-sm': ['16px', { lineHeight: '22px', letterSpacing: '0.15em', fontWeight: '700' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0.04em', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0.02em', fontWeight: '500' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0.02em', fontWeight: '500' }],
+        'label-lg': ['13px', { lineHeight: '16px', letterSpacing: '0.15em', fontWeight: '700' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.08em', fontWeight: '600' }],
+        'mono-lg': ['28px', { lineHeight: '32px', letterSpacing: '-0.02em', fontWeight: '700' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0em', fontWeight: '500' }],
+        'mono-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.02em', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '90ms',
+        'surface-enter': '180ms',
+        'surface-exit': '120ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-enter': 'cubic-bezier(0.16, 1, 0.3, 1)',
+        'surface-exit': 'ease-in',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <style>/* GHOSTLOOP Tactical HUD Utilities */
+.chamfer-sm {
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+}
+.chamfer-md {
+  clip-path: polygon(16px 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%, 0 16px);
+}
+.chamfer-lg {
+  clip-path: polygon(24px 0, 100% 0, 100% calc(100% - 24px), calc(100% - 24px) 100%, 0 100%, 0 24px);
+}
+.hex-chamfer {
+  clip-path: polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%);
+}
+.scanlines {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    rgba(232, 241, 255, 0.03) 0px,
+    rgba(232, 241, 255, 0.03) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+}
+.hazard-stripes-yellow {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(230, 255, 0, 0.35) 0px,
+    rgba(230, 255, 0, 0.35) 6px,
+    rgba(5, 7, 13, 0.85) 6px,
+    rgba(5, 7, 13, 0.85) 12px
+  );
+}
+.hazard-stripes-magenta {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 46, 136, 0.45) 0px,
+    rgba(255, 46, 136, 0.45) 6px,
+    rgba(5, 7, 13, 0.85) 6px,
+    rgba(5, 7, 13, 0.85) 12px
+  );
+}
+.chromatic-title {
+  text-shadow: -2px 0 rgba(0, 240, 255, 0.75), 2px 0 rgba(255, 46, 136, 0.75), 0 0 16px rgba(0, 240, 255, 0.45);
+}
+.chromatic-magenta {
+  text-shadow: -3px 0 rgba(0, 240, 255, 0.8), 3px 0 rgba(255, 46, 136, 0.9), 0 0 24px rgba(255, 46, 136, 0.65);
+}
+.glow-cyan {
+  box-shadow: 0 0 12px rgba(0, 240, 255, 0.6);
+}
+.glow-magenta {
+  box-shadow: 0 0 12px rgba(255, 46, 136, 0.6);
+}
+.glow-yellow {
+  box-shadow: 0 0 12px rgba(230, 255, 0, 0.6);
+}
+.brackets {
+  position: relative;
+}
+.brackets::before,
+.brackets::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  pointer-events: none;
+}
+.brackets::before {
+  left: 0;
+  border-left: 2px solid rgba(0, 240, 255, 0.7);
+  border-top: 2px solid rgba(0, 240, 255, 0.7);
+  border-bottom: 2px solid rgba(0, 240, 255, 0.7);
+}
+.brackets::after {
+  right: 0;
+  border-right: 2px solid rgba(0, 240, 255, 0.7);
+  border-top: 2px solid rgba(0, 240, 255, 0.7);
+  border-bottom: 2px solid rgba(0, 240, 255, 0.7);
+}
+@keyframes speed-pulse {
+  0%, 100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 0.6;
+  }
+}
+.animate-speed-pulse {
+  animation: speed-pulse 1.6s ease-in-out infinite;
+}
+</style>
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&amp;family=JetBrains+Mono:wght@400;500;700&amp;family=Rajdhani:wght@500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-surface text-on-surface overflow-x-hidden">
+  <div class="relative min-h-[1024px] w-full flex flex-col justify-between p-page-margin" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <!-- 3D Gameplay Scene -->
+    <img src="https://lh3.googleusercontent.com/aida/ALJJyrC-k_C5EvMkbSRfxQGy4LOifxRm0IROOdJ5_sqQ62FyxzFQoW8Cx9of9iA6lVY4cNcQzOSzMnpk0Jy91nEdIn27rgSaFMKgLQtaLwLZqSvw8JolYmmU-RGxzEnIV28DYzhf4d_AX9WEUG8PEo-T2eHWDoXlNWS5_bSUZzRm2xzQrzEEBtBaY7xCWdF0BQvgcEPcRyKNL7kWW4ZHJw40J8hQDAVXlT_Ws9DwAgPRc-MNvZODygVBTfDncA" alt="First-person parkour run with wall-run chevrons and grapple anchor" class="fixed inset-0 w-full h-full object-cover -z-20">
+    <!-- Speed vignette & cyan peripheral speed lines -->
+    <div class="fixed inset-0 pointer-events-none -z-10" style="background: radial-gradient(circle at center, transparent 52%, rgba(5,7,13,0.72) 100%);"></div>
+    <svg class="fixed inset-0 w-full h-full pointer-events-none -z-10 animate-speed-pulse" viewBox="0 0 1920 1080" preserveAspectRatio="none" aria-hidden="true">
+      <line x1="0" y1="120" x2="280" y2="300" stroke="#00F0FF" stroke-width="1.5"></line>
+      <line x1="0" y1="940" x2="260" y2="760" stroke="#00F0FF" stroke-width="1.5"></line>
+      <line x1="1920" y1="140" x2="1640" y2="320" stroke="#00F0FF" stroke-width="1.5"></line>
+      <line x1="1920" y1="920" x2="1660" y2="750" stroke="#00F0FF" stroke-width="1.5"></line>
+    </svg>
+
+    <!-- TOP BAR -->
+    <header class="grid grid-cols-12 items-start gap-4">
+      <!-- Top-Left: LOOP 04 + Ghost Icons -->
+      <div class="col-span-4 flex items-center gap-4">
+        <div class="chamfer-sm border border-primary bg-surface-container/70 backdrop-blur-md px-4 py-2 glow-cyan">
+          <span data-design-text-token="headline-sm" class="font-headline text-headline-sm uppercase text-primary">LOOP 04</span>
+        </div>
+        <div class="flex items-center gap-2 bg-surface-container/70 backdrop-blur-md border border-outline/30 px-3 py-2">
+          <span class="material-symbols-outlined text-outline/50 text-[20px]" title="Ghost 01">directions_run</span>
+          <span class="material-symbols-outlined text-outline/50 text-[20px]" title="Ghost 02">directions_run</span>
+          <span class="material-symbols-outlined text-primary text-[22px] drop-shadow-[0_0_8px_rgba(0,240,255,0.9)]" title="Ghost 03 Active">directions_run</span>
+          <span class="material-symbols-outlined text-outline/40 text-[20px]" title="Ghost 04">directions_run</span>
+        </div>
+      </div>
+
+      <!-- Top-Center: Run Timer + Best + Delta -->
+      <div class="col-span-4 flex flex-col items-center">
+        <div class="chamfer-sm border border-outline/40 bg-surface/90 backdrop-blur-md px-8 py-2 text-center brackets">
+          <div data-design-text-token="display-md" class="font-mono text-display-md text-on-surface tabular-nums leading-none">00:42.17</div>
+          <div class="flex items-center justify-center gap-4 mt-1">
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-tertiary tabular-nums">BEST 00:38.90</span>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-secondary tabular-nums">+3.27</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Top-Right: Segmented Checkpoint Bar -->
+      <div class="col-span-4 flex flex-col items-end">
+        <div class="chamfer-sm border border-outline/40 bg-surface-container/70 backdrop-blur-md px-4 py-2.5 w-72">
+          <div class="flex items-center justify-between mb-1.5">
+            <span data-design-text-token="label-sm" class="font-body text-label-sm uppercase text-outline">SECTOR 2/3</span>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-tertiary tabular-nums">CP 4/7</span>
+          </div>
+          <div class="grid grid-cols-7 gap-1">
+            <div class="h-2 bg-primary glow-cyan"></div>
+            <div class="h-2 bg-primary glow-cyan"></div>
+            <div class="h-2 bg-primary glow-cyan"></div>
+            <div class="h-2 bg-tertiary glow-yellow"></div>
+            <div class="h-2 bg-surface-steel"></div>
+            <div class="h-2 bg-surface-steel"></div>
+            <div class="h-2 bg-surface-steel"></div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- CENTER HUD: Crosshair, Lock-On, Grapple Target, Ghost Tag -->
+    <main class="relative flex-1 flex items-center justify-center my-8">
+      <!-- Translucent Ghost Runner Floating Tag -->
+      <div class="absolute top-1/4 left-[56%] flex flex-col items-center">
+        <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-primary bg-surface-container/80 border border-primary/60 px-2 py-0.5 glow-cyan">GHOST 03</span>
+        <div class="w-px h-6 bg-primary/70"></div>
+      </div>
+
+      <!-- Yellow Grapple Anchor Target Bracket -->
+      <div class="absolute top-[18%] left-[34%] flex items-center gap-2">
+        <div class="w-10 h-10 border-2 border-tertiary glow-yellow flex items-center justify-center">
+          <div class="w-3 h-3 border border-tertiary rounded-none rotate-45"></div>
+        </div>
+        <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-tertiary bg-surface/80 px-1.5 py-0.5 border border-tertiary/50 tabular-nums">24 m</span>
+      </div>
+
+      <!-- Magenta Enemy Lock-On Bracket -->
+      <div class="absolute top-[38%] right-[24%] w-14 h-14 border border-secondary/90 glow-magenta flex items-start justify-end p-1">
+        <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-secondary bg-surface/80 px-1">LOCK</span>
+      </div>
+
+      <!-- Center Crosshair: Thin cyan dot with 4 ticks -->
+      <div class="relative w-10 h-10 flex items-center justify-center">
+        <span class="w-1.5 h-1.5 bg-primary glow-cyan"></span>
+        <span class="absolute top-0 w-px h-2.5 bg-primary"></span>
+        <span class="absolute bottom-0 w-px h-2.5 bg-primary"></span>
+        <span class="absolute left-0 h-px w-2.5 bg-primary"></span>
+        <span class="absolute right-0 h-px w-2.5 bg-primary"></span>
+      </div>
+    </main>
+
+    <!-- BOTTOM HUD: Abilities (Left) + Physics Telemetry (Right) -->
+    <footer class="flex items-end justify-between gap-6">
+      <!-- Bottom-Left: Angular Ability Frames -->
+      <div class="flex items-end gap-3">
+        <!-- DASH -->
+        <div class="chamfer-sm border border-primary bg-surface-container/70 backdrop-blur-md p-3 w-32 glow-cyan">
+          <div class="flex items-center justify-between mb-2">
+            <span data-design-text-token="label-sm" class="font-body text-label-sm uppercase text-primary">DASH</span>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface">[SHIFT]</span>
+          </div>
+          <div class="flex items-center justify-between">
+            <div class="flex gap-1">
+              <span class="w-3 h-3 bg-primary glow-cyan"></span>
+            </div>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-outline tabular-nums">1.5 s</span>
+          </div>
+        </div>
+
+        <!-- SLOW-MO -->
+        <div class="chamfer-sm border border-outline/40 bg-surface-container/70 backdrop-blur-md p-3 w-36">
+          <div class="flex items-center justify-between mb-2">
+            <span data-design-text-token="label-sm" class="font-body text-label-sm uppercase text-on-surface">SLOW-MO</span>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-primary">[RMB]</span>
+          </div>
+          <div class="h-2 bg-surface-steel w-full">
+            <div class="h-full bg-primary w-4/5"></div>
+          </div>
+        </div>
+
+        <!-- GRAPPLE -->
+        <div class="chamfer-sm border border-tertiary/70 bg-surface-container/70 backdrop-blur-md p-3 w-36 glow-yellow">
+          <div class="flex items-center justify-between mb-2">
+            <span data-design-text-token="label-sm" class="font-body text-label-sm uppercase text-tertiary">GRAPPLE</span>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-tertiary">[E]</span>
+          </div>
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface tabular-nums">24 / 30 m</span>
+        </div>
+
+        <!-- SLASH -->
+        <div class="chamfer-sm border border-outline/40 bg-surface-container/70 backdrop-blur-md p-3 w-32">
+          <div class="flex items-center justify-between mb-2">
+            <span data-design-text-token="label-sm" class="font-body text-label-sm uppercase text-on-surface">SLASH</span>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-secondary">[LMB]</span>
+          </div>
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-outline">READY</span>
+        </div>
+      </div>
+
+      <!-- Bottom-Right: Physics Readout Cluster -->
+      <div class="chamfer-md border border-primary/50 bg-surface-container/70 backdrop-blur-md p-4 w-96 brackets">
+        <div class="flex items-center justify-between mb-2">
+          <div>
+            <span data-design-text-token="label-sm" class="block font-body text-label-sm uppercase text-outline">SPEED</span>
+            <span data-design-text-token="mono-lg" class="font-mono text-mono-lg text-primary tabular-nums">18.4 <span class="text-mono-md text-outline">m/s</span></span>
+          </div>
+          <div class="text-right">
+            <span data-design-text-token="label-sm" class="block font-body text-label-sm uppercase text-outline">STATE</span>
+            <span data-design-text-token="headline-sm" class="font-headline text-headline-sm uppercase text-primary bg-primary/15 border border-primary px-2 py-0.5">WALL-RUN</span>
+          </div>
+        </div>
+
+        <!-- Speed Bar + 40 m/s Cap Marker -->
+        <div class="relative h-2 bg-surface-steel w-full mb-3 mt-4">
+          <div class="h-full bg-primary glow-cyan" style="width: 46%;"></div>
+          <span class="absolute right-0 -top-5 bg-surface/90 px-1 font-mono text-mono-sm text-on-surface">40 m/s</span>
+        </div>
+
+        <div class="flex items-center justify-between pt-2 border-t border-outline/20">
+          <!-- Momentum Chevron Meter -->
+          <div class="flex items-center gap-2">
+            <span data-design-text-token="label-sm" class="font-body text-label-sm uppercase text-outline">MOMENTUM</span>
+            <div class="flex items-center gap-0.5 text-primary font-mono text-mono-md">
+              <span>&gt;</span><span>&gt;</span><span>&gt;</span><span class="text-outline">&gt;</span><span class="text-outline">&gt;</span>
+            </div>
+          </div>
+
+          <!-- Wall-Run Timer Arc (2.5 s) -->
+          <div class="flex items-center gap-2">
+            <svg class="w-6 h-6 -rotate-90" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" stroke="#2A3547" stroke-width="3" fill="none"></circle>
+              <circle cx="12" cy="12" r="9" stroke="#00F0FF" stroke-width="3" fill="none" stroke-dasharray="56.5" stroke-dashoffset="16"></circle>
+            </svg>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-primary tabular-nums">1.8 / 2.5 s</span>
+          </div>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+
+</body></html>

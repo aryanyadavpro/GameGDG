@@ -1,0 +1,296 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GHOSTLOOP — Pause + Settings</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#00F0FF',
+        'on-primary': '#05070D',
+        'secondary': '#FF2E88',
+        'on-secondary': '#05070D',
+        'tertiary': '#E6FF00',
+        'on-tertiary': '#05070D',
+        'surface': '#05070D',
+        'on-surface': '#E8F1FF',
+        'surface-container': '#0B1220',
+        'on-surface-container': '#E8F1FF',
+        'surface-steel': '#2A3547',
+        'on-surface-steel': '#E8F1FF',
+        'on-surface-variant': '#7C8DA8',
+        'outline': '#7C8DA8',
+        'danger': '#FF2E88',
+        'on-danger': '#05070D',
+        'success': '#E6FF00',
+        'on-success': '#05070D',
+      },
+      borderRadius: {
+        'none': '0px',
+        'sm': '0px',
+        'DEFAULT': '0px',
+        'md': '0px',
+        'lg': '0px',
+        'full': '0px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '32px',
+      },
+      fontFamily: {
+        'display': ['"Chakra Petch"', 'sans-serif'],
+        'headline': ['"Chakra Petch"', 'sans-serif'],
+        'title': ['"Rajdhani"', 'sans-serif'],
+        'body': ['"Rajdhani"', 'sans-serif'],
+        'label': ['"Chakra Petch"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['56px', { lineHeight: '62px', letterSpacing: '0.15em', fontWeight: '700' }],
+        'display-lg-mobile': ['32px', { lineHeight: '36px', letterSpacing: '0.12em', fontWeight: '700' }],
+        'display-md': ['40px', { lineHeight: '46px', letterSpacing: '0.15em', fontWeight: '700' }],
+        'display-md-mobile': ['28px', { lineHeight: '32px', letterSpacing: '0.12em', fontWeight: '700' }],
+        'headline-lg': ['32px', { lineHeight: '38px', letterSpacing: '0.15em', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '0.15em', fontWeight: '700' }],
+        'headline-sm': ['16px', { lineHeight: '22px', letterSpacing: '0.15em', fontWeight: '700' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0.04em', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0.02em', fontWeight: '500' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0.02em', fontWeight: '500' }],
+        'label-lg': ['13px', { lineHeight: '16px', letterSpacing: '0.15em', fontWeight: '700' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.08em', fontWeight: '600' }],
+        'mono-lg': ['28px', { lineHeight: '32px', letterSpacing: '-0.02em', fontWeight: '700' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0em', fontWeight: '500' }],
+        'mono-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.02em', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '90ms',
+        'surface-enter': '180ms',
+        'surface-exit': '120ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-enter': 'cubic-bezier(0.16, 1, 0.3, 1)',
+        'surface-exit': 'ease-in',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <style>/* GHOSTLOOP Tactical HUD Utilities */
+.chamfer-sm {
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+}
+.chamfer-md {
+  clip-path: polygon(16px 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%, 0 16px);
+}
+.chamfer-lg {
+  clip-path: polygon(24px 0, 100% 0, 100% calc(100% - 24px), calc(100% - 24px) 100%, 0 100%, 0 24px);
+}
+.hex-chamfer {
+  clip-path: polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%);
+}
+.scanlines {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    rgba(232, 241, 255, 0.03) 0px,
+    rgba(232, 241, 255, 0.03) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+}
+.hazard-stripes-yellow {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(230, 255, 0, 0.35) 0px,
+    rgba(230, 255, 0, 0.35) 6px,
+    rgba(5, 7, 13, 0.85) 6px,
+    rgba(5, 7, 13, 0.85) 12px
+  );
+}
+.hazard-stripes-magenta {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 46, 136, 0.45) 0px,
+    rgba(255, 46, 136, 0.45) 6px,
+    rgba(5, 7, 13, 0.85) 6px,
+    rgba(5, 7, 13, 0.85) 12px
+  );
+}
+.chromatic-title {
+  text-shadow: -2px 0 rgba(0, 240, 255, 0.75), 2px 0 rgba(255, 46, 136, 0.75), 0 0 16px rgba(0, 240, 255, 0.45);
+}
+.chromatic-magenta {
+  text-shadow: -3px 0 rgba(0, 240, 255, 0.8), 3px 0 rgba(255, 46, 136, 0.9), 0 0 24px rgba(255, 46, 136, 0.65);
+}
+.glow-cyan {
+  box-shadow: 0 0 12px rgba(0, 240, 255, 0.6);
+}
+.glow-magenta {
+  box-shadow: 0 0 12px rgba(255, 46, 136, 0.6);
+}
+.glow-yellow {
+  box-shadow: 0 0 12px rgba(230, 255, 0, 0.6);
+}
+.brackets {
+  position: relative;
+}
+.brackets::before,
+.brackets::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  pointer-events: none;
+}
+.brackets::before {
+  left: 0;
+  border-left: 2px solid rgba(0, 240, 255, 0.7);
+  border-top: 2px solid rgba(0, 240, 255, 0.7);
+  border-bottom: 2px solid rgba(0, 240, 255, 0.7);
+}
+.brackets::after {
+  right: 0;
+  border-right: 2px solid rgba(0, 240, 255, 0.7);
+  border-top: 2px solid rgba(0, 240, 255, 0.7);
+  border-bottom: 2px solid rgba(0, 240, 255, 0.7);
+}
+</style>
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&amp;family=JetBrains+Mono:wght@400;500;700&amp;family=Rajdhani:wght@500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-surface text-on-surface overflow-x-hidden">
+  <div class="relative min-h-[1024px] w-full flex flex-col justify-between p-page-margin" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <!-- Blurred darkened game scene -->
+    <img src="https://lh3.googleusercontent.com/aida/ALJJyrC-k_C5EvMkbSRfxQGy4LOifxRm0IROOdJ5_sqQ62FyxzFQoW8Cx9of9iA6lVY4cNcQzOSzMnpk0Jy91nEdIn27rgSaFMKgLQtaLwLZqSvw8JolYmmU-RGxzEnIV28DYzhf4d_AX9WEUG8PEo-T2eHWDoXlNWS5_bSUZzRm2xzQrzEEBtBaY7xCWdF0BQvgcEPcRyKNL7kWW4ZHJw40J8hQDAVXlT_Ws9DwAgPRc-MNvZODygVBTfDncA" alt="Paused gameplay scene" class="fixed inset-0 w-full h-full object-cover -z-20 blur-md scale-105 opacity-40">
+    <div class="fixed inset-0 bg-surface/75 -z-10"></div>
+    <div class="fixed inset-0 scanlines pointer-events-none -z-10"></div>
+
+    <header class="flex items-center justify-between border-b border-outline/30 pb-4">
+      <h1 data-design-text-token="display-md" class="font-display text-display-md uppercase text-on-surface chromatic-title">PAUSED // SECTOR 02</h1>
+      <span class="border border-outline/40 bg-surface-container/70 px-3 py-1 font-mono text-mono-sm text-on-surface">[ESC] RESUME</span>
+    </header>
+
+    <main class="grid grid-cols-12 gap-gutter-lg my-6 flex-1 items-start">
+      <!-- Left Vertical List -->
+      <nav aria-label="Pause Menu" class="col-span-12 lg:col-span-3 flex flex-col gap-3">
+        <button type="button" class="chamfer-sm border border-outline/40 bg-surface-container/70 backdrop-blur-md px-5 py-3.5 text-left font-headline text-headline-sm uppercase text-on-surface hover:border-primary hover:text-primary cursor-pointer">RESUME</button>
+        <button type="button" class="chamfer-sm border border-outline/40 bg-surface-container/70 backdrop-blur-md px-5 py-3.5 text-left font-headline text-headline-sm uppercase text-on-surface hover:border-primary hover:text-primary cursor-pointer">RESTART</button>
+        <button type="button" class="chamfer-sm border border-primary bg-primary/15 backdrop-blur-md px-5 py-3.5 text-left font-headline text-headline-sm uppercase text-primary glow-cyan cursor-pointer">&gt; SETTINGS</button>
+        <button type="button" class="chamfer-sm border border-outline/40 bg-surface-container/70 backdrop-blur-md px-5 py-3.5 text-left font-headline text-headline-sm uppercase text-on-surface hover:border-primary hover:text-primary cursor-pointer">CODEX</button>
+        <button type="button" class="chamfer-sm border border-secondary/50 bg-surface-container/70 backdrop-blur-md px-5 py-3.5 text-left font-headline text-headline-sm uppercase text-secondary hover:bg-secondary/15 cursor-pointer">QUIT TO MENU</button>
+      </nav>
+
+      <!-- Center Settings Panel -->
+      <section class="col-span-12 lg:col-span-9 chamfer-md border border-primary/50 bg-surface-container/70 backdrop-blur-md p-6 brackets">
+        <!-- Tabs -->
+        <div class="flex flex-wrap gap-2 border-b border-outline/30 pb-4 mb-6" role="tablist">
+          <button type="button" role="tab" aria-selected="true" class="tab-btn chamfer-sm border border-primary bg-primary/20 px-5 py-2 font-headline text-headline-sm uppercase text-primary cursor-pointer" data-tab="gameplay">GAMEPLAY</button>
+          <button type="button" role="tab" aria-selected="false" class="tab-btn chamfer-sm border border-outline/40 bg-surface/60 px-5 py-2 font-headline text-headline-sm uppercase text-outline hover:text-on-surface cursor-pointer" data-tab="video">VIDEO</button>
+          <button type="button" role="tab" aria-selected="false" class="tab-btn chamfer-sm border border-outline/40 bg-surface/60 px-5 py-2 font-headline text-headline-sm uppercase text-outline hover:text-on-surface cursor-pointer" data-tab="audio">AUDIO</button>
+          <button type="button" role="tab" aria-selected="false" class="tab-btn chamfer-sm border border-outline/40 bg-surface/60 px-5 py-2 font-headline text-headline-sm uppercase text-outline hover:text-on-surface cursor-pointer" data-tab="controls">CONTROLS</button>
+        </div>
+
+        <!-- Gameplay / Video / Audio Settings Grid -->
+        <div id="tab-gameplay" class="tab-panel grid grid-cols-12 gap-6">
+          <div class="col-span-12 lg:col-span-6 space-y-4">
+            <label class="flex flex-col gap-2 border border-outline/30 bg-surface/60 p-4">
+              <div class="flex justify-between font-mono text-mono-sm"><span class="text-outline">MOUSE SENSITIVITY</span><span class="text-primary tabular-nums">1.45</span></div>
+              <input type="range" min="0.2" max="4.0" step="0.05" value="1.45" class="w-full accent-primary bg-surface-steel h-1.5">
+            </label>
+            <label class="flex flex-col gap-2 border border-outline/30 bg-surface/60 p-4">
+              <div class="flex justify-between font-mono text-mono-sm"><span class="text-outline">FOV (60 - 120)</span><span class="text-primary tabular-nums">105</span></div>
+              <input type="range" min="60" max="120" value="105" class="w-full accent-primary bg-surface-steel h-1.5">
+            </label>
+            <div class="border border-outline/30 bg-surface/60 p-4 flex items-center justify-between">
+              <span class="font-body text-body-md uppercase text-on-surface">GRAPHICS QUALITY</span>
+              <select class="border border-primary/50 bg-surface text-primary font-mono text-mono-sm px-3 py-1.5">
+                <option>LOW</option>
+                <option>MED</option>
+                <option>HIGH</option>
+                <option selected>ULTRA</option>
+              </select>
+            </div>
+            <div class="grid grid-cols-3 gap-3">
+              <label class="border border-outline/30 bg-surface/60 p-3">
+                <span class="block font-mono text-mono-sm text-outline mb-1">MASTER</span>
+                <input type="range" min="0" max="100" value="85" class="w-full accent-primary bg-surface-steel h-1.5">
+              </label>
+              <label class="border border-outline/30 bg-surface/60 p-3">
+                <span class="block font-mono text-mono-sm text-outline mb-1">MUSIC</span>
+                <input type="range" min="0" max="100" value="70" class="w-full accent-primary bg-surface-steel h-1.5">
+              </label>
+              <label class="border border-outline/30 bg-surface/60 p-3">
+                <span class="block font-mono text-mono-sm text-outline mb-1">SFX</span>
+                <input type="range" min="0" max="100" value="95" class="w-full accent-primary bg-surface-steel h-1.5">
+              </label>
+            </div>
+          </div>
+
+          <div class="col-span-12 lg:col-span-6 space-y-3">
+            <label class="flex items-center justify-between border border-outline/30 bg-surface/60 px-4 py-3 cursor-pointer">
+              <span class="font-body text-body-md uppercase text-on-surface">SCREEN SHAKE</span>
+              <button type="button" role="switch" aria-checked="true" class="relative inline-flex h-6 w-12 items-center border border-primary bg-primary/20 p-0.5"><span class="inline-block h-4 w-5 translate-x-5 bg-primary glow-cyan"></span></button>
+            </label>
+            <label class="flex items-center justify-between border border-outline/30 bg-surface/60 px-4 py-3 cursor-pointer">
+              <span class="font-body text-body-md uppercase text-on-surface">MOTION BLUR</span>
+              <button type="button" role="switch" aria-checked="false" class="relative inline-flex h-6 w-12 items-center border border-outline/60 bg-surface p-0.5"><span class="inline-block h-4 w-5 translate-x-0 bg-outline"></span></button>
+            </label>
+            <label class="flex items-center justify-between border border-outline/30 bg-surface/60 px-4 py-3 cursor-pointer">
+              <span class="font-body text-body-md uppercase text-on-surface">SHOW GHOSTS</span>
+              <button type="button" role="switch" aria-checked="true" class="relative inline-flex h-6 w-12 items-center border border-primary bg-primary/20 p-0.5"><span class="inline-block h-4 w-5 translate-x-5 bg-primary glow-cyan"></span></button>
+            </label>
+            <label class="flex items-center justify-between border border-outline/30 bg-surface/60 px-4 py-3 cursor-pointer">
+              <span class="font-body text-body-md uppercase text-on-surface">SPEED LINES</span>
+              <button type="button" role="switch" aria-checked="true" class="relative inline-flex h-6 w-12 items-center border border-primary bg-primary/20 p-0.5"><span class="inline-block h-4 w-5 translate-x-5 bg-primary glow-cyan"></span></button>
+            </label>
+            <label class="flex items-center justify-between border border-outline/30 bg-surface/60 px-4 py-3 cursor-pointer">
+              <span class="font-body text-body-md uppercase text-on-surface">SHOW PHYSICS HUD</span>
+              <button type="button" role="switch" aria-checked="true" class="relative inline-flex h-6 w-12 items-center border border-primary bg-primary/20 p-0.5"><span class="inline-block h-4 w-5 translate-x-5 bg-primary glow-cyan"></span></button>
+            </label>
+          </div>
+        </div>
+
+        <!-- Controls Keybind Grid (Visible on Controls Tab) -->
+        <div id="tab-controls" class="tab-panel hidden grid grid-cols-2 gap-4">
+          <div class="flex items-center justify-between border border-outline/30 bg-surface/60 px-4 py-3"><span class="font-body text-body-md uppercase">MOVE</span><div class="flex items-center gap-3"><span class="border border-primary/50 px-2.5 py-1 font-mono text-mono-sm text-primary">[WASD]</span><button type="button" class="font-mono text-mono-sm text-outline hover:text-primary">REBIND</button></div></div>
+          <div class="flex items-center justify-between border border-outline/30 bg-surface/60 px-4 py-3"><span class="font-body text-body-md uppercase">JUMP</span><div class="flex items-center gap-3"><span class="border border-primary/50 px-2.5 py-1 font-mono text-mono-sm text-primary">[SPACE]</span><button type="button" class="font-mono text-mono-sm text-outline hover:text-primary">REBIND</button></div></div>
+          <div class="flex items-center justify-between border border-outline/30 bg-surface/60 px-4 py-3"><span class="font-body text-body-md uppercase">SLIDE</span><div class="flex items-center gap-3"><span class="border border-primary/50 px-2.5 py-1 font-mono text-mono-sm text-primary">[C]</span><button type="button" class="font-mono text-mono-sm text-outline hover:text-primary">REBIND</button></div></div>
+          <div class="flex items-center justify-between border border-outline/30 bg-surface/60 px-4 py-3"><span class="font-body text-body-md uppercase">DASH</span><div class="flex items-center gap-3"><span class="border border-primary/50 px-2.5 py-1 font-mono text-mono-sm text-primary">[SHIFT]</span><button type="button" class="font-mono text-mono-sm text-outline hover:text-primary">REBIND</button></div></div>
+          <div class="flex items-center justify-between border border-outline/30 bg-surface/60 px-4 py-3"><span class="font-body text-body-md uppercase">SLASH</span><div class="flex items-center gap-3"><span class="border border-secondary/50 px-2.5 py-1 font-mono text-mono-sm text-secondary">[LMB]</span><button type="button" class="font-mono text-mono-sm text-outline hover:text-primary">REBIND</button></div></div>
+          <div class="flex items-center justify-between border border-outline/30 bg-surface/60 px-4 py-3"><span class="font-body text-body-md uppercase">GRAPPLE</span><div class="flex items-center gap-3"><span class="border border-tertiary/50 px-2.5 py-1 font-mono text-mono-sm text-tertiary">[E]</span><button type="button" class="font-mono text-mono-sm text-outline hover:text-primary">REBIND</button></div></div>
+          <div class="flex items-center justify-between border border-outline/30 bg-surface/60 px-4 py-3"><span class="font-body text-body-md uppercase">SLOW-MO</span><div class="flex items-center gap-3"><span class="border border-primary/50 px-2.5 py-1 font-mono text-mono-sm text-primary">[RMB]</span><button type="button" class="font-mono text-mono-sm text-outline hover:text-primary">REBIND</button></div></div>
+          <div class="flex items-center justify-between border border-outline/30 bg-surface/60 px-4 py-3"><span class="font-body text-body-md uppercase">RESTART</span><div class="flex items-center gap-3"><span class="border border-outline/50 px-2.5 py-1 font-mono text-mono-sm text-on-surface">[R]</span><button type="button" class="font-mono text-mono-sm text-outline hover:text-primary">REBIND</button></div></div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script>
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.tab;
+        const showControls = target === 'controls';
+        document.getElementById('tab-gameplay').classList.toggle('hidden', showControls);
+        document.getElementById('tab-controls').classList.toggle('hidden', !showControls);
+      });
+    });
+  </script>
+
+
+</body></html>
