@@ -81,6 +81,18 @@ interface BossVisual {
   shockRing: THREE.Mesh;
 }
 
+interface SniperVisual {
+  root: THREE.Group;
+  laserBeam: THREE.Mesh;
+  telegraphRing: THREE.Mesh;
+}
+
+interface TurretVisual {
+  root: THREE.Group;
+  head: THREE.Group;
+  telegraphRing: THREE.Mesh;
+}
+
 const MAX_SPARKS = 256;
 
 export class EnemyRenderer {
@@ -88,6 +100,8 @@ export class EnemyRenderer {
   private readonly swordsmen = new Map<string, SwordsmanVisual>();
   private readonly drones = new Map<string, DroneVisual>();
   private readonly bosses = new Map<string, BossVisual>();
+  private readonly snipers = new Map<string, SniperVisual>();
+  private readonly turrets = new Map<string, TurretVisual>();
   private readonly boltMeshes: THREE.Mesh[] = [];
 
   // Pre-merged Sculpted Soldier Geometries (low draw calls, high cyber-armor detail)
@@ -119,6 +133,19 @@ export class EnemyRenderer {
   private readonly bHalberdArmGlowGeo: THREE.BufferGeometry;
   private readonly bLegArmorGeo: THREE.BufferGeometry;
   private readonly bLegGlowGeo: THREE.BufferGeometry;
+
+  // Pre-merged Sniper & Turret Geometries
+  private readonly snBodyGeo: THREE.BufferGeometry;
+  private readonly snGlowGeo: THREE.BufferGeometry;
+  private readonly tuBaseGeo: THREE.BufferGeometry;
+  private readonly tuHeadGeo: THREE.BufferGeometry;
+  private readonly tuGlowGeo: THREE.BufferGeometry;
+  private readonly sniperLaserGeo: THREE.BufferGeometry;
+  private readonly sniperLaserMat = new THREE.MeshBasicMaterial({
+    color: 0xa8050d,
+    transparent: true,
+    opacity: 0.90
+  });
 
   // Shared VFX Rings & Slash Arcs
   private readonly ringGeo = new THREE.TorusGeometry(0.58, 0.03, 6, 22);
@@ -367,6 +394,37 @@ export class EnemyRenderer {
       { geo: new THREE.BoxGeometry(0.10, 0.56, 0.06), x: 0, y: -1.40, z: -0.22 }
     ]);
 
+    // 3b. Sculpted Laser Sniper & 3-Burst Auto-Turret Geometries
+    this.snBodyGeo = buildMergedBoneGeometry([
+      { geo: new THREE.CylinderGeometry(0.16, 0.22, 1.05, 7), x: 0, y: 0.55, z: 0 },
+      { geo: new THREE.BoxGeometry(0.42, 0.44, 0.26), x: 0, y: 1.24, z: 0 },
+      { geo: new THREE.DodecahedronGeometry(0.17, 0), x: 0, y: 1.62, z: -0.02 },
+      // Long anti-materiel plasma sniper barrel extending along -Z
+      { geo: new THREE.BoxGeometry(0.12, 0.14, 1.45), x: 0.16, y: 1.35, z: -0.58 }
+    ]);
+    this.snGlowGeo = buildMergedBoneGeometry([
+      { geo: new THREE.BoxGeometry(0.18, 0.06, 0.06), x: 0, y: 1.62, z: -0.16 },
+      { geo: new THREE.BoxGeometry(0.06, 0.08, 0.72), x: 0.16, y: 1.35, z: -0.92 }
+    ]);
+
+    this.tuBaseGeo = buildMergedBoneGeometry([
+      { geo: new THREE.CylinderGeometry(0.42, 0.58, 0.56, 6), x: 0, y: 0.28, z: 0 },
+      { geo: new THREE.CylinderGeometry(0.22, 0.26, 0.42, 8), x: 0, y: 0.66, z: 0 }
+    ]);
+    this.tuHeadGeo = buildMergedBoneGeometry([
+      { geo: new THREE.BoxGeometry(0.62, 0.44, 0.72), x: 0, y: 0, z: 0 },
+      { geo: new THREE.CylinderGeometry(0.055, 0.055, 0.78, 6), x: -0.14, y: 0.06, z: -0.52, rx: Math.PI * 0.5 },
+      { geo: new THREE.CylinderGeometry(0.055, 0.055, 0.78, 6), x: 0.14, y: 0.06, z: -0.52, rx: Math.PI * 0.5 },
+      { geo: new THREE.CylinderGeometry(0.055, 0.055, 0.78, 6), x: 0, y: -0.09, z: -0.52, rx: Math.PI * 0.5 }
+    ]);
+    this.tuGlowGeo = buildMergedBoneGeometry([
+      { geo: new THREE.SphereGeometry(0.14, 8, 8), x: 0, y: 0.14, z: -0.34 }
+    ]);
+
+    this.sniperLaserGeo = new THREE.CylinderGeometry(0.025, 0.025, 1.0, 6);
+    this.sniperLaserGeo.rotateX(Math.PI * 0.5);
+    this.sniperLaserGeo.translate(0, 0, 0.5);
+
     // Preallocate 64 high-visibility plasma bolt meshes (glowing shell + bright white hot core)
     const boltGeo = new THREE.BoxGeometry(0.26, 0.26, 1.20);
     const coreGeo = new THREE.SphereGeometry(0.21, 8, 8);
@@ -405,9 +463,14 @@ export class EnemyRenderer {
 
   private setupEvents(): void {
     EventBus.on('EnemyKilled', (p) => {
-      const count = p.type === 'boss' ? 72 : 24;
-      const spd = p.type === 'boss' ? 16.0 : 11.0;
+      const count = p.type === 'boss' ? 72 : 30;
+      const spd = p.type === 'boss' ? 16.0 : 12.0;
       this.spawnBurst(p.posX, p.posY, p.posZ, p.wasParry ? 0xe6ff00 : 0xff4818, count, spd);
+    });
+    EventBus.on('BossRiposte', () => {
+      for (const vis of this.bosses.values()) {
+        this.spawnBurst(vis.root.position.x, vis.root.position.y + 2.2, vis.root.position.z, 0x00f8ff, 44, 15.0);
+      }
     });
     EventBus.on('BossDamaged', (p) => {
       this.spawnBurst(p.posX, p.posY, p.posZ, 0xff8c20, 32, 13.5);
@@ -435,6 +498,15 @@ export class EnemyRenderer {
       this.scene.remove(vis.root);
     }
     this.drones.clear();
+    for (const vis of this.snipers.values()) {
+      this.scene.remove(vis.root);
+      this.scene.remove(vis.laserBeam);
+    }
+    this.snipers.clear();
+    for (const vis of this.turrets.values()) {
+      this.scene.remove(vis.root);
+    }
+    this.turrets.clear();
     for (const vis of this.bosses.values()) {
       this.scene.remove(vis.root);
       this.scene.remove(vis.jumpWarnDisc);
@@ -487,6 +559,19 @@ export class EnemyRenderer {
         this.scene.add(vis.jumpWarnDisc);
         this.scene.add(vis.shockRing);
         this.bosses.set(e.id, vis);
+      } else if (e.type === 'sniper') {
+        const vis = this.createSniperMesh();
+        vis.root.position.set(e.posX, e.posY, e.posZ);
+        vis.root.rotation.y = e.yaw;
+        this.scene.add(vis.root);
+        this.scene.add(vis.laserBeam);
+        this.snipers.set(e.id, vis);
+      } else if (e.type === 'turret') {
+        const vis = this.createTurretMesh();
+        vis.root.position.set(e.posX, e.posY, e.posZ);
+        vis.root.rotation.y = e.yaw;
+        this.scene.add(vis.root);
+        this.turrets.set(e.id, vis);
       } else {
         const vis = this.createDroneMesh();
         vis.root.position.set(e.posX, e.posY, e.posZ);
@@ -495,6 +580,40 @@ export class EnemyRenderer {
         this.drones.set(e.id, vis);
       }
     }
+  }
+
+  private createSniperMesh(): SniperVisual {
+    const root = new THREE.Group();
+    root.add(new THREE.Mesh(this.snBodyGeo, Materials.enforcerDarkArmor));
+    root.add(new THREE.Mesh(this.snGlowGeo, Materials.enforcerCrimsonTrim));
+
+    const telegraphRing = new THREE.Mesh(this.ringGeo, this.telegraphMat);
+    telegraphRing.position.set(0.16, 1.35, -1.25);
+    telegraphRing.visible = false;
+    root.add(telegraphRing);
+
+    const laserBeam = new THREE.Mesh(this.sniperLaserGeo, this.sniperLaserMat);
+    laserBeam.visible = false;
+
+    return { root, laserBeam, telegraphRing };
+  }
+
+  private createTurretMesh(): TurretVisual {
+    const root = new THREE.Group();
+    root.add(new THREE.Mesh(this.tuBaseGeo, Materials.enforcerDarkArmor));
+
+    const head = new THREE.Group();
+    head.position.set(0, 0.95, 0);
+    head.add(new THREE.Mesh(this.tuHeadGeo, Materials.enforcerDarkArmor));
+    head.add(new THREE.Mesh(this.tuGlowGeo, Materials.bossFurnaceCore));
+    root.add(head);
+
+    const telegraphRing = new THREE.Mesh(this.ringGeo, this.telegraphMat);
+    telegraphRing.position.set(0, 0.95, -0.78);
+    telegraphRing.visible = false;
+    root.add(telegraphRing);
+
+    return { root, head, telegraphRing };
   }
 
   private createSwordsmanMesh(): SwordsmanVisual {
@@ -637,6 +756,12 @@ export class EnemyRenderer {
       } else if (e.type === 'boss') {
         const vis = this.bosses.get(e.id);
         if (vis) this.updateBossVisual(e, vis, alpha);
+      } else if (e.type === 'sniper') {
+        const vis = this.snipers.get(e.id);
+        if (vis) this.updateSniperVisual(e, vis, alpha);
+      } else if (e.type === 'turret') {
+        const vis = this.turrets.get(e.id);
+        if (vis) this.updateTurretVisual(e, vis, alpha);
       } else {
         const vis = this.drones.get(e.id);
         if (vis) this.updateDroneVisual(e, vis, alpha);
@@ -893,6 +1018,71 @@ export class EnemyRenderer {
       const s = 1.35 - t * 0.85;
       vis.telegraphRing.scale.set(s, s, s);
       vis.telegraphRing.rotation.z = this.elapsed * 9.0;
+    } else {
+      vis.telegraphRing.visible = false;
+    }
+  }
+
+  private updateSniperVisual(e: EnemyEntity, vis: SniperVisual, alpha: number): void {
+    if (e.state === EnemyState.Dead) {
+      vis.root.visible = false;
+      vis.laserBeam.visible = false;
+      return;
+    }
+    vis.root.visible = true;
+
+    const x = MathUtil.lerp(e.prevPosX, e.posX, alpha);
+    const y = MathUtil.lerp(e.prevPosY, e.posY, alpha);
+    const z = MathUtil.lerp(e.prevPosZ, e.posZ, alpha);
+    vis.root.position.set(x, y, z);
+    vis.root.rotation.y = e.yaw;
+
+    if (e.state === EnemyState.Telegraph) {
+      const t = Math.min(1.0, e.stateTicks / 48.0);
+      vis.telegraphRing.visible = true;
+      const s = 1.45 - t * 0.9;
+      vis.telegraphRing.scale.set(s, s, s);
+      vis.telegraphRing.rotation.z = this.elapsed * 10.0;
+
+      const mx = x + e.lungeDirX * 0.9;
+      const my = y + 1.35 + e.aimY * 0.9;
+      const mz = z + e.lungeDirZ * 0.9;
+      vis.laserBeam.visible = true;
+      vis.laserBeam.position.set(mx, my, mz);
+      vis.laserBeam.lookAt(mx + e.lungeDirX * 42.0, my + e.aimY * 42.0, mz + e.lungeDirZ * 42.0);
+      const pulseW = e.stateTicks > 34 ? 1.8 : 0.9;
+      vis.laserBeam.scale.set(pulseW, pulseW, 42.0);
+    } else {
+      vis.telegraphRing.visible = false;
+      vis.laserBeam.visible = false;
+    }
+  }
+
+  private updateTurretVisual(e: EnemyEntity, vis: TurretVisual, alpha: number): void {
+    if (e.state === EnemyState.Dead) {
+      vis.root.visible = false;
+      return;
+    }
+    vis.root.visible = true;
+
+    const x = MathUtil.lerp(e.prevPosX, e.posX, alpha);
+    const y = MathUtil.lerp(e.prevPosY, e.posY, alpha);
+    const z = MathUtil.lerp(e.prevPosZ, e.posZ, alpha);
+    vis.root.position.set(x, y, z);
+    vis.root.rotation.y = e.yaw;
+
+    if (e.state === EnemyState.Telegraph || e.state === EnemyState.Attack) {
+      vis.head.rotation.z = this.elapsed * 16.0;
+    } else {
+      vis.head.rotation.z *= 0.9;
+    }
+
+    if (e.state === EnemyState.Telegraph) {
+      vis.telegraphRing.visible = true;
+      const t = Math.min(1.0, e.stateTicks / 36.0);
+      const s = 1.4 - t * 0.85;
+      vis.telegraphRing.scale.set(s, s, s);
+      vis.telegraphRing.rotation.z = -this.elapsed * 11.0;
     } else {
       vis.telegraphRing.visible = false;
     }

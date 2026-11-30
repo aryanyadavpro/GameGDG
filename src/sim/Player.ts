@@ -76,9 +76,9 @@ export class Player {
   public grappleTime = 0;
   public hasGrappleTarget = false;
 
-  // Health & damage grace (100 HP suit health absorbs shots/glancing hits; 0 triggers death)
-  public maxHp = 100;
-  public hp = 100;
+  // Health & damage grace (150 HP suit health absorbs shots/glancing hits; 0 triggers death)
+  public maxHp = 150;
+  public hp = 150;
   public hurtInvulnTicks = 0;
 
   // Statistics
@@ -98,7 +98,7 @@ export class Player {
   private readonly slashPayload = { comboIndex: 0 };
   private readonly glassPayload = { id: '', posX: 0, posY: 0, posZ: 0 };
   private readonly diedPayload = { cause: '', deathCount: 0 };
-  private readonly damagedPayload = { hp: 100, maxHp: 100, cause: '' };
+  private readonly damagedPayload = { hp: 150, maxHp: 150, cause: '' };
 
   constructor(id: number = 0, isGhost: boolean = false) {
     this.id = id;
@@ -625,7 +625,7 @@ export class Player {
 
     // 5. Move & Collide (Axis-separated sweep with floor-seam safety, ledge mantle, & glass break)
     this.touchedWallrunIdx = -1;
-    this.moveAndCollide(dt, grid);
+    this.moveAndCollide(dt, btns, grid);
 
     if (this.state === PlayerState.Airborne && !this.isGrounded && this.touchedWallrunIdx >= 0 && ((btns & BUTTONS.FWD) || wishLen > 0.1)) {
       this.tryAttachWallRun(frame, grid, true);
@@ -830,7 +830,7 @@ export class Player {
     return false;
   }
 
-  private moveAndCollide(dt: number, grid: SpatialGrid): void {
+  private moveAndCollide(dt: number, btns: number, grid: SpatialGrid): void {
     const totalDist = MathUtil.len3D(this.velX, this.velY, this.velZ) * dt;
     const substeps = Math.max(1, Math.ceil(totalDist / 0.3));
     const subDt = dt / substeps;
@@ -838,6 +838,8 @@ export class Player {
     const height = this.currentHeight;
     const skin = 0.01;
     const maxStep = this.isGrounded ? Config.stepHeight : 0.55;
+    // Allow smooth chest-height ledge mantling when pressing forward/jump while airborne
+    const mantleReach = !this.isGrounded && !this.isCrouching && (btns & (BUTTONS.FWD | BUTTONS.JUMP)) !== 0 ? 0.88 : maxStep;
 
     for (let s = 0; s < substeps; s++) {
       // 1. Move X
@@ -868,8 +870,9 @@ export class Player {
             continue;
           }
           if ((col.surface === 'floor' || col.surface === 'crumbling') &&
-              stepDelta > 0.025 && stepDelta <= maxStep && this.velY >= -6.0) {
+              stepDelta > 0.025 && stepDelta <= mantleReach && this.velY >= -5.5) {
             if (this.tryLedgeStepUp(col.maxY, grid)) {
+              if (stepDelta > maxStep) this.isGrounded = true;
               continue;
             }
           }
@@ -914,8 +917,9 @@ export class Player {
             continue;
           }
           if ((col.surface === 'floor' || col.surface === 'crumbling') &&
-              stepDelta > 0.025 && stepDelta <= maxStep && this.velY >= -6.0) {
+              stepDelta > 0.025 && stepDelta <= mantleReach && this.velY >= -5.5) {
             if (this.tryLedgeStepUp(col.maxY, grid)) {
+              if (stepDelta > maxStep) this.isGrounded = true;
               continue;
             }
           }

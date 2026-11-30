@@ -415,4 +415,44 @@ describe('Player Physics & Movement', () => {
     expect(world.player.posY).toBeGreaterThanOrEqual(-0.05);
     expect(world.player.grapplesUsed).toBe(1); // Did not auto-chain onto far_anchor while E remained held!
   });
+
+  it('mantles 0.75m rooftop ledges while airborne and rides upward wind tunnels', () => {
+    const world = new World();
+    world.grid.clear();
+    // High ledge 0.75m above player's airborne feet at z = -3..-12
+    world.grid.addCollider({
+      id: 'mantle_ledge', type: 'box', minX: -5, minY: -1, minZ: -12, maxX: 5, maxY: 1.0, maxZ: -3, surface: 'floor'
+    });
+    world.sectorSpawns = [{ sectorId: 0, posX: 0, posY: 0.25, posZ: -2.0, yaw: 0 }];
+    world.respawnAt(0, 0.25, -2.0, 0);
+    world.player.velZ = -10.0;
+    world.player.velY = 0.0;
+    world.player.isGrounded = false;
+
+    const dt = 1 / 60;
+    for (let t = 0; t < 20; t++) {
+      world.snapshotPrev();
+      world.tick({ tick: t, buttons: BUTTONS.FWD, yaw: 0, pitch: 0, rawYawI16: 0, rawPitchI16: 0 }, dt);
+    }
+    expect(world.player.posZ).toBeLessThan(-3.5);
+    expect(world.player.posY).toBeGreaterThanOrEqual(0.98);
+
+    // Wind Tunnel accelerates player upward and refills air dash charge cleanly
+    world.windTunnels.push({
+      id: 'test_wt', posX: 0, posY: 5.0, posZ: -6.0, sizeX: 4, sizeY: 8, sizeZ: 4, dirX: 0, dirY: 1, dirZ: 0, accel: 48
+    });
+    world.player.posX = 0;
+    world.player.posY = 2.0;
+    world.player.posZ = -6.0;
+    world.player.velX = 0;
+    world.player.velY = 0;
+    world.player.velZ = 0;
+    world.player.dashAirCharges = 0;
+    for (let t = 20; t < 50; t++) {
+      world.snapshotPrev();
+      world.tick({ tick: t, buttons: BUTTONS.NONE, yaw: 0, pitch: 0, rawYawI16: 0, rawPitchI16: 0 }, dt);
+    }
+    expect(world.player.posY).toBeGreaterThan(4.0);
+    expect(world.player.dashAirCharges).toBe(1);
+  });
 });

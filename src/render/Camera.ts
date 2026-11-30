@@ -35,6 +35,10 @@ export class FPPCamera {
       this.hitStopTimer = 0.035;
       this.shakeIntensity = Math.max(this.shakeIntensity, 0.045);
     });
+    EventBus.on('BossRiposte', () => {
+      this.hitStopTimer = 0.085;
+      this.shakeIntensity = Math.max(this.shakeIntensity, 0.075);
+    });
     EventBus.on('DashStarted', () => {
       this.shakeIntensity = Math.max(this.shakeIntensity, 0.025);
     });

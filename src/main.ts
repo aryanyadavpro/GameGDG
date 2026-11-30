@@ -13,6 +13,7 @@ import { GameLoop } from './core/Loop';
 import { EventBus } from './core/EventBus';
 import { LEVELS, CampaignProgress, buildLevel, isLevelUnlocked, markLevelCleared } from './levels/levels';
 import { StoryCinematic, StoryMode } from './render/StoryCinematic';
+import { GameOverlays, GameSettings, loadGameSettings } from './ui/overlays/Overlays';
 
 const STORAGE_KEY = 'ghostloop_progress_v2';
 
@@ -24,13 +25,15 @@ function loadProgress(): CampaignProgress {
       return {
         tutorialDone: parsed.tutorialDone === true,
         unlockedAll: parsed.unlockedAll === true,
-        clearedLevels: Array.isArray(parsed.clearedLevels) ? parsed.clearedLevels : []
+        clearedLevels: Array.isArray(parsed.clearedLevels) ? parsed.clearedLevels : [],
+        bestTimes: parsed.bestTimes && typeof parsed.bestTimes === 'object' ? parsed.bestTimes : {},
+        bestRanks: parsed.bestRanks && typeof parsed.bestRanks === 'object' ? parsed.bestRanks : {}
       };
     }
   } catch {
     // Ignore storage errors
   }
-  return { tutorialDone: false, unlockedAll: false, clearedLevels: [] };
+  return { tutorialDone: false, unlockedAll: false, clearedLevels: [], bestTimes: {}, bestRanks: {} };
 }
 
 function saveProgress(state: CampaignProgress): void {
@@ -43,7 +46,9 @@ function saveProgress(state: CampaignProgress): void {
 
 function main() {
   const progress = loadProgress();
+  const settings = loadGameSettings();
   let currentLevelIdx = 0;
+  let hasStartedRun = false;
 
   // 1. Core Systems Initialization
   const renderer = new GameRenderer();
@@ -63,6 +68,16 @@ function main() {
   const tutorial = new TutorialSystem(!progress.tutorialDone);
   const seenIntros = new Set<string>();
   let story: StoryCinematic;
+  let loop: GameLoop;
+
+  const applySettings = (s: GameSettings) => {
+    look.sensitivity = 0.0022 * s.sensitivityScale;
+    camera.baseFov = s.fov;
+    audio.setVolumes(s.musicVol, s.sfxVol);
+    audio.setNarrationEnabled(s.narrationEnabled);
+    renderer.bloomEnabled = s.bloomEnabled;
+  };
+  applySettings(settings);
 
   const playIntroForLevel = (idx: number) => {
     const lvl = LEVELS[idx];
@@ -74,6 +89,7 @@ function main() {
   const switchLevel = (idx: number, triggerIntro: boolean = false) => {
     currentLevelIdx = Math.max(0, Math.min(LEVELS.length - 1, idx));
     buildLevel(world, currentLevelIdx);
+    renderer.setAtmospherePreset(LEVELS[currentLevelIdx].id);
     levelBuilder.build(world);
     const sp = world.getSectorSpawn(0);
     world.respawnAt(sp.posX, sp.posY, sp.posZ, sp.yaw);
@@ -99,26 +115,54 @@ function main() {
     look.pitch = 0;
   });
 
-  // Sequential level clear progression (01 -> 02 -> 03 -> 04 Boss) + Story finale trigger
+  // Sequential level clear progression (01 -> 02 -> 03 -> 04 Boss), PB records, & Story finale
   EventBus.on('SectorCleared', (p) => {
-    const clearedId = LEVELS[currentLevelIdx].id;
-    markLevelCleared(progress, clearedId);
+    const lvl = LEVELS[currentLevelIdx];
+    const bestTimes = progress.bestTimes || (progress.bestTimes = {});
+    const bestRanks = progress.bestRanks || (progress.bestRanks = {});
+    const prevBest = bestTimes[lvl.id];
+    const isNewBest = prevBest === undefined || p.time < prevBest;
+    if (isNewBest) {
+      bestTimes[lvl.id] = p.time;
+      bestRanks[lvl.id] = p.rank;
+    }
+
+    markLevelCleared(progress, lvl.id);
     saveProgress(progress);
     tutorial.setEnabled(false);
     renderLevelButtons();
 
     if (currentLevelIdx === LEVELS.length - 1) {
       clickOverlay.style.display = 'none';
+      overlays.hidePause();
+      overlays.hideResults();
       look.exitLock();
+      loop.isPaused = false;
       story.startOutro(0, 10.0, -172.0, {
         time: p.time,
         rank: p.rank,
         deaths: world.player.deaths
       });
+    } else {
+      loop.isPaused = true;
+      look.exitLock();
+      overlays.showResults({
+        levelId: lvl.id,
+        levelName: lvl.name,
+        time: p.time,
+        parTime: world.parTimeSec,
+        score: p.score,
+        flowPct: p.flowPct,
+        deaths: p.deaths,
+        rank: p.rank,
+        isNewBest,
+        bestTime: bestTimes[lvl.id],
+        hasNextLevel: isLevelUnlocked(progress, (currentLevelIdx + 1) % LEVELS.length)
+      });
     }
   });
 
-  // Trigger dramatic Game Over sequence on > 3 Boss Level deaths & restart Boss level from Sector 01
+  // Trigger dramatic Game Over sequence on Boss Fight 0 HP & restart Boss level from Sector 01
   EventBus.on('BossGameOver', () => {
     const sp0 = world.getSectorSpawn(0);
     story.startGameOver(sp0.posX, sp0.posY - 0.1, sp0.posZ, sp0.yaw);
@@ -153,6 +197,9 @@ function main() {
       <button id="unlock-btn" style="border: 1px solid rgba(230,255,0,0.45); background: rgba(230,255,0,0.08); padding: 6px 14px; color: #E6FF00; cursor:pointer; font-family:var(--font-mono); font-size:11px; letter-spacing:0.1em;">
         UNLOCK 01–03 FREE PLAY (BOSS REQUIRES CLEARING 01–03)
       </button>
+      <button id="open-settings-btn" style="border: 1px solid rgba(0,240,255,0.45); background: rgba(0,240,255,0.08); padding: 6px 14px; color: #00F0FF; cursor:pointer; font-family:var(--font-mono); font-size:11px; letter-spacing:0.1em;">
+        SETTINGS [ESC]
+      </button>
     </div>
     <div style="margin-top: 20px; font-family: var(--font-mono); font-size: 12px; color: #9BB0CE; text-align:center; line-height:1.8;">
       [WASD] MOVE &nbsp;|&nbsp; [SPACE] JUMP / WALL-JUMP &nbsp;|&nbsp; [C] CROUCH / SLIDE &nbsp;|&nbsp; [SHIFT] DASH &nbsp;|&nbsp; [E] GRAPPLE<br/>
@@ -164,6 +211,51 @@ function main() {
   const levelCardsEl = document.getElementById('level-cards')!;
   const engageBtn = document.getElementById('engage-btn')!;
   const unlockBtn = document.getElementById('unlock-btn')!;
+  const openSettingsBtn = document.getElementById('open-settings-btn')!;
+
+  const overlays = new GameOverlays(settings, {
+    onSettingsChanged: (nextSettings) => applySettings(nextSettings),
+    onResume: () => {
+      hasStartedRun = true;
+      loop.isPaused = false;
+      audio.unlock();
+      look.requestLock();
+      clickOverlay.style.display = 'none';
+    },
+    onRestart: () => {
+      hasStartedRun = true;
+      world.isLevelComplete = false;
+      world.currentSector = 0;
+      world.tickCount = 0;
+      world.highFlowTicks = 0;
+      world.levelDeaths = 0;
+      for (const cp of world.checkpoints) cp.isReached = false;
+      const sp = world.getSectorSpawn(0);
+      world.respawnAt(sp.posX, sp.posY, sp.posZ, sp.yaw);
+      clickOverlay.style.display = 'none';
+      loop.isPaused = false;
+      audio.unlock();
+      look.requestLock();
+    },
+    onMainMenu: () => {
+      hasStartedRun = false;
+      loop.isPaused = true;
+      renderLevelButtons();
+      clickOverlay.style.display = 'flex';
+    },
+    onNextLevel: () => {
+      const nextIdx = (currentLevelIdx + 1) % LEVELS.length;
+      if (isLevelUnlocked(progress, nextIdx)) {
+        hasStartedRun = true;
+        clickOverlay.style.display = 'none';
+        loop.isPaused = false;
+        audio.unlock();
+        look.requestLock();
+        switchLevel(nextIdx, true);
+        renderLevelButtons();
+      }
+    }
+  });
 
   function renderLevelButtons() {
     levelCardsEl.innerHTML = '';
@@ -179,6 +271,9 @@ function main() {
           ? (cleared ? 'ACTIVE • CLEARED' : 'ACTIVE')
           : (cleared ? 'CLEARED' : isBoss ? 'BOSS UNLOCKED' : 'UNLOCKED')
         : lockText;
+      const bestTime = progress.bestTimes?.[lvl.id];
+      const bestRank = progress.bestRanks?.[lvl.id];
+      const bestStr = bestTime !== undefined ? `BEST ${bestTime.toFixed(2)}s [${bestRank || 'S'}]` : lvl.subtitle;
 
       const card = document.createElement('button');
       card.className = 'chamfer';
@@ -193,7 +288,7 @@ function main() {
           ${badge}
         </div>
         <div style="font-size:14px;font-weight:700;margin-top:4px;">${lvl.name}</div>
-        <div style="font-family:var(--font-mono);font-size:10px;color:#7C8DA8;margin-top:4px;">${lvl.subtitle}</div>
+        <div style="font-family:var(--font-mono);font-size:10px;color:${bestTime !== undefined ? '#E6FF00' : '#7C8DA8'};margin-top:4px;">${bestStr}</div>
       `;
       if (unlocked) {
         card.addEventListener('click', (ev) => {
@@ -212,17 +307,19 @@ function main() {
   story = new StoryCinematic(renderer.scene, (mode: StoryMode) => {
     hud.setVisible(true);
     if ((mode === 'intro' || mode === 'gameover') && !dismissedByEsc) {
+      loop.isPaused = false;
       if (!look.isLocked) {
         look.requestLock();
         window.setTimeout(() => {
-          if (!look.isLocked && !story.isActive) {
-            renderLevelButtons();
-            clickOverlay.style.display = 'flex';
+          if (!look.isLocked && !story.isActive && !overlays.isResultsOpen) {
+            loop.isPaused = true;
+            overlays.showPause();
           }
         }, 80);
       }
     } else {
       dismissedByEsc = false;
+      loop.isPaused = true;
       renderLevelButtons();
       clickOverlay.style.display = 'flex';
     }
@@ -231,12 +328,16 @@ function main() {
   renderLevelButtons();
 
   const engageGame = () => {
+    hasStartedRun = true;
     if (world.isLevelComplete) {
       switchLevel(currentLevelIdx);
     }
+    overlays.hideResults();
+    overlays.hidePause();
     audio.unlock();
     look.requestLock();
     clickOverlay.style.display = 'none';
+    loop.isPaused = false;
     if (!seenIntros.has(LEVELS[currentLevelIdx].id)) {
       playIntroForLevel(currentLevelIdx);
     }
@@ -256,6 +357,11 @@ function main() {
     renderLevelButtons();
   });
 
+  openSettingsBtn.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    overlays.showPause();
+  });
+
   look.onLockLost(() => {
     if (story.isActive) {
       if (story.mode === 'intro' || story.mode === 'gameover') {
@@ -264,8 +370,16 @@ function main() {
       }
       return;
     }
-    renderLevelButtons();
-    clickOverlay.style.display = 'flex';
+    if (overlays.isResultsOpen || clickOverlay.style.display === 'flex') {
+      return;
+    }
+    if (hasStartedRun) {
+      loop.isPaused = true;
+      overlays.showPause();
+    } else {
+      renderLevelButtons();
+      clickOverlay.style.display = 'flex';
+    }
   });
 
   // Keyboard shortcuts
@@ -278,20 +392,31 @@ function main() {
     }
 
     if (e.code === 'KeyR') {
+      if (overlays.isResultsOpen) overlays.hideResults();
+      if (overlays.isPauseOpen) overlays.hidePause();
       if (world.isLevelComplete) {
         world.isLevelComplete = false;
         world.currentSector = 0;
         world.tickCount = 0;
+        world.highFlowTicks = 0;
         world.levelDeaths = 0;
         for (const cp of world.checkpoints) cp.isReached = false;
       }
       const sp = world.getSectorSpawn(world.currentSector);
       world.respawnAt(sp.posX, sp.posY, sp.posZ, sp.yaw);
+      if (hasStartedRun) {
+        loop.isPaused = false;
+        look.requestLock();
+      }
     } else if (e.code === 'KeyN') {
       const nextIdx = (currentLevelIdx + 1) % LEVELS.length;
       if (isLevelUnlocked(progress, nextIdx)) {
+        overlays.hideResults();
+        overlays.hidePause();
+        loop.isPaused = false;
         switchLevel(nextIdx, true);
         renderLevelButtons();
+        if (hasStartedRun) look.requestLock();
       }
     } else if (e.code === 'Digit1') {
       switchLevel(0, look.isLocked);
@@ -316,7 +441,7 @@ function main() {
     camera.onResize(window.innerWidth, window.innerHeight);
   });
 
-  const loop = new GameLoop(
+  loop = new GameLoop(
     world,
     input,
     look,
@@ -341,8 +466,10 @@ function main() {
         perfAccum = 0;
       }
     },
-    story
+    story,
+    audio
   );
+  loop.isPaused = true;
   loop.start();
 }
 

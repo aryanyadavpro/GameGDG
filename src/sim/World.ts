@@ -89,6 +89,32 @@ export interface TimedLaser {
   onTicks: number;
   offset: number;
   isActive: boolean;
+  isPreWarn?: boolean;
+}
+
+export interface WindTunnel {
+  id: string;
+  posX: number;
+  posY: number;
+  posZ: number;
+  sizeX: number;
+  sizeY: number;
+  sizeZ: number;
+  dirX: number;
+  dirY: number;
+  dirZ: number;
+  accel: number;
+}
+
+export interface HealthPickup {
+  id: string;
+  posX: number;
+  posY: number;
+  posZ: number;
+  amount: number;
+  collected: boolean;
+  respawnTicks?: number;
+  cooldownTicks?: number;
 }
 
 export interface GrappleAnchor {
@@ -179,6 +205,8 @@ export class World {
   public sectorTick = 0;
   public currentSector = 0;
   public levelDeaths = 0;
+  public highFlowTicks = 0;
+  public parTimeSec = 90;
   public timeScale = 1.0;
   public isSlowmoActive = false;
   private grappleNeedsRelease = false;
@@ -198,6 +226,8 @@ export class World {
   public timedLasers: TimedLaser[] = [];
   public grappleAnchors: GrappleAnchor[] = [];
   public jumpPads: JumpPad[] = [];
+  public windTunnels: WindTunnel[] = [];
+  public healthPickups: HealthPickup[] = [];
 
   // Visual scenery metadata populated by level builder (pure data, no Three.js)
   public decorBoxes: DecorBox[] = [];
@@ -216,7 +246,8 @@ export class World {
   private readonly slowmoPayload = { active: false };
   private readonly grapplePayload = { distance: 0 };
   private readonly cpPayload = { sectorId: 0, splitTime: 0 };
-  private readonly clearPayload = { sectorId: 0, time: 0, rank: 'S' };
+  private readonly clearPayload = { sectorId: 0, time: 0, rank: 'S', score: 0, flowPct: 100, deaths: 0 };
+  private readonly healthPayload = { amount: 0, hp: 100 };
   private readonly ghostPayload = { ghostId: 0, duration: 0 };
   private readonly spawnPayload = { sectorId: 0, yaw: 0 };
   private readonly bossGameOverPayload = { deaths: 0 };
@@ -273,11 +304,19 @@ export class World {
       return;
     }
 
-    // 7. Update Dynamic Objects: Switch Pads, Doors, Crumbling, Glass, Jump Pads, Grapple
+    // Track deterministic flow ticks (speed >= 12 m/s) for GDD scoring
+    const pSpeed = MathUtil.len3D(this.player.velX, this.player.velY, this.player.velZ);
+    if (pSpeed >= 12.0) {
+      this.highFlowTicks++;
+    }
+
+    // 7. Update Dynamic Objects: Switch Pads, Doors, Crumbling, Glass, Jump Pads, Wind Tunnels, Pickups, Grapple
     this.updateSwitchPadsAndDoors();
     this.updateCrumblingPlatforms();
     this.updateGlassState();
     this.updateJumpPads();
+    this.updateWindTunnels(dt);
+    this.updateHealthPickups();
     this.updateGrappleLock(frame);
 
     // 8. Checkpoints & Goal
@@ -306,9 +345,58 @@ export class World {
       const phase = (this.sectorTick + laser.offset) % laser.period;
       const active = phase < laser.onTicks;
       laser.isActive = active;
+      laser.isPreWarn = !active && phase >= laser.period - 24;
       const col = this.grid.getCollider(laser.colliderIndex);
       col.isTrigger = !active;
       col.isKill = active;
+    }
+  }
+
+  private updateWindTunnels(dt: number): void {
+    for (let i = 0; i < this.windTunnels.length; i++) {
+      const wt = this.windTunnels[i];
+      const hw = wt.sizeX * 0.5;
+      const hh = wt.sizeY * 0.5;
+      const hd = wt.sizeZ * 0.5;
+      if (Math.abs(this.player.posX - wt.posX) <= hw + 0.3 &&
+          Math.abs((this.player.posY + 0.9) - wt.posY) <= hh + 0.3 &&
+          Math.abs(this.player.posZ - wt.posZ) <= hd + 0.3) {
+        this.player.velX += wt.dirX * wt.accel * dt;
+        this.player.velY += wt.dirY * wt.accel * dt;
+        this.player.velZ += wt.dirZ * wt.accel * dt;
+        if (wt.dirY > 0.25 && this.player.velY > 0.5) {
+          this.player.isGrounded = false;
+          if (this.player.velY > 24.0) this.player.velY = 24.0;
+          this.player.dashAirCharges = Config.dashAirCharges;
+        }
+      }
+    }
+  }
+
+  private updateHealthPickups(): void {
+    for (let i = 0; i < this.healthPickups.length; i++) {
+      const hpNode = this.healthPickups[i];
+      if (hpNode.collected) {
+        if (hpNode.cooldownTicks && hpNode.cooldownTicks > 0) {
+          hpNode.cooldownTicks--;
+          if (hpNode.cooldownTicks <= 0) {
+            hpNode.collected = false;
+          }
+        }
+        continue;
+      }
+      if (this.player.hp >= this.player.maxHp) continue;
+      const dx = this.player.posX - hpNode.posX;
+      const dy = (this.player.posY + 1.0) - hpNode.posY;
+      const dz = this.player.posZ - hpNode.posZ;
+      if (MathUtil.len3D(dx, dy, dz) <= 1.75) {
+        hpNode.collected = true;
+        hpNode.cooldownTicks = hpNode.respawnTicks ?? 0;
+        this.player.hp = Math.min(this.player.maxHp, this.player.hp + hpNode.amount);
+        this.healthPayload.amount = hpNode.amount;
+        this.healthPayload.hp = this.player.hp;
+        EventBus.emit('HealthPickedUp', this.healthPayload);
+      }
     }
   }
 
@@ -512,9 +600,20 @@ export class World {
     const gdz = this.player.posZ - this.goal.posZ;
     if (this.enemies.isArenaClear() && MathUtil.len3D(gdx, gdy, gdz) <= this.goal.radius) {
       this.isLevelComplete = true;
+      const clearTimeSec = Math.max(0.1, this.tickCount / 60.0);
+      const timeScore = Math.min(1.5, this.parTimeSec / clearTimeSec) * 6000;
+      const flowRatio = this.tickCount > 0 ? Math.min(1.0, this.highFlowTicks / this.tickCount) : 0;
+      const flowScore = flowRatio * 3000;
+      const deathPenalty = Math.min(this.levelDeaths * 100, 2000);
+      const totalScore = Math.max(0, Math.round(timeScore + flowScore - deathPenalty));
+      const rank = totalScore >= 8500 ? 'S' : totalScore >= 7000 ? 'A' : totalScore >= 5000 ? 'B' : totalScore >= 3000 ? 'C' : 'D';
+
       this.clearPayload.sectorId = this.currentSector;
-      this.clearPayload.time = this.tickCount / 60.0;
-      this.clearPayload.rank = this.tickCount < 60 * 60 ? 'S' : 'A';
+      this.clearPayload.time = clearTimeSec;
+      this.clearPayload.rank = rank;
+      this.clearPayload.score = totalScore;
+      this.clearPayload.flowPct = Math.round(flowRatio * 100);
+      this.clearPayload.deaths = this.levelDeaths;
       EventBus.emit('SectorCleared', this.clearPayload);
       this.bankSectorGhost(true);
     }
@@ -535,6 +634,7 @@ export class World {
       this.bossGameOverPayload.deaths = this.levelDeaths;
       this.currentSector = 0;
       this.tickCount = 0;
+      this.highFlowTicks = 0;
       this.levelDeaths = 0;
       this.player.deaths = 0;
       for (let i = 0; i < this.checkpoints.length; i++) {
@@ -590,6 +690,11 @@ export class World {
     for (let p = 0; p < this.switchPads.length; p++) {
       this.switchPads[p].latchTicks = 0;
       this.switchPads[p].isHeld = false;
+    }
+
+    for (let h = 0; h < this.healthPickups.length; h++) {
+      this.healthPickups[h].collected = false;
+      this.healthPickups[h].cooldownTicks = 0;
     }
 
     this.enemies.resetSector(this.currentSector);

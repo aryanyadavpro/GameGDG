@@ -97,7 +97,7 @@ Variable jump: if jump released while vel.y > 0: vel.y *= 0.5 (once)
 ## 6. Ground check, slopes, steps
 - Ground probe: box sweep down 0.08 m below feet. Normal.y >= cos(slopeLimit) = grounded.
 - Slopes: project velocity onto the plane while grounded; keep speed magnitude. Sliding down steep slopes (over limit): treat as airborne.
-- Step-up: if horizontal move blocked by obstacle whose top is within stepHeight of feet and space above is free, lift player to top. Only while grounded.
+- Step-up & Ledge Mantle: if horizontal move hits an obstacle whose top is within `stepHeight` (`0.4 m`) while grounded, or within `0.88 m` (`mantleReach`) while airborne pressing `FWD`/`JUMP` (`velY >= -5.5`, standing headroom clear), cleanly step/mantle up onto `maxY` while preserving horizontal momentum.
 - **Anti-jitter:** snap-to-ground when previously grounded and drop under 0.2 m; skin width 0.01 m; sort colliders by id for stable resolve order; resolve axes in the fixed order X, Z, Y.
 
 ## 7. Move and collide

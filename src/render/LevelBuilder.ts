@@ -48,9 +48,12 @@ export class LevelBuilder {
   public readonly padMeshes: Map<string, THREE.Mesh> = new Map();
   public readonly crumbMeshes: Map<string, THREE.Mesh> = new Map();
   public readonly glassMeshes: Map<string, THREE.Mesh> = new Map();
-  public readonly timedLaserMeshes: Map<string, THREE.Group> = new Map();
+  public readonly timedLaserMeshes: Map<string, { activeGroup: THREE.Group; preWarnGroup: THREE.Group }> = new Map();
   public readonly checkpointVisuals: Map<string, { frame: THREE.Mesh[]; beam: THREE.Mesh; wasReached: boolean }> = new Map();
   public readonly grappleMeshes: THREE.Mesh[] = [];
+  private readonly ghostMeshes: THREE.Group[] = [];
+  private readonly healthMeshes: { id: string; group: THREE.Group }[] = [];
+  private readonly windMeshes: { mesh: THREE.Mesh; minY: number; maxY: number; speed: number }[] = [];
 
   private readonly ventFans: THREE.Mesh[] = [];
   private goalMesh!: THREE.Mesh;
@@ -93,6 +96,9 @@ export class LevelBuilder {
     this.timedLaserMeshes.clear();
     this.checkpointVisuals.clear();
     this.grappleMeshes.length = 0;
+    this.ghostMeshes.length = 0;
+    this.healthMeshes.length = 0;
+    this.windMeshes.length = 0;
     this.ventFans.length = 0;
     this.steamOrigins.length = 0;
     this.enemyRenderer.clear();
@@ -236,18 +242,28 @@ export class LevelBuilder {
     }
 
     for (const laser of world.timedLasers) {
-      const group = new THREE.Group();
+      const activeGroup = new THREE.Group();
+      const preWarnGroup = new THREE.Group();
       const beamCount = 5;
       for (let b = 0; b < beamCount; b++) {
         const frac = (b + 0.5) / beamCount;
+        const by = -laser.sizeY * 0.5 + frac * laser.sizeY;
         const beam = new THREE.Mesh(unitBox, Materials.laserMagenta);
         beam.scale.set(laser.sizeX, 0.08, 0.08);
-        beam.position.set(0, -laser.sizeY * 0.5 + frac * laser.sizeY, 0);
-        group.add(beam);
+        beam.position.set(0, by, 0);
+        activeGroup.add(beam);
+
+        const warn = new THREE.Mesh(unitBox, Materials.laserPreWarn);
+        warn.scale.set(laser.sizeX, 0.03, 0.03);
+        warn.position.set(0, by, 0);
+        preWarnGroup.add(warn);
       }
-      group.position.set(laser.posX, laser.posY, laser.posZ);
-      this.levelGroup.add(group);
-      this.timedLaserMeshes.set(laser.id, group);
+      activeGroup.position.set(laser.posX, laser.posY, laser.posZ);
+      preWarnGroup.position.set(laser.posX, laser.posY, laser.posZ);
+      preWarnGroup.visible = false;
+      this.levelGroup.add(activeGroup);
+      this.levelGroup.add(preWarnGroup);
+      this.timedLaserMeshes.set(laser.id, { activeGroup, preWarnGroup });
     }
 
     for (const jp of world.jumpPads) {
@@ -347,6 +363,9 @@ export class LevelBuilder {
     // 4. Build Dense Dharma Mega-City Skyline, Neon Signs, Industrial Props & Volumetric Shafts
     this.buildDharmaSkyline(world);
     this.buildDecorProps(world);
+    this.buildWindTunnels(world);
+    this.buildHealthPickups(world);
+    this.buildGhostRunners();
     this.buildVolumetricLightShafts();
     this.buildCatenaryCables(world);
     this.buildRainSystem();
@@ -556,6 +575,70 @@ export class LevelBuilder {
     this.levelGroup.add(this.rainParticles);
   }
 
+  private buildWindTunnels(world: World): void {
+    if (world.windTunnels.length === 0) return;
+    const streakGeo = new THREE.BoxGeometry(0.08, 1.4, 0.08);
+    for (let i = 0; i < world.windTunnels.length; i++) {
+      const wt = world.windTunnels[i];
+      const baseGeo = new THREE.BoxGeometry(wt.sizeX, 0.14, wt.sizeZ);
+      const baseMesh = new THREE.Mesh(baseGeo, Materials.jumpPadCyan);
+      baseMesh.position.set(wt.posX, wt.posY - wt.sizeY * 0.5 + 0.08, wt.posZ);
+      this.levelGroup.add(baseMesh);
+
+      const minY = wt.posY - wt.sizeY * 0.5 + 0.5;
+      const maxY = wt.posY + wt.sizeY * 0.5;
+      for (let s = 0; s < 8; s++) {
+        const ox = ((s % 4) - 1.5) * (wt.sizeX * 0.22);
+        const oz = (s < 4 ? -0.25 : 0.25) * wt.sizeZ;
+        const m = new THREE.Mesh(streakGeo, Materials.windTunnelCyan);
+        const startY = minY + ((s / 8) * (maxY - minY));
+        m.position.set(wt.posX + ox, startY, wt.posZ + oz);
+        this.levelGroup.add(m);
+        this.windMeshes.push({ mesh: m, minY, maxY, speed: 9.5 + (s % 3) * 2.5 });
+      }
+    }
+  }
+
+  private buildHealthPickups(world: World): void {
+    if (world.healthPickups.length === 0) return;
+    const coreGeo = new THREE.OctahedronGeometry(0.46, 0);
+    const ringGeo = new THREE.TorusGeometry(0.64, 0.065, 6, 18);
+    const baseHaloGeo = new THREE.RingGeometry(0.45, 0.92, 20);
+    baseHaloGeo.rotateX(-Math.PI * 0.5);
+    for (let i = 0; i < world.healthPickups.length; i++) {
+      const hp = world.healthPickups[i];
+      const group = new THREE.Group();
+      group.position.set(hp.posX, hp.posY, hp.posZ);
+      group.add(new THREE.Mesh(coreGeo, Materials.healthPickupGreen));
+      const ring = new THREE.Mesh(ringGeo, Materials.healthPickupGreen);
+      ring.rotation.x = Math.PI * 0.35;
+      group.add(ring);
+      const baseHalo = new THREE.Mesh(baseHaloGeo, Materials.healthPickupGreen);
+      baseHalo.position.y = -1.32;
+      group.add(baseHalo);
+      group.visible = !hp.collected;
+      this.levelGroup.add(group);
+      this.healthMeshes.push({ id: hp.id, group });
+    }
+  }
+
+  private buildGhostRunners(): void {
+    // Pool 5 translucent holographic silhouettes matching World.ghosts slots (zero per-frame alloc)
+    const torsoGeo = new THREE.CylinderGeometry(0.24, 0.20, 0.92, 8);
+    const headGeo = new THREE.DodecahedronGeometry(0.18, 0);
+    for (let i = 0; i < 5; i++) {
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(torsoGeo, Materials.ghostRunnerCyan);
+      body.position.y = 0.85;
+      const head = new THREE.Mesh(headGeo, Materials.ghostRunnerCyan);
+      head.position.y = 1.54;
+      g.add(body, head);
+      g.visible = false;
+      this.levelGroup.add(g);
+      this.ghostMeshes.push(g);
+    }
+  }
+
   private buildSteamSystem(world: World): void {
     this.steamOrigins = world.decorSteamPipes.map((p) => ({ x: p.x, y: p.y, z: p.z }));
     if (this.steamOrigins.length === 0) return;
@@ -693,7 +776,56 @@ export class LevelBuilder {
       this.grappleTether.visible = false;
     }
 
-    // 6. Update Doors, Crumbling, Glass, Timed Lasers
+    Materials.ghostRunnerCyan.uniforms.uTime.value = this.elapsed;
+    Materials.ghostRunnerGold.uniforms.uTime.value = this.elapsed;
+
+    // 5b. Live Translucent Ghost Runners (past attempts & gold Pace-Setter)
+    for (let g = 0; g < this.ghostMeshes.length; g++) {
+      const gm = this.ghostMeshes[g];
+      const ghost = world.ghosts[g];
+      if (ghost && ghost.isActive && ghost.recording && !ghost.isFinished) {
+        const gp = ghost.player;
+        const gx = MathUtil.lerp(gp.prevPosX, gp.posX, alpha);
+        const gy = MathUtil.lerp(gp.prevPosY, gp.posY, alpha);
+        const gz = MathUtil.lerp(gp.prevPosZ, gp.posZ, alpha);
+        gm.visible = true;
+        gm.position.set(gx, gy, gz);
+        const spd2 = gp.velX * gp.velX + gp.velZ * gp.velZ;
+        if (spd2 > 0.25) {
+          gm.rotation.y = Math.atan2(-gp.velX, -gp.velZ);
+        }
+        const gMat = ghost.role === 'PACE_SETTER' ? Materials.ghostRunnerGold : Materials.ghostRunnerCyan;
+        for (let c = 0; c < gm.children.length; c++) {
+          (gm.children[c] as THREE.Mesh).material = gMat;
+        }
+      } else {
+        gm.visible = false;
+      }
+    }
+
+    // 5c. Upward Wind Tunnel Streaks
+    for (let w = 0; w < this.windMeshes.length; w++) {
+      const wm = this.windMeshes[w];
+      wm.mesh.position.y += wm.speed * dt;
+      if (wm.mesh.position.y > wm.maxY) {
+        wm.mesh.position.y = wm.minY;
+      }
+    }
+
+    // 5d. Suit Repair Pickups (+25 HP glowing nodes)
+    for (let h = 0; h < this.healthMeshes.length; h++) {
+      const hm = this.healthMeshes[h];
+      const node = world.healthPickups[h];
+      if (node && !node.collected) {
+        hm.group.visible = true;
+        hm.group.rotation.y += 2.2 * dt;
+        hm.group.position.y = node.posY + Math.sin(this.elapsed * 3.5 + h) * 0.12;
+      } else {
+        hm.group.visible = false;
+      }
+    }
+
+    // 6. Update Doors, Crumbling (with pre-fall shake & warning color), Glass, Timed Lasers
     for (let d = 0; d < world.doors.length; d++) {
       const door = world.doors[d];
       const mesh = this.doorMeshes.get(door.id);
@@ -703,7 +835,14 @@ export class LevelBuilder {
     for (let c = 0; c < world.crumblingPlatforms.length; c++) {
       const crumb = world.crumblingPlatforms[c];
       const mesh = this.crumbMeshes.get(crumb.id);
-      if (mesh) mesh.visible = !crumb.isFallen;
+      if (mesh) {
+        mesh.visible = !crumb.isFallen;
+        if (!crumb.isFallen) {
+          const shaking = crumb.touchTimer > 0;
+          mesh.material = shaking ? Materials.crumbWarning : Materials.crumblingPlatform;
+          mesh.position.x = crumb.posX + (shaking ? Math.sin(this.elapsed * 46.0) * 0.055 : 0);
+        }
+      }
     }
 
     for (let g = 0; g < world.glassPanels.length; g++) {
@@ -714,8 +853,11 @@ export class LevelBuilder {
 
     for (let l = 0; l < world.timedLasers.length; l++) {
       const tl = world.timedLasers[l];
-      const mesh = this.timedLaserMeshes.get(tl.id);
-      if (mesh) mesh.visible = tl.isActive;
+      const pair = this.timedLaserMeshes.get(tl.id);
+      if (pair) {
+        pair.activeGroup.visible = tl.isActive;
+        pair.preWarnGroup.visible = Boolean(tl.isPreWarn);
+      }
     }
 
     for (let cp = 0; cp < world.checkpoints.length; cp++) {

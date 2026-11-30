@@ -12,7 +12,8 @@ const CyberFxShader = {
     uTime: { value: 0 },
     uChromatic: { value: 0 },
     uGlitch: { value: 0 },
-    uSlowmo: { value: 0 }
+    uSlowmo: { value: 0 },
+    uSpeedFactor: { value: 0 }
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -27,6 +28,7 @@ const CyberFxShader = {
     uniform float uChromatic;
     uniform float uGlitch;
     uniform float uSlowmo;
+    uniform float uSpeedFactor;
     varying vec2 vUv;
 
     void main() {
@@ -44,6 +46,14 @@ const CyberFxShader = {
       float g = texture2D(tDiffuse, uv).g;
       float b = texture2D(tDiffuse, uv - dir * ca).b;
       vec3 col = vec3(r, g, b);
+
+      // High-speed cyber wind streaks along outer viewport perimeter (>= 18 m/s)
+      if (uSpeedFactor > 0.01 && dist > 0.24) {
+        float ang = atan(dir.y, dir.x);
+        float rays = sin(ang * 44.0 + floor(uTime * 28.0) * 1.7) * 0.5 + 0.5;
+        float streak = smoothstep(0.84, 0.99, rays) * smoothstep(0.28, 0.72, dist);
+        col += vec3(0.0, 0.85, 1.0) * streak * uSpeedFactor * 0.42;
+      }
 
       // Slow-mo cyan sensory boost rim tint
       if (uSlowmo > 0.01) {
@@ -73,11 +83,16 @@ export class GameRenderer {
   private renderPass: RenderPass | null = null;
   private bloomPass: UnrealBloomPass | null = null;
   private fxPass: ShaderPass | null = null;
+  private skyMat!: THREE.ShaderMaterial;
+  private hemiLight!: THREE.HemisphereLight;
+  private keyLight!: THREE.DirectionalLight;
 
   private chromaticAmount = 0;
   private glitchAmount = 0;
   private slowmoTarget = 0;
   private slowmoAmount = 0;
+  private speedTarget = 0;
+  private speedAmount = 0;
   private elapsed = 0;
 
   public bloomEnabled = true;
@@ -136,7 +151,14 @@ export class GameRenderer {
 
   private setupSkyDome(): void {
     const skyGeo = new THREE.SphereGeometry(520, 24, 16);
-    const skyMat = new THREE.ShaderMaterial({
+    this.skyMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uAbyss: { value: new THREE.Color(0x03080e) },
+        uMist: { value: new THREE.Color(0x092a3f) },
+        uMid: { value: new THREE.Color(0x051625) },
+        uZenith: { value: new THREE.Color(0x02060c) },
+        uHorizonBounce: { value: new THREE.Color(0x0a2e42) }
+      },
       side: THREE.BackSide,
       depthWrite: false,
       fog: false,
@@ -148,27 +170,71 @@ export class GameRenderer {
         }
       `,
       fragmentShader: /* glsl */ `
+        uniform vec3 uAbyss;
+        uniform vec3 uMist;
+        uniform vec3 uMid;
+        uniform vec3 uZenith;
+        uniform vec3 uHorizonBounce;
         varying vec3 vWorldDir;
         void main() {
           float h = clamp(vWorldDir.y, -1.0, 1.0);
-          vec3 abyss = vec3(0.012, 0.032, 0.055);
-          vec3 mist = vec3(0.035, 0.165, 0.245);
-          vec3 mid = vec3(0.018, 0.085, 0.145);
-          vec3 zenith = vec3(0.006, 0.022, 0.048);
+          vec3 col = mix(uAbyss, uMist, smoothstep(-0.35, 0.05, h));
+          col = mix(col, uMid, smoothstep(0.05, 0.35, h));
+          col = mix(col, uZenith, smoothstep(0.35, 0.85, h));
 
-          vec3 col = mix(abyss, mist, smoothstep(-0.35, 0.05, h));
-          col = mix(col, mid, smoothstep(0.05, 0.35, h));
-          col = mix(col, zenith, smoothstep(0.35, 0.85, h));
-
-          // Subtle magenta/cyan city horizon bounce
           float horizonBand = exp(-abs(h - 0.02) * 14.0);
-          col += vec3(0.04, 0.18, 0.26) * horizonBand;
+          col += uHorizonBounce * horizonBand;
           gl_FragColor = vec4(col, 1.0);
         }
       `
     });
-    const sky = new THREE.Mesh(skyGeo, skyMat);
+    const sky = new THREE.Mesh(skyGeo, this.skyMat);
     this.scene.add(sky);
+  }
+
+  public setAtmospherePreset(levelId: string): void {
+    const fog = this.scene.fog as THREE.FogExp2 | null;
+    if (levelId === 'L2') {
+      this.scene.background = new THREE.Color(0x062436);
+      if (fog) { fog.color.setHex(0x072638); fog.density = 0.0042; }
+      this.skyMat.uniforms.uMist.value.setHex(0x0a3245);
+      this.skyMat.uniforms.uMid.value.setHex(0x051b2c);
+      this.skyMat.uniforms.uHorizonBounce.value.setHex(0x0c3e52);
+      this.hemiLight.color.setHex(0x7af2ff);
+      this.hemiLight.groundColor.setHex(0x22384c);
+      this.keyLight.color.setHex(0xeafcff);
+    } else if (levelId === 'L3') {
+      this.scene.background = new THREE.Color(0x0a132e);
+      if (fog) { fog.color.setHex(0x0b1634); fog.density = 0.0045; }
+      this.skyMat.uniforms.uMist.value.setHex(0x132048);
+      this.skyMat.uniforms.uMid.value.setHex(0x080f28);
+      this.skyMat.uniforms.uHorizonBounce.value.setHex(0x1f285e);
+      this.hemiLight.color.setHex(0x88d4ff);
+      this.hemiLight.groundColor.setHex(0x2a2448);
+      this.keyLight.color.setHex(0xe8f0ff);
+    } else if (levelId === 'L4') {
+      this.scene.background = new THREE.Color(0x1c0b10);
+      if (fog) { fog.color.setHex(0x220c10); fog.density = 0.0046; }
+      this.skyMat.uniforms.uMist.value.setHex(0x3a1416);
+      this.skyMat.uniforms.uMid.value.setHex(0x1b0b12);
+      this.skyMat.uniforms.uHorizonBounce.value.setHex(0x641e18);
+      this.hemiLight.color.setHex(0xffc6a8);
+      this.hemiLight.groundColor.setHex(0x381e24);
+      this.keyLight.color.setHex(0xfff0e4);
+    } else {
+      this.scene.background = new THREE.Color(0x071f32);
+      if (fog) { fog.color.setHex(0x082236); fog.density = 0.0044; }
+      this.skyMat.uniforms.uMist.value.setHex(0x092a3f);
+      this.skyMat.uniforms.uMid.value.setHex(0x051625);
+      this.skyMat.uniforms.uHorizonBounce.value.setHex(0x0a2e42);
+      this.hemiLight.color.setHex(0x74ecff);
+      this.hemiLight.groundColor.setHex(0x263c52);
+      this.keyLight.color.setHex(0xeafcff);
+    }
+  }
+
+  public setSpeedFactor(speed: number): void {
+    this.speedTarget = Math.max(0, Math.min(1, (speed - 17.5) / 18.0));
   }
 
   private setupNeonEnvMap(): void {
@@ -220,12 +286,12 @@ export class GameRenderer {
 
   private setupLights(): void {
     // Max 2 real-time lights (Rule 01): Bright clear Dharma skylight + directional key for crisp silhouette visibility
-    const hemi = new THREE.HemisphereLight(0x74ecff, 0x263c52, 2.05);
-    this.scene.add(hemi);
+    this.hemiLight = new THREE.HemisphereLight(0x74ecff, 0x263c52, 2.05);
+    this.scene.add(this.hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xeafcff, 2.9);
-    keyLight.position.set(28, 70, 36);
-    this.scene.add(keyLight);
+    this.keyLight = new THREE.DirectionalLight(0xeafcff, 2.9);
+    this.keyLight.position.set(28, 70, 36);
+    this.scene.add(this.keyLight);
   }
 
   private setupEvents(): void {
@@ -263,6 +329,7 @@ export class GameRenderer {
     this.chromaticAmount *= decay;
     this.glitchAmount *= Math.exp(-5.5 * frameDt);
     this.slowmoAmount += (this.slowmoTarget - this.slowmoAmount) * (1 - Math.exp(-12.0 * frameDt));
+    this.speedAmount += (this.speedTarget - this.speedAmount) * (1 - Math.exp(-10.0 * frameDt));
 
     if (this.bloomPass) {
       this.bloomPass.enabled = this.bloomEnabled;
@@ -273,6 +340,7 @@ export class GameRenderer {
       this.fxPass.uniforms.uChromatic.value = this.chromaticAmount;
       this.fxPass.uniforms.uGlitch.value = this.glitchAmount;
       this.fxPass.uniforms.uSlowmo.value = this.slowmoAmount;
+      this.fxPass.uniforms.uSpeedFactor.value = this.speedAmount;
     }
 
     if (this.composer) {

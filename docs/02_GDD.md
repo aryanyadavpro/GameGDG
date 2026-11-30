@@ -29,7 +29,7 @@ Player sprints, wall-runs along striped walls, kicks off with wall-jump, dashes 
 | Restart | R | Back to last checkpoint |
 
 ## 5. Combat
-Player has a **100 HP (`HEALTH 100 / 100`)** single healthbar, absorbing enemy shots/strikes (`PLASMA BOLT` = 25 HP, `ENFORCER BLADE` = 34 HP, `WARDEN HALBERD` = 34 HP, Unblockable Boss `SHOCKWAVE SLAM` / `CRUSH SLAM` = 60 HP) with a `0.67s` invulnerability grace period. Reaching any checkpoint or respawning restores `100 / 100` HP. Losing all 100 HP (or hitting a lethal hazard/void) triggers a checkpoint respawn outside Boss Fights, or triggers **Game Over** + Level 04 Sector 01 restart inside an active Boss Fight.
+Player has a **150 HP (`HEALTH 150 / 150`)** single healthbar, absorbing enemy shots/strikes (`PLASMA BOLT` = 25 HP, `ENFORCER BLADE` = 34 HP, `WARDEN HALBERD` = 34 HP, Unblockable Boss `SHOCKWAVE SLAM` / `CRUSH SLAM` = 60 HP) with a `0.67s` invulnerability grace period. Reaching any checkpoint or respawning restores `150 / 150` HP, and regenerative `+35 HP` Suit Repair Cells (`10 s` cooldown) spawn around the Boss Arena. Losing all 150 HP (or hitting a lethal hazard/void) triggers a checkpoint respawn outside Boss Fights, or triggers **Game Over** + Level 04 Sector 01 restart inside an active Boss Fight.
 All standard enemies die in 1 hit (`2.2 m` reach, `100-degree` arc, dash-slash, or deflected bolts). Hit-stop 60 ms on kill.
 
 ## 6. Ghost system rules (summary; see doc 05)
@@ -50,9 +50,10 @@ All standard enemies die in 1 hit (`2.2 m` reach, `100-degree` arc, dash-slash, 
 | Jump pad | Launch 3.5 m up | No | Yes |
 | Wind tunnel | Upward force 40 m/s2 | No | Yes |
 | Moving platform | Carries player | No | Yes |
-| Crumbling platform | Falls 0.6 s after touch | No | Yes |
+| Crumbling platform | Shakes warning & falls 0.6 s after touch | No | Yes |
 | Breakable glass | Shatters on dash/slash | No | Yes |
-| Laser grid | Instant kill (static/timed) | Yes | No (ignored) |
+| Laser grid | Instant kill (static/timed + 0.4 s pre-warn, blood red) | Yes | No (ignored) |
+| Suit Repair Cell | Restores +35 HP (regenerates in 10 s inside Boss Arena) | No | No |
 | Electric floor | Instant kill | Yes | No |
 | Crusher/piston | Instant kill, timed | Yes | No |
 | Kill void | Instant kill below Y limit | Yes | No |
@@ -66,10 +67,10 @@ All standard enemies die in 1 hit (`2.2 m` reach, `100-degree` arc, dash-slash, 
 | Enemy | Behaviour | Telegraph | Weakness |
 |-------|-----------|-----------|----------|
 | Drone | Floats, fires plasma bolt every 1.8 s | 0.4 s charge glow | Deflect, slash |
-| Sniper | Static, laser line then shot | 0.8 s laser | Dash kill, grapple in |
+| Sniper | Static perched unit, locks crimson sight beam then fires 22.5 m/s shot | 0.8 s laser sight | Dash kill, grapple in, deflect |
 | Blade | Dashes at player when within 12 m | 0.5 s crouch | Deflect his strike (150 ms), slash |
-| Turret | Fixed, 3-shot burst | 0.6 s spin-up | Slash, deflect |
-| Hel-Warden Boss (`boss`) | Triple-skull armored colossus; cycles Thermal Halberd Cleave, Cannon Spread (3 -> 5 bolts), Unblockable Jump Shockwave Slam & Crush Leap | 0.50 s – 0.70 s | 8 Furnace Core HP (Phase 2 Enrage <= 4 HP); LMB Timed Parry or Bolt Reflect staggers; Jump (`Space`) or Grapple Grab (`E`) required to dodge Unblockable Crimson Shockwave Rings (60 HP); 0 HP inside Boss Fight triggers Game Over restart (unlimited respawns elsewhere); defeating Boss activates Extraction Portal |
+| Turret | Fixed armored pedestal, 3-shot plasma burst | 0.6 s spin-up | Slash, dash, deflect |
+| Hel-Warden Boss (`boss`) | Triple-skull armored colossus; cycles Thermal Halberd Cleave, Cannon Spread (3 -> 5 bolts), Unblockable Jump Shockwave Slam & Crush Leap | 0.50 s – 0.70 s | 8 Furnace Core HP (Phase 2 Enrage <= 4 HP); LMB Timed Parry staggers open for **x2 Riposte** (`RMB`); Jump (`Space`) or Grapple Grab (`E`) required to dodge Unblockable Crimson Shockwave Rings (60 HP); 0 HP inside Boss Fight triggers Game Over restart (unlimited respawns elsewhere); defeating Boss activates Extraction Portal |
 
 AI state machine for all: `Idle > Alert > Telegraph > Attack > Recover > (Dead)`. Detection by line-of-sight and range; no pathfinding needed (Blade uses straight dash plus waypoints).
 

@@ -24,6 +24,9 @@ export class CyberKatana {
   private isSlashing = false;
   private comboIndex = 0;
   private blockRecoil = 0;
+  private parryFlashTimer = 0;
+  private readonly cyanEdgeColor = new THREE.Color(0x00d8ff);
+  private readonly parryEdgeColor = new THREE.Color(0xffe066);
 
   // Sway & bobbing
   private bobTime = 0;
@@ -181,9 +184,14 @@ export class CyberKatana {
     });
     EventBus.on('BlockClashed', () => {
       this.blockRecoil = 1.0;
+      this.parryFlashTimer = 0.22;
     });
     EventBus.on('DeflectTriggered', () => {
       this.blockRecoil = 1.0;
+      this.parryFlashTimer = 0.32;
+    });
+    EventBus.on('BossRiposte', () => {
+      this.parryFlashTimer = 0.42;
     });
   }
 
@@ -327,6 +335,12 @@ export class CyberKatana {
 
     if (this.blockRecoil > 0) {
       this.blockRecoil = Math.max(0, this.blockRecoil - safeDt * 7.5);
+    }
+    if (this.parryFlashTimer > 0) {
+      this.parryFlashTimer = Math.max(0, this.parryFlashTimer - safeDt);
+      this.edgeGlowMat.color.copy(this.parryEdgeColor);
+    } else {
+      this.edgeGlowMat.color.lerp(this.cyanEdgeColor, Math.min(1, safeDt * 12.0));
     }
 
     if (player.isBlocking) {

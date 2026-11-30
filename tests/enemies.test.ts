@@ -297,16 +297,16 @@ describe('Enemies & Katana Combat', () => {
     shockWorld.snapshotPrev();
     shockWorld.tick(makeFrame(BUTTONS.DEFLECT, 100), dt);
     expect(sb.shockActive).toBe(true);
-    // Advance ring to reach r=6.0m while player holds LMB Block on the ground -> MUST bypass block & deal 60 HP unblockable damage!
+    // Advance ring to reach r=6.0m while player holds LMB Block on the ground -> MUST bypass block & deal 60 HP unblockable damage (150 -> 90)!
     for (let k = 1; k <= 25; k++) {
       shockWorld.snapshotPrev();
       shockWorld.tick(makeFrame(BUTTONS.DEFLECT, 100 + k), dt);
       if (shockWorld.player.hp < shockWorld.player.maxHp) break;
     }
-    expect(shockWorld.player.hp).toBe(40);
+    expect(shockWorld.player.hp).toBe(90);
     expect(shockWorld.player.deaths).toBe(0);
 
-    // Second unblocked shockwave while already damaged (1 HP) depletes remaining Suit HP & kills cleanly (triggering BossGameOver)!
+    // Follow-up unblocked shockwave when at <= 60 HP depletes remaining Health & kills cleanly (triggering BossGameOver)!
     let shockDiedCount = 0;
     let shockGameOverCount = 0;
     EventBus.on('PlayerDied', () => { shockDiedCount++; });
@@ -314,6 +314,7 @@ describe('Enemies & Katana Combat', () => {
     sb.state = EnemyState.Attack;
     sb.attackKind = 2;
     sb.stateTicks = 23;
+    shockWorld.player.hp = 40;
     shockWorld.player.hurtInvulnTicks = 0;
     shockWorld.snapshotPrev();
     shockWorld.tick(makeFrame(BUTTONS.DEFLECT, 140), dt);
@@ -411,9 +412,9 @@ describe('Enemies & Katana Combat', () => {
       grabWorld.tick(makeFrame(BUTTONS.GRAPPLE, 100 + k), dt);
     }
     expect(grabWorld.player.deaths).toBe(0);
-    expect(grabWorld.player.hp).toBe(100);
+    expect(grabWorld.player.hp).toBe(150);
 
-    // B. 100-HP health absorbs shots outside & inside Boss Fight, heals at checkpoints, and triggers BossGameOver only at 0 HP inside Boss Fight
+    // B. 150-HP health absorbs shots outside & inside Boss Fight, heals at checkpoints, and triggers BossGameOver only at 0 HP inside Boss Fight
     const hpWorld = setupArenaWorld();
     hpWorld.sectorSpawns = [
       { sectorId: 0, posX: 0, posY: 0.1, posZ: 10, yaw: 0 },
@@ -446,22 +447,22 @@ describe('Enemies & Katana Combat', () => {
     EventBus.on('BossGameOver', () => { gameOverCount++; });
     EventBus.on('PlayerDamaged', () => { damagedEvents++; });
 
-    // Pre-boss sector (sector 0): 1st & 2nd plasma hits damage health (100 -> 75 -> 50) without killing
-    expect(hpWorld.player.hp).toBe(100);
+    // Pre-boss sector (sector 0): 1st & 2nd plasma hits damage health (150 -> 125 -> 100) without killing
+    expect(hpWorld.player.hp).toBe(150);
     hpWorld.player.takeDamage(25, 'PLASMA BOLT');
-    expect(hpWorld.player.hp).toBe(75);
+    expect(hpWorld.player.hp).toBe(125);
     expect(hpWorld.player.deaths).toBe(0);
     // Invulnerability grace blocks back-to-back tick damage
     hpWorld.player.takeDamage(25, 'PLASMA BOLT');
-    expect(hpWorld.player.hp).toBe(75);
+    expect(hpWorld.player.hp).toBe(125);
 
     hpWorld.player.hurtInvulnTicks = 0;
     hpWorld.player.takeDamage(25, 'PLASMA BOLT');
-    expect(hpWorld.player.hp).toBe(50);
+    expect(hpWorld.player.hp).toBe(100);
     expect(hpWorld.player.deaths).toBe(0);
     expect(damagedEvents).toBe(2);
 
-    // Reaching checkpoint restores health back to 100/100 cleanly
+    // Reaching checkpoint restores health back to 150/150 cleanly
     hpWorld.player.posX = 0;
     hpWorld.player.posY = 1;
     hpWorld.player.posZ = 5;
@@ -469,27 +470,29 @@ describe('Enemies & Katana Combat', () => {
     hpWorld.tick(makeFrame(BUTTONS.NONE, 1), dt);
     expect(hpWorld.checkpoints[0].isReached).toBe(true);
     expect(hpWorld.currentSector).toBe(1);
-    expect(hpWorld.player.hp).toBe(100);
+    expect(hpWorld.player.hp).toBe(150);
 
     // Pre-boss 0-HP deaths allow unlimited respawns (returning back to sector 0 temporarily)
     hpWorld.currentSector = 0;
-    for (let s = 0; s < 4; s++) {
+    for (let s = 0; s < 6; s++) {
       hpWorld.player.hurtInvulnTicks = 0;
       hpWorld.player.takeDamage(25, 'PLASMA BOLT');
     }
     hpWorld.snapshotPrev();
     hpWorld.tick(makeFrame(BUTTONS.NONE, 2), dt);
     expect(hpWorld.player.deaths).toBe(1);
-    expect(hpWorld.player.hp).toBe(100); // Respawn restores full health
+    expect(hpWorld.player.hp).toBe(150); // Respawn restores full health
     expect(gameOverCount).toBe(0);
 
-    // Enter Boss Fight (sector 1): absorbs Blade + Plasma (100 -> 66 -> 41 HP) without Game Over,
-    // then Shockwave Slam (60 dmg -> 0 HP) triggers BossGameOver and restarts Boss level cleanly at sector 0!
+    // Enter Boss Fight (sector 1): absorbs Blade + Plasma + Slam (150 -> 116 -> 91 -> 31 HP) without Game Over,
+    // then next Slam (60 dmg -> 0 HP) triggers BossGameOver and restarts Boss level cleanly at sector 0!
     hpWorld.currentSector = 1;
     hpWorld.player.takeDamage(34, 'ENFORCER BLADE');
     hpWorld.player.hurtInvulnTicks = 0;
     hpWorld.player.takeDamage(25, 'PLASMA BOLT');
-    expect(hpWorld.player.hp).toBe(41);
+    hpWorld.player.hurtInvulnTicks = 0;
+    hpWorld.player.takeDamage(60, 'SHOCKWAVE SLAM — JUMP OR GRAB!');
+    expect(hpWorld.player.hp).toBe(31);
     expect(gameOverCount).toBe(0);
 
     hpWorld.player.hurtInvulnTicks = 0;
@@ -500,6 +503,109 @@ describe('Enemies & Katana Combat', () => {
     expect(hpWorld.currentSector).toBe(0);
     expect(hpWorld.checkpoints[0].isReached).toBe(false);
     expect(hpWorld.player.posZ).toBe(10);
-    expect(hpWorld.player.hp).toBe(100);
+    expect(hpWorld.player.hp).toBe(150);
+  });
+
+  it('supports Laser Sniper, 3-Burst Turret, Boss Parry Riposte x2, and Suit Repair Pickups', () => {
+    const dt = 1 / 60;
+    const world = setupArenaWorld();
+    world.sectorSpawns = [{ sectorId: 0, posX: 0, posY: 0.1, posZ: 12, yaw: 0 }];
+    world.healthPickups.push({ id: 'hp_cell', posX: 0, posY: 1.0, posZ: 12, amount: 35, collected: false, respawnTicks: 3, cooldownTicks: 0 });
+
+    // 1. Suit Repair Pickup restores +35 HP when injured and regenerates deterministically after respawnTicks
+    world.player.posX = 0;
+    world.player.posY = 0.1;
+    world.player.posZ = 12;
+    world.player.takeDamage(80, 'TEST');
+    expect(world.player.hp).toBe(70);
+    world.snapshotPrev();
+    world.tick(makeFrame(BUTTONS.NONE, 1), dt);
+    expect(world.player.hp).toBe(105);
+    expect(world.healthPickups[0].collected).toBe(true);
+    // Advance 3 ticks -> node regenerates (collected = false), then next tick heals again cleanly!
+    for (let c = 0; c < 3; c++) {
+      world.snapshotPrev();
+      world.tick(makeFrame(BUTTONS.NONE, 2 + c), dt);
+    }
+    expect(world.healthPickups[0].collected).toBe(false);
+    world.snapshotPrev();
+    world.tick(makeFrame(BUTTONS.NONE, 5), dt);
+    expect(world.player.hp).toBe(140);
+    expect(world.healthPickups[0].collected).toBe(true);
+
+    // 2. Laser Sniper telegraphs 48 ticks then fires fast bolt; Turret fires 3-shot burst
+    world.enemies.addEnemy({ id: 'sn1', type: 'sniper', posX: -4, posY: 0, posZ: -12, yaw: 0, sectorId: 0, fireOffset: 0 });
+    world.enemies.addEnemy({ id: 'tu1', type: 'turret', posX: 4, posY: 0, posZ: -6, yaw: 0, sectorId: 0, fireOffset: 0 });
+    world.sectorTick = 65;
+
+    let maxSeenProj = 0;
+    for (let t = 2; t < 160; t++) {
+      world.snapshotPrev();
+      world.tick(makeFrame(BUTTONS.NONE, t), dt);
+      let activeCount = 0;
+      for (const p of world.enemies.projectiles) if (p.active) activeCount++;
+      if (activeCount > maxSeenProj) maxSeenProj = activeCount;
+    }
+    expect(maxSeenProj).toBeGreaterThanOrEqual(2);
+
+    // Both Sniper & Turret die in 1 katana slash
+    const sn = world.enemies.enemies[0];
+    const tu = world.enemies.enemies[1];
+    world.player.posX = sn.posX;
+    world.player.posZ = sn.posZ + 1.5;
+    world.player.slashRecoveryTimer = 0;
+    world.snapshotPrev();
+    world.tick(makeFrame(BUTTONS.SLASH, 200), dt);
+    expect(sn.state).toBe(EnemyState.Dead);
+
+    world.player.posX = tu.posX;
+    world.player.posZ = tu.posZ + 1.5;
+    world.player.slashRecoveryTimer = 0;
+    world.snapshotPrev();
+    world.tick(makeFrame(BUTTONS.NONE, 201), dt);
+    world.snapshotPrev();
+    world.tick(makeFrame(BUTTONS.SLASH, 202), dt);
+    expect(tu.state).toBe(EnemyState.Dead);
+
+    // 3. Boss Parry Riposte deals 2 Core damage when slashing staggered Boss in Recover (< 0 stateTicks)
+    const bossWorld = setupArenaWorld();
+    bossWorld.sectorTick = 65;
+    bossWorld.enemies.addEnemy({
+      id: 'boss_rip',
+      type: 'boss',
+      posX: 0,
+      posY: 0,
+      posZ: -6,
+      yaw: Math.PI,
+      sectorId: 0,
+      fireOffset: 0
+    });
+    const boss = bossWorld.enemies.enemies[0];
+    boss.state = EnemyState.Attack;
+    boss.attackKind = 0;
+    boss.stateTicks = 5;
+    bossWorld.player.posX = boss.posX;
+    bossWorld.player.posZ = boss.posZ + 2.0;
+    bossWorld.player.posY = 0;
+    bossWorld.player.blockHeldTicks = 4;
+    bossWorld.snapshotPrev();
+    bossWorld.tick(makeFrame(BUTTONS.DEFLECT, 300), dt);
+    expect(boss.hp).toBe(7);
+    expect(boss.state).toBe(EnemyState.Recover);
+    expect(boss.stateTicks).toBeLessThan(0);
+
+    let riposted = false;
+    EventBus.on('BossRiposte', () => { riposted = true; });
+    for (let t = 1; t <= 22; t++) {
+      bossWorld.snapshotPrev();
+      bossWorld.tick(makeFrame(BUTTONS.NONE, 300 + t), dt);
+    }
+    bossWorld.player.posX = boss.posX;
+    bossWorld.player.posZ = boss.posZ + 2.0;
+    bossWorld.player.slashRecoveryTimer = 0;
+    bossWorld.snapshotPrev();
+    bossWorld.tick(makeFrame(BUTTONS.SLASH, 325), dt);
+    expect(riposted).toBe(true);
+    expect(boss.hp).toBe(5); // 7 -> 5 (-2 Core damage from Riposte x2!)
   });
 });

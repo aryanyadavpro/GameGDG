@@ -161,11 +161,11 @@ export class Materials {
     metalness: 0.7
   });
 
-  // Gameplay Terrain Materials (Rule 04)
+  // Gameplay Terrain Materials (Rule 04 — Blood-Red Laser Hazards)
   public static readonly laserMagenta = new THREE.MeshBasicMaterial({
-    color: 0xff3090,
+    color: 0xb80812,
     transparent: true,
-    opacity: 0.9
+    opacity: 0.94
   });
 
   public static readonly grappleYellow = new THREE.MeshStandardMaterial({
@@ -257,6 +257,34 @@ export class Materials {
     emissive: 0xff4422,
     emissiveIntensity: 0.55,
     roughness: 0.75
+  });
+
+  public static readonly crumbWarning = new THREE.MeshStandardMaterial({
+    color: 0x5c1418,
+    emissive: 0xff2810,
+    emissiveIntensity: 1.85,
+    roughness: 0.45
+  });
+
+  public static readonly laserPreWarn = new THREE.MeshBasicMaterial({
+    color: 0x7d0409,
+    transparent: true,
+    opacity: 0.40
+  });
+
+  public static readonly windTunnelCyan = new THREE.MeshBasicMaterial({
+    color: 0x00f0ff,
+    transparent: true,
+    opacity: 0.38,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide
+  });
+
+  public static readonly healthPickupGreen = new THREE.MeshBasicMaterial({
+    color: 0x22ff9a,
+    transparent: true,
+    opacity: 0.92
   });
 
   // Katana Materials
@@ -428,6 +456,9 @@ export class Materials {
     depthWrite: false,
     side: THREE.DoubleSide
   });
+
+  public static readonly ghostRunnerCyan = Materials.createGhostMaterial(0x00f0ff);
+  public static readonly ghostRunnerGold = Materials.createGhostMaterial(0xe6ff00);
 
   // Ghost holographic runner shader
   public static createGhostMaterial(tintHex: number = 0x00f0ff): THREE.ShaderMaterial {

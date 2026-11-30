@@ -86,6 +86,12 @@ export class Hud {
         this.showBanner(`CORE BREACHED // ${p.hp}/${p.maxHp} REMAINING`, '#FF7A28', 1.25);
       }
     });
+    EventBus.on('BossRiposte', () => {
+      this.showBanner('RIPOSTE x2 // DOUBLE CORE BREACH!', '#00F0FF', 1.45);
+    });
+    EventBus.on('HealthPickedUp', (p) => {
+      this.showBanner(`+${p.amount} SUIT REPAIR // ${p.hp} HP`, '#22FF9A', 1.2);
+    });
     EventBus.on('BossDefeated', () => {
       this.showBanner('DREAD WARDEN DESTROYED // ENTER EXTRACTION PORTAL', '#00F0FF', 3.5);
     });
@@ -96,7 +102,7 @@ export class Hud {
       this.showBanner(`RESPAWN // ${p.cause}`, '#FF4088', 1.5);
     });
     EventBus.on('SectorCleared', (p) => {
-      this.showBanner(`CLEARED // ${p.time.toFixed(2)}s [RANK ${p.rank}] // PRESS [N] NEXT MAP OR [R] REPLAY`, '#00F0FF', 8.0);
+      this.showBanner(`SECTOR CLEARED // ${p.time.toFixed(2)}s [RANK ${p.rank}]`, '#00F0FF', 3.5);
     });
   }
 
@@ -181,7 +187,7 @@ export class Hud {
           <div id="hp-card" class="chamfer" style="background:rgba(8,14,24,0.72);border:1px solid rgba(0,240,255,0.55);padding:6px 12px;width:240px;">
             <div style="display:flex;justify-content:space-between;align-items:center;font-size:10px;font-weight:700;letter-spacing:0.12em;margin-bottom:5px;">
               <span style="color:var(--cyan);">HEALTH</span>
-              <span id="hud-hp-label" style="font-family:var(--font-mono);color:var(--cyan);">100 / 100</span>
+              <span id="hud-hp-label" style="font-family:var(--font-mono);color:var(--cyan);">150 / 150</span>
             </div>
             <div style="height:8px;background:rgba(18,28,44,0.92);border:1px solid rgba(0,240,255,0.28);width:100%;overflow:hidden;">
               <div id="hp-bar" style="height:100%;width:100%;background:var(--cyan);transition:width 0.12s ease-out;"></div>

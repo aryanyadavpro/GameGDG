@@ -5,7 +5,7 @@ import { SpatialGrid } from './Grid';
 import { Player } from './Player';
 import { PlayerState } from './PlayerStates';
 
-export type EnemyType = 'swordsman' | 'drone' | 'boss';
+export type EnemyType = 'swordsman' | 'drone' | 'sniper' | 'turret' | 'boss';
 
 export const enum EnemyState {
   Idle = 0,
@@ -49,6 +49,7 @@ export interface EnemyEntity {
   stateTicks: number;
   lungeDirX: number;
   lungeDirZ: number;
+  aimY: number;
   didHitPlayerThisAttack: boolean;
   hp: number;
   maxHp: number;
@@ -103,6 +104,7 @@ export class EnemyManager {
   private readonly bossDefeatPayload = { id: '', posX: 0, posY: 0, posZ: 0 };
   private readonly bossTelPayload = { kind: 0 };
   private readonly shockSlamPayload = { posX: 0, posY: 0, posZ: 0 };
+  private readonly ripostePayload = { dmg: 2 };
 
   constructor() {
     for (let i = 0; i < MAX_PROJECTILES; i++) {
@@ -158,6 +160,7 @@ export class EnemyManager {
       stateTicks: 0,
       lungeDirX: 0,
       lungeDirZ: -1,
+      aimY: 0,
       didHitPlayerThisAttack: false,
       hp: maxHp,
       maxHp,
@@ -189,6 +192,7 @@ export class EnemyManager {
         e.stateTicks = 0;
         e.lungeDirX = 0;
         e.lungeDirZ = -1;
+        e.aimY = 0;
         e.didHitPlayerThisAttack = false;
         e.hp = e.maxHp;
         e.hurtCooldownTicks = 0;
@@ -273,7 +277,7 @@ export class EnemyManager {
       if (e.state === EnemyState.Dead) continue;
       if (e.hurtCooldownTicks > 0) e.hurtCooldownTicks--;
 
-      const enemyChestY = e.posY + (e.type === 'drone' ? 0.0 : e.type === 'boss' ? 1.85 : 1.15);
+      const enemyChestY = e.posY + (e.type === 'drone' ? 0.0 : e.type === 'boss' ? 1.85 : e.type === 'turret' ? 0.85 : 1.15);
       const dx = player.posX - e.posX;
       const dy = (player.posY + 1.0) - enemyChestY;
       const dz = player.posZ - e.posZ;
@@ -319,6 +323,10 @@ export class EnemyManager {
         this.tickSwordsman(e, dt, player, dx, dy, dz, dist2D, dist3D, grid);
       } else if (e.type === 'boss') {
         this.tickBoss(e, dt, player, dx, dy, dz, dist2D, dist3D, grid);
+      } else if (e.type === 'sniper') {
+        this.tickSniper(e, sectorTick, player, playerEyeY, dx, dz, dist3D, grid);
+      } else if (e.type === 'turret') {
+        this.tickTurret(e, sectorTick, player, playerEyeY, dx, dz, dist3D, grid);
       } else {
         this.tickDrone(e, sectorTick, player, playerEyeY, dx, dz, dist3D, grid);
       }
@@ -393,7 +401,7 @@ export class EnemyManager {
         for (let ei = 0; ei < this.enemies.length; ei++) {
           const e = this.enemies[ei];
           if (e.state === EnemyState.Dead) continue;
-          const chestY = e.posY + (e.type === 'drone' ? 0.0 : e.type === 'boss' ? 2.0 : 1.0);
+          const chestY = e.posY + (e.type === 'drone' ? 0.0 : e.type === 'boss' ? 2.0 : e.type === 'turret' ? 0.85 : 1.0);
           const hitRadius = e.type === 'boss' ? 1.95 : 1.15;
           const edx = p.posX - e.posX;
           const edy = p.posY - chestY;
@@ -606,6 +614,164 @@ export class EnemyManager {
 
       case EnemyState.Recover: {
         if (e.stateTicks >= 42) {
+          e.state = EnemyState.Alert;
+          e.stateTicks = 0;
+        }
+        break;
+      }
+    }
+  }
+
+  private tickSniper(
+    e: EnemyEntity,
+    sectorTick: number,
+    player: Player,
+    playerEyeY: number,
+    dx: number,
+    dz: number,
+    dist3D: number,
+    grid: SpatialGrid
+  ): void {
+    const muzzleY = e.posY + 1.35;
+    const canSee = dist3D <= 42.0 && !grid.isLineBlocked(e.posX, muzzleY, e.posZ, player.posX, playerEyeY, player.posZ);
+
+    switch (e.state) {
+      case EnemyState.Idle: {
+        if (canSee) {
+          e.state = EnemyState.Alert;
+          e.stateTicks = 0;
+        }
+        break;
+      }
+
+      case EnemyState.Alert: {
+        e.yaw = MathUtil.atan2(-dx, -dz);
+        if (!canSee) {
+          e.state = EnemyState.Idle;
+          e.stateTicks = 0;
+          break;
+        }
+        if (((sectorTick + e.fireOffset) % 150) === 0 || e.stateTicks >= 50) {
+          e.state = EnemyState.Telegraph;
+          e.stateTicks = 0;
+        }
+        break;
+      }
+
+      case EnemyState.Telegraph: {
+        // Track player during first 34 ticks, then freeze laser beam lock for final 14 ticks so dashes dodge fairly
+        if (e.stateTicks <= 34) {
+          const ty = (player.posY + 1.15) - muzzleY;
+          const len = Math.max(0.1, MathUtil.len3D(dx, ty, dz));
+          e.lungeDirX = dx / len;
+          e.aimY = ty / len;
+          e.lungeDirZ = dz / len;
+          e.yaw = MathUtil.atan2(-dx, -dz);
+        }
+
+        if (e.stateTicks >= 48) {
+          e.state = EnemyState.Attack;
+          e.stateTicks = 0;
+          const speed = 22.5;
+          this.spawnProjectile(
+            e.posX + e.lungeDirX * 0.9,
+            muzzleY + e.aimY * 0.9,
+            e.posZ + e.lungeDirZ * 0.9,
+            e.lungeDirX * speed,
+            e.aimY * speed,
+            e.lungeDirZ * speed
+          );
+        }
+        break;
+      }
+
+      case EnemyState.Attack: {
+        if (e.stateTicks >= 8) {
+          e.state = EnemyState.Recover;
+          e.stateTicks = 0;
+        }
+        break;
+      }
+
+      case EnemyState.Recover: {
+        if (e.stateTicks >= 65) {
+          e.state = EnemyState.Alert;
+          e.stateTicks = 0;
+        }
+        break;
+      }
+    }
+  }
+
+  private tickTurret(
+    e: EnemyEntity,
+    sectorTick: number,
+    player: Player,
+    playerEyeY: number,
+    dx: number,
+    dz: number,
+    dist3D: number,
+    grid: SpatialGrid
+  ): void {
+    const muzzleY = e.posY + 0.95;
+    const canSee = dist3D <= 24.0 && !grid.isLineBlocked(e.posX, muzzleY, e.posZ, player.posX, playerEyeY, player.posZ);
+
+    switch (e.state) {
+      case EnemyState.Idle: {
+        if (canSee) {
+          e.state = EnemyState.Alert;
+          e.stateTicks = 0;
+        }
+        break;
+      }
+
+      case EnemyState.Alert: {
+        e.yaw = MathUtil.atan2(-dx, -dz);
+        if (!canSee) {
+          e.state = EnemyState.Idle;
+          e.stateTicks = 0;
+          break;
+        }
+        if (((sectorTick + e.fireOffset) % 135) === 0 || e.stateTicks >= 45) {
+          e.state = EnemyState.Telegraph;
+          e.stateTicks = 0;
+        }
+        break;
+      }
+
+      case EnemyState.Telegraph: {
+        e.yaw = MathUtil.atan2(-dx, -dz);
+        if (e.stateTicks >= 36) {
+          e.state = EnemyState.Attack;
+          e.stateTicks = 0;
+        }
+        break;
+      }
+
+      case EnemyState.Attack: {
+        e.yaw = MathUtil.atan2(-dx, -dz);
+        if ((e.stateTicks === 1 || e.stateTicks === 9 || e.stateTicks === 17) && dist3D > 0.1 && dist3D <= 27.0) {
+          const boltSpeed = 13.5;
+          const ty = (player.posY + 1.1) - muzzleY;
+          const len = MathUtil.len3D(dx, ty, dz);
+          this.spawnProjectile(
+            e.posX + (dx / len) * 0.95,
+            muzzleY,
+            e.posZ + (dz / len) * 0.95,
+            (dx / len) * boltSpeed,
+            (ty / len) * boltSpeed,
+            (dz / len) * boltSpeed
+          );
+        }
+        if (e.stateTicks >= 20) {
+          e.state = EnemyState.Recover;
+          e.stateTicks = 0;
+        }
+        break;
+      }
+
+      case EnemyState.Recover: {
+        if (e.stateTicks >= 68) {
           e.state = EnemyState.Alert;
           e.stateTicks = 0;
         }
@@ -881,8 +1047,15 @@ export class EnemyManager {
     }
 
     if (e.hurtCooldownTicks > 0) return false;
-    e.hurtCooldownTicks = 34;
-    e.hp = Math.max(0, e.hp - 1);
+    const isRiposte = !wasParry && e.state === EnemyState.Recover && e.stateTicks < 0;
+    const dmg = isRiposte ? 2 : 1;
+    e.hurtCooldownTicks = wasParry ? 18 : 34;
+    e.hp = Math.max(0, e.hp - dmg);
+
+    if (isRiposte) {
+      this.ripostePayload.dmg = dmg;
+      EventBus.emit('BossRiposte', this.ripostePayload);
+    }
 
     this.bossDmgPayload.id = e.id;
     this.bossDmgPayload.hp = e.hp;
@@ -904,7 +1077,7 @@ export class EnemyManager {
       return true;
     }
 
-    // Hyper-armor poise: ONLY Parry / Bolt Reflection interrupts active Boss Telegraph or Attack!
+    // Hyper-armor poise: Parry stuns Hel-Warden wide open for a follow-up x2 Katana Riposte!
     if (wasParry) {
       e.posY = e.spawnY;
       this.deflectPayload.posX = e.posX;
@@ -912,9 +1085,11 @@ export class EnemyManager {
       this.deflectPayload.posZ = e.posZ;
       EventBus.emit('DeflectTriggered', this.deflectPayload);
       e.state = EnemyState.Recover;
-      e.stateTicks = -34;
+      e.stateTicks = -54;
     } else if (e.state === EnemyState.Idle || e.state === EnemyState.Alert) {
       e.state = EnemyState.Recover;
+      e.stateTicks = 0;
+    } else if (isRiposte) {
       e.stateTicks = 0;
     }
     return false;

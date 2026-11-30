@@ -14,6 +14,9 @@ export class AudioEngine {
   private isMusicPlaying = false;
   private isMusicMuted = false;
   private isNarrationDucked = false;
+  private musicVolumeScale = 0.85;
+  private sfxVolumeScale = 0.85;
+  private narrationEnabled = true;
   private musicInterval: any = null;
   private cachedDeepVoice: SpeechSynthesisVoice | null = null;
   private activeUtterance: SpeechSynthesisUtterance | null = null;
@@ -77,10 +80,10 @@ export class AudioEngine {
     this.musicFilter.Q.value = 0.7;
 
     this.musicGain = this.ctx.createGain();
-    this.musicGain.gain.value = 0.24;
+    this.musicGain.gain.value = this.isMusicMuted ? 0 : 0.24 * this.musicVolumeScale;
 
     this.sfxGain = this.ctx.createGain();
-    this.sfxGain.gain.value = 0.56;
+    this.sfxGain.gain.value = 0.56 * this.sfxVolumeScale;
 
     this.sfxGain.connect(this.filterNode);
     this.musicFilter.connect(this.musicGain);
@@ -116,6 +119,8 @@ export class AudioEngine {
     EventBus.on('SlideStarted', () => this.playSlide());
     EventBus.on('GrappleAttached', () => this.playGrapple());
     EventBus.on('PlayerDamaged', () => this.playDamageHit());
+    EventBus.on('HealthPickedUp', () => this.playHealthPickup());
+    EventBus.on('BossRiposte', () => this.playBossRiposte());
     EventBus.on('PlayerDied', () => this.playDeath());
     EventBus.on('CheckpointReached', () => this.playCheckpoint());
     EventBus.on('SectorCleared', () => this.playVictory());
@@ -445,6 +450,40 @@ export class AudioEngine {
     }
   }
 
+  public playHealthPickup(): void {
+    if (!this.ctx || !this.sfxGain) return;
+    const notes = [587.33, 880.0];
+    const t = this.ctx.currentTime;
+    for (let i = 0; i < notes.length; i++) {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(notes[i], t + i * 0.06);
+      gain.gain.setValueAtTime(0.32, t + i * 0.06);
+      gain.gain.exponentialRampToValueAtTime(0.01, t + i * 0.06 + 0.24);
+      osc.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(t + i * 0.06);
+      osc.stop(t + i * 0.06 + 0.25);
+    }
+  }
+
+  public playBossRiposte(): void {
+    if (!this.ctx || !this.sfxGain) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(680, t);
+    osc.frequency.exponentialRampToValueAtTime(110, t + 0.26);
+    gain.gain.setValueAtTime(0.65, t);
+    gain.gain.exponentialRampToValueAtTime(0.01, t + 0.28);
+    osc.connect(gain);
+    gain.connect(this.sfxGain);
+    osc.start(t);
+    osc.stop(t + 0.29);
+  }
+
   public setSlowmo(active: boolean): void {
     if (!this.filterNode || !this.ctx) return;
     const t = this.ctx.currentTime;
@@ -455,10 +494,34 @@ export class AudioEngine {
     }
   }
 
+  public setVolumes(musicVol: number, sfxVol: number): void {
+    this.musicVolumeScale = Math.max(0, Math.min(1, musicVol));
+    this.sfxVolumeScale = Math.max(0, Math.min(1, sfxVol));
+    this.applyMusicVolume();
+    if (this.ctx && this.sfxGain) {
+      this.sfxGain.gain.setTargetAtTime(0.56 * this.sfxVolumeScale, this.ctx.currentTime, 0.05);
+    }
+  }
+
+  public setNarrationEnabled(enabled: boolean): void {
+    this.narrationEnabled = enabled;
+    if (!enabled) {
+      this.stopNarration();
+    }
+  }
+
+  public updateDynamicMix(speed: number, isBossPhase2: boolean): void {
+    if (!this.ctx || !this.musicFilter) return;
+    const speedFactor = Math.max(0, Math.min(1, (speed - 10.0) / 22.0));
+    const targetHz = 250 + speedFactor * 160 + (isBossPhase2 ? 90 : 0);
+    this.musicFilter.frequency.setTargetAtTime(targetHz, this.ctx.currentTime, 0.25);
+  }
+
   private applyMusicVolume(): void {
     if (!this.ctx || !this.musicGain) return;
     const t = this.ctx.currentTime;
-    const target = this.isMusicMuted ? 0.0 : this.isNarrationDucked ? 0.07 : 0.24;
+    const base = this.isNarrationDucked ? 0.07 : 0.24;
+    const target = this.isMusicMuted ? 0.0 : base * this.musicVolumeScale;
     this.musicGain.gain.cancelScheduledValues(t);
     this.musicGain.gain.setTargetAtTime(target, t, 0.25);
   }
@@ -480,6 +543,12 @@ export class AudioEngine {
     this.clearPhraseTimers();
     this.narrationToken++;
     const token = this.narrationToken;
+    if (!this.narrationEnabled) {
+      this.isNarrationDucked = false;
+      this.applyMusicVolume();
+      EventBus.emit('NarrationFinished', this.narrationFinishedPayload);
+      return;
+    }
     this.isNarrationDucked = true;
     this.applyMusicVolume();
 

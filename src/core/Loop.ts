@@ -8,10 +8,12 @@ import { LevelBuilder } from '../render/LevelBuilder';
 import { Hud } from '../ui/hud/Hud';
 import { TutorialSystem } from '../ui/tutorial/Tutorial';
 import { StoryCinematic } from '../render/StoryCinematic';
+import { AudioEngine } from '../audio/AudioEngine';
 
 export class GameLoop {
   public static readonly DT = 1.0 / 60.0;
   private readonly maxFrameTime = 0.1;
+  public isPaused = false;
 
   private world: World;
   private input: InputSampler;
@@ -23,6 +25,7 @@ export class GameLoop {
   private hud: Hud;
   private tutorial: TutorialSystem;
   private story?: StoryCinematic;
+  private audio?: AudioEngine;
   private onFramePerf?: (frameMs: number, simMs: number) => void;
 
   private isRunning = false;
@@ -40,7 +43,8 @@ export class GameLoop {
     hud: Hud,
     tutorial: TutorialSystem,
     onFramePerf?: (frameMs: number, simMs: number) => void,
-    story?: StoryCinematic
+    story?: StoryCinematic,
+    audio?: AudioEngine
   ) {
     this.world = world;
     this.input = input;
@@ -53,6 +57,7 @@ export class GameLoop {
     this.tutorial = tutorial;
     this.onFramePerf = onFramePerf;
     this.story = story;
+    this.audio = audio;
   }
 
   public start(): void {
@@ -90,6 +95,13 @@ export class GameLoop {
       return;
     }
 
+    if (this.isPaused) {
+      this.accumulator = 0;
+      this.renderer.setSpeedFactor(0);
+      this.renderer.render(this.camera.camera, frameTime);
+      return;
+    }
+
     // Slow-mo scales the accumulator rate, NEVER dt!
     this.accumulator += frameTime * this.world.timeScale;
 
@@ -105,13 +117,20 @@ export class GameLoop {
     const simMs = performance.now() - simStart;
 
     const alpha = this.accumulator / GameLoop.DT;
+    const playerSpeed = Math.hypot(this.world.player.velX, this.world.player.velY, this.world.player.velZ);
+    const activeBoss = this.world.enemies.getActiveBoss();
+    const isBossPhase2 = activeBoss !== null && activeBoss.hp > 0 && activeBoss.hp <= 4 && this.world.isInBossFight();
 
     this.camera.update(this.world.player, alpha, this.look, frameTime);
     if (!this.camera.isInHitStop) {
       this.katana.update(frameTime * this.world.timeScale, this.world.player, this.look);
     }
     this.levelBuilder.update(this.world, alpha, frameTime * this.world.timeScale);
+    this.renderer.setSpeedFactor(playerSpeed);
     this.renderer.render(this.camera.camera, frameTime);
+    if (this.audio) {
+      this.audio.updateDynamicMix(playerSpeed, isBossPhase2);
+    }
 
     this.hud.flush(this.world, frameTime, this.camera.camera);
     this.tutorial.update(this.world);

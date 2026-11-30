@@ -9,7 +9,9 @@ export interface GameEvents {
   PlayerDamaged: { hp: number; maxHp: number; cause: string };
   PlayerSpawned: { sectorId: number; yaw: number };
   CheckpointReached: { sectorId: number; splitTime: number };
-  SectorCleared: { sectorId: number; time: number; rank: string };
+  SectorCleared: { sectorId: number; time: number; rank: string; score: number; flowPct: number; deaths: number };
+  HealthPickedUp: { amount: number; hp: number };
+  BossRiposte: { dmg: number };
   JumpStarted: { isWallJump: boolean };
   DashStarted: { duration: number };
   DashEnded: Record<string, never>;
