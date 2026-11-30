@@ -5,7 +5,7 @@ import { SpatialGrid } from './Grid';
 import { Player } from './Player';
 import { PlayerState } from './PlayerStates';
 
-export type EnemyType = 'swordsman' | 'drone';
+export type EnemyType = 'swordsman' | 'drone' | 'boss';
 
 export const enum EnemyState {
   Idle = 0,
@@ -50,6 +50,10 @@ export interface EnemyEntity {
   lungeDirX: number;
   lungeDirZ: number;
   didHitPlayerThisAttack: boolean;
+  hp: number;
+  maxHp: number;
+  hurtCooldownTicks: number;
+  attackKind: number;
 }
 
 export interface Projectile {
@@ -70,6 +74,8 @@ export interface Projectile {
 const MAX_PROJECTILES = 64;
 // cos(50 deg) = 0.6427876 for 100-degree slash arc
 const SLASH_COS_HALF_ARC = 0.6428;
+const BOSS_FAN_ANGLES = [-0.28, 0, 0.28];
+const BOSS_WAVE_ANGLES = [-0.46, -0.23, 0, 0.23, 0.46];
 
 export class EnemyManager {
   public readonly enemies: EnemyEntity[] = [];
@@ -86,6 +92,9 @@ export class EnemyManager {
   };
   private readonly deflectPayload = { posX: 0, posY: 0, posZ: 0 };
   private readonly clashPayload = { posX: 0, posY: 0, posZ: 0 };
+  private readonly bossDmgPayload = { id: '', hp: 0, maxHp: 0, posX: 0, posY: 0, posZ: 0 };
+  private readonly bossDefeatPayload = { id: '', posX: 0, posY: 0, posZ: 0 };
+  private readonly bossTelPayload = { kind: 0 };
 
   constructor() {
     for (let i = 0; i < MAX_PROJECTILES; i++) {
@@ -119,6 +128,7 @@ export class EnemyManager {
 
   public addEnemy(spec: EnemySpec): void {
     const idx = this.enemies.length;
+    const maxHp = spec.type === 'boss' ? 4 : 1;
     this.enemies.push({
       index: idx,
       id: spec.id,
@@ -140,7 +150,11 @@ export class EnemyManager {
       stateTicks: 0,
       lungeDirX: 0,
       lungeDirZ: -1,
-      didHitPlayerThisAttack: false
+      didHitPlayerThisAttack: false,
+      hp: maxHp,
+      maxHp,
+      hurtCooldownTicks: 0,
+      attackKind: 0
     });
   }
 
@@ -161,8 +175,29 @@ export class EnemyManager {
         e.lungeDirX = 0;
         e.lungeDirZ = -1;
         e.didHitPlayerThisAttack = false;
+        e.hp = e.maxHp;
+        e.hurtCooldownTicks = 0;
+        e.attackKind = 0;
       }
     }
+  }
+
+  public getActiveBoss(): EnemyEntity | null {
+    for (let i = 0; i < this.enemies.length; i++) {
+      if (this.enemies[i].type === 'boss') {
+        return this.enemies[i];
+      }
+    }
+    return null;
+  }
+
+  public isArenaClear(): boolean {
+    for (let i = 0; i < this.enemies.length; i++) {
+      if (this.enemies[i].type === 'boss' && this.enemies[i].state !== EnemyState.Dead) {
+        return false;
+      }
+    }
+    return true;
   }
 
   public snapshotPrev(): void {
@@ -214,35 +249,42 @@ export class EnemyManager {
     for (let i = 0; i < this.enemies.length; i++) {
       const e = this.enemies[i];
       if (e.state === EnemyState.Dead) continue;
+      if (e.hurtCooldownTicks > 0) e.hurtCooldownTicks--;
 
-      const enemyChestY = e.posY + (e.type === 'drone' ? 0.0 : 1.15);
+      const enemyChestY = e.posY + (e.type === 'drone' ? 0.0 : e.type === 'boss' ? 1.85 : 1.15);
       const dx = player.posX - e.posX;
       const dy = (player.posY + 1.0) - enemyChestY;
       const dz = player.posZ - e.posZ;
       const dist2D = MathUtil.len2D(dx, dz);
       const dist3D = MathUtil.len3D(dx, dy, dz);
+      const isBoss = e.type === 'boss';
 
       // A. Check Dash-Slash (player dashing directly through enemy)
-      if (isDashing && dist2D < 1.55 && Math.abs((player.posY + 0.9) - enemyChestY) < 1.6) {
-        this.killEnemy(e, false);
-        continue;
+      const dashReach = isBoss ? 2.2 : 1.55;
+      const dashYReach = isBoss ? 2.5 : 1.6;
+      if (isDashing && dist2D < dashReach && Math.abs((player.posY + 0.9) - enemyChestY) < dashYReach) {
+        if (this.damageEnemy(e, false)) continue;
       }
 
-      // B. Check Player Katana Slash (2.2m reach, 100-deg cone; extended 3.0m for parry clash!)
+      // B. Check Player Katana Slash (2.2m reach, 100-deg cone; extended for parry & Colossus Boss)
       if (isSlashing) {
         const invDist = dist2D > 0.001 ? 1.0 / dist2D : 0;
         const toEnemyX = -dx * invDist;
         const toEnemyZ = -dz * invDist;
         const dotFwd = toEnemyX * flatFwdX + toEnemyZ * flatFwdZ;
         const isParryWindow =
-          e.type === 'swordsman' &&
+          (e.type === 'swordsman' || (isBoss && e.attackKind === 0)) &&
           isDeflecting &&
           ((e.state === EnemyState.Telegraph && e.stateTicks >= 18) || e.state === EnemyState.Attack);
-        const maxReach = isParryWindow ? Config.slashReach + 0.85 : Config.slashReach + 0.35;
+        const maxReach = isBoss
+          ? Config.slashReach + 1.15
+          : isParryWindow
+            ? Config.slashReach + 0.85
+            : Config.slashReach + 0.35;
+        const maxYDiff = isBoss ? 2.75 : 2.1;
 
-        if (dist2D <= maxReach && Math.abs((player.posY + 1.0) - enemyChestY) <= 2.1 && (dist2D < 0.9 || dotFwd >= SLASH_COS_HALF_ARC)) {
-          this.killEnemy(e, isParryWindow);
-          continue;
+        if (dist2D <= maxReach && Math.abs((player.posY + 1.0) - enemyChestY) <= maxYDiff && (dist2D < (isBoss ? 1.5 : 0.9) || dotFwd >= SLASH_COS_HALF_ARC)) {
+          if (this.damageEnemy(e, isParryWindow)) continue;
         }
       }
 
@@ -253,6 +295,8 @@ export class EnemyManager {
 
       if (e.type === 'swordsman') {
         this.tickSwordsman(e, dt, player, dx, dy, dz, dist2D, dist3D, grid);
+      } else if (e.type === 'boss') {
+        this.tickBoss(e, dt, player, dx, dy, dz, dist2D, dist3D, grid);
       } else {
         this.tickDrone(e, sectorTick, player, playerEyeY, dx, dz, dist3D, grid);
       }
@@ -323,17 +367,18 @@ export class EnemyManager {
           return;
         }
       } else {
-        // Player-deflected bolt: kill any enemy it touches
+        // Player-deflected bolt: damage or kill any enemy it touches
         for (let ei = 0; ei < this.enemies.length; ei++) {
           const e = this.enemies[ei];
           if (e.state === EnemyState.Dead) continue;
-          const chestY = e.posY + (e.type === 'drone' ? 0.0 : 1.0);
+          const chestY = e.posY + (e.type === 'drone' ? 0.0 : e.type === 'boss' ? 2.0 : 1.0);
+          const hitRadius = e.type === 'boss' ? 1.95 : 1.15;
           const edx = p.posX - e.posX;
           const edy = p.posY - chestY;
           const edz = p.posZ - e.posZ;
-          if (MathUtil.len3D(edx, edy, edz) < 1.15) {
+          if (MathUtil.len3D(edx, edy, edz) < hitRadius) {
             p.active = false;
-            this.killEnemy(e, true);
+            this.damageEnemy(e, true);
             break;
           }
         }
@@ -582,18 +627,228 @@ export class EnemyManager {
     return false;
   }
 
+  private tickBoss(
+    e: EnemyEntity,
+    dt: number,
+    player: Player,
+    dx: number,
+    dy: number,
+    dz: number,
+    dist2D: number,
+    dist3D: number,
+    grid: SpatialGrid
+  ): void {
+    const canSee = dist3D <= 40.0 && Math.abs(dy) <= 12.0;
+
+    switch (e.state) {
+      case EnemyState.Idle: {
+        if (canSee && dist2D <= 32.0) {
+          e.state = EnemyState.Alert;
+          e.stateTicks = 0;
+        }
+        break;
+      }
+
+      case EnemyState.Alert: {
+        if (dist2D > 0.05) {
+          e.yaw = MathUtil.atan2(-dx, -dz);
+        }
+
+        // Advance inexorably toward player while keeping safe footing inside the Crucible
+        if (dist2D > 4.2 && dist2D < 36.0) {
+          const moveSpeed = 4.6;
+          const nx = e.posX + (dx / dist2D) * moveSpeed * dt;
+          const nz = e.posZ + (dz / dist2D) * moveSpeed * dt;
+          if (this.canStandAt(nx, e.posY, nz, grid) && !grid.isLineBlocked(e.posX, e.posY + 1.5, e.posZ, nx, e.posY + 1.5, nz)) {
+            e.posX = nx;
+            e.posZ = nz;
+          }
+        }
+
+        if (e.stateTicks >= 34) {
+          e.attackKind = (e.attackKind + 1) % 3;
+          if (e.attackKind === 0 && dist2D > 9.5) {
+            e.attackKind = 1; // Out of lunge range -> unleash plasma siege cannon fan
+          }
+          e.state = EnemyState.Telegraph;
+          e.stateTicks = 0;
+          e.didHitPlayerThisAttack = false;
+          if (dist2D > 0.05) {
+            e.lungeDirX = dx / dist2D;
+            e.lungeDirZ = dz / dist2D;
+            e.yaw = MathUtil.atan2(-dx, -dz);
+          }
+          this.bossTelPayload.kind = e.attackKind;
+          EventBus.emit('BossAttackTelegraph', this.bossTelPayload);
+        }
+        break;
+      }
+
+      case EnemyState.Telegraph: {
+        const trackLimit = e.attackKind === 0 ? 20 : 28;
+        if (e.stateTicks < trackLimit && dist2D > 0.05) {
+          e.lungeDirX = dx / dist2D;
+          e.lungeDirZ = dz / dist2D;
+          e.yaw = MathUtil.atan2(-dx, -dz);
+        }
+
+        const telDuration = e.attackKind === 0 ? 34 : e.attackKind === 1 ? 40 : 44;
+        if (e.stateTicks >= telDuration) {
+          e.state = EnemyState.Attack;
+          e.stateTicks = 0;
+          e.didHitPlayerThisAttack = false;
+
+          if (e.attackKind === 1 && dist2D > 0.1) {
+            // 3-bolt plasma fan from forearm siege cannon
+            const ty = (player.posY + 1.15) - (e.posY + 2.1);
+            const len = MathUtil.len3D(dx, ty, dz);
+            const vy = (ty / len) * 12.5;
+            const horizLen = Math.max(0.05, dist2D);
+            const baseX = dx / horizLen;
+            const baseZ = dz / horizLen;
+            const horizSpeed = (horizLen / len) * 12.5;
+
+            for (let a = 0; a < BOSS_FAN_ANGLES.length; a++) {
+              const ang = BOSS_FAN_ANGLES[a];
+              const s = MathUtil.sin(ang);
+              const c = MathUtil.cos(ang);
+              const vx = (baseX * c - baseZ * s) * horizSpeed;
+              const vz = (baseX * s + baseZ * c) * horizSpeed;
+              this.spawnProjectile(e.posX + baseX * 1.4, e.posY + 2.1, e.posZ + baseZ * 1.4, vx, vy, vz);
+            }
+          } else if (e.attackKind === 2 && dist2D > 0.1) {
+            // 5-bolt ground thermal shockwave slam (jump over, dash through, or parry!)
+            const baseX = e.lungeDirX;
+            const baseZ = e.lungeDirZ;
+            const waveSpeed = 10.8;
+            for (let a = 0; a < BOSS_WAVE_ANGLES.length; a++) {
+              const ang = BOSS_WAVE_ANGLES[a];
+              const s = MathUtil.sin(ang);
+              const c = MathUtil.cos(ang);
+              const vx = (baseX * c - baseZ * s) * waveSpeed;
+              const vz = (baseX * s + baseZ * c) * waveSpeed;
+              this.spawnProjectile(e.posX + baseX * 1.5, e.posY + 0.72, e.posZ + baseZ * 1.5, vx, 0, vz);
+            }
+          }
+        }
+        break;
+      }
+
+      case EnemyState.Attack: {
+        if (e.attackKind === 0) {
+          // Heavy thermal halberd forward cleave lunge
+          if (e.stateTicks <= 12) {
+            const lungeSpeed = dist2D > 2.6 ? 15.5 : 5.5;
+            const nx = e.posX + e.lungeDirX * lungeSpeed * dt;
+            const nz = e.posZ + e.lungeDirZ * lungeSpeed * dt;
+            if (this.canStandAt(nx, e.posY, nz, grid) && !grid.isLineBlocked(e.posX, e.posY + 1.5, e.posZ, nx, e.posY + 1.5, nz)) {
+              e.posX = nx;
+              e.posZ = nz;
+            }
+          }
+
+          if (!e.didHitPlayerThisAttack && e.stateTicks >= 4 && e.stateTicks <= 13) {
+            const curDx = player.posX - e.posX;
+            const curDz = player.posZ - e.posZ;
+            const curDist = MathUtil.len2D(curDx, curDz);
+            if (curDist <= 3.15 && Math.abs(player.posY - e.posY) <= 2.4) {
+              e.didHitPlayerThisAttack = true;
+              if (player.isBlocking) {
+                if (player.blockHeldTicks <= 18) {
+                  // Timed LMB Parry breaks an Armor Core & staggers the Colossus!
+                  this.damageEnemy(e, true);
+                  return;
+                }
+                e.state = EnemyState.Recover;
+                e.stateTicks = -16;
+                this.clashPayload.posX = (player.posX + e.posX) * 0.5;
+                this.clashPayload.posY = player.posY + 1.4;
+                this.clashPayload.posZ = (player.posZ + e.posZ) * 0.5;
+                EventBus.emit('BlockClashed', this.clashPayload);
+                return;
+              }
+              player.die('WARDEN HALBERD');
+              return;
+            }
+          }
+
+          if (e.stateTicks >= 18) {
+            e.state = EnemyState.Recover;
+            e.stateTicks = 0;
+          }
+        } else {
+          if (e.stateTicks >= 12) {
+            e.state = EnemyState.Recover;
+            e.stateTicks = 0;
+          }
+        }
+        break;
+      }
+
+      case EnemyState.Recover: {
+        if (e.stateTicks >= 50) {
+          e.state = EnemyState.Alert;
+          e.stateTicks = 0;
+        }
+        break;
+      }
+    }
+  }
+
+  private damageEnemy(e: EnemyEntity, wasParry: boolean): boolean {
+    if (e.type !== 'boss') {
+      this.killEnemy(e, wasParry);
+      return true;
+    }
+
+    if (e.hurtCooldownTicks > 0) return false;
+    e.hurtCooldownTicks = 24;
+    e.hp = Math.max(0, e.hp - 1);
+
+    this.bossDmgPayload.id = e.id;
+    this.bossDmgPayload.hp = e.hp;
+    this.bossDmgPayload.maxHp = e.maxHp;
+    this.bossDmgPayload.posX = e.posX;
+    this.bossDmgPayload.posY = e.posY + 2.2;
+    this.bossDmgPayload.posZ = e.posZ;
+    EventBus.emit('BossDamaged', this.bossDmgPayload);
+
+    if (e.hp <= 0) {
+      this.killEnemy(e, wasParry);
+      this.bossDefeatPayload.id = e.id;
+      this.bossDefeatPayload.posX = e.posX;
+      this.bossDefeatPayload.posY = e.posY + 2.2;
+      this.bossDefeatPayload.posZ = e.posZ;
+      EventBus.emit('BossDefeated', this.bossDefeatPayload);
+      return true;
+    }
+
+    if (wasParry) {
+      this.deflectPayload.posX = e.posX;
+      this.deflectPayload.posY = e.posY + 2.0;
+      this.deflectPayload.posZ = e.posZ;
+      EventBus.emit('DeflectTriggered', this.deflectPayload);
+      e.state = EnemyState.Recover;
+      e.stateTicks = -30;
+    } else if (e.state !== EnemyState.Recover) {
+      e.state = EnemyState.Recover;
+      e.stateTicks = 0;
+    }
+    return false;
+  }
+
   private killEnemy(e: EnemyEntity, wasParry: boolean): void {
     e.state = EnemyState.Dead;
     if (wasParry) {
       this.deflectPayload.posX = e.posX;
-      this.deflectPayload.posY = e.posY + 1.1;
+      this.deflectPayload.posY = e.posY + (e.type === 'boss' ? 2.0 : 1.1);
       this.deflectPayload.posZ = e.posZ;
       EventBus.emit('DeflectTriggered', this.deflectPayload);
     }
     this.killPayload.id = e.id;
     this.killPayload.type = e.type;
     this.killPayload.posX = e.posX;
-    this.killPayload.posY = e.posY + (e.type === 'drone' ? 0.0 : 1.1);
+    this.killPayload.posY = e.posY + (e.type === 'drone' ? 0.0 : e.type === 'boss' ? 2.2 : 1.1);
     this.killPayload.posZ = e.posZ;
     this.killPayload.wasParry = wasParry;
     EventBus.emit('EnemyKilled', this.killPayload);

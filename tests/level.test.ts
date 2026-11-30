@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { World } from '../src/sim/World';
-import { LEVELS, buildLevel, buildNeonArcology } from '../src/levels/levels';
+import { LEVELS, CampaignProgress, buildLevel, buildNeonArcology, isLevelUnlocked, markLevelCleared } from '../src/levels/levels';
 import { BUTTONS, InputFrame } from '../src/input/InputSampler';
 
 function makeFrame(buttons: number, tick: number): InputFrame {
@@ -131,7 +131,7 @@ describe('Level Integrity & Determinism (All Unlocked Levels)', () => {
     expect(world.player.posX).toBe(expectedSp1.posX);
     expect(world.player.posZ).toBe(expectedSp1.posZ);
 
-    // Verify all 3 levels have valid tlaser_ timed lasers cycling OFF cleanly
+    // Verify all levels (including Level 4 Boss Crucible) have valid tlaser_ timed lasers cycling OFF cleanly
     for (let idx = 0; idx < LEVELS.length; idx++) {
       const w = new World();
       buildLevel(w, idx);
@@ -150,5 +150,40 @@ describe('Level Integrity & Determinism (All Unlocked Levels)', () => {
       expect(sawOn).toBe(true);
       expect(sawOff).toBe(true);
     }
+  });
+
+  it('unlocks Level 2, Level 3, and the Final Boss Level 4 strictly after sequential clears', () => {
+    const progress: CampaignProgress = {
+      tutorialDone: false,
+      unlockedAll: false,
+      clearedLevels: []
+    };
+
+    expect(LEVELS.length).toBe(4);
+    expect(isLevelUnlocked(progress, 0)).toBe(true);
+    expect(isLevelUnlocked(progress, 1)).toBe(false);
+    expect(isLevelUnlocked(progress, 2)).toBe(false);
+    expect(isLevelUnlocked(progress, 3)).toBe(false);
+
+    // Clear L1 -> unlocks L2 only
+    markLevelCleared(progress, 'L1');
+    expect(isLevelUnlocked(progress, 1)).toBe(true);
+    expect(isLevelUnlocked(progress, 2)).toBe(false);
+    expect(isLevelUnlocked(progress, 3)).toBe(false);
+
+    // Clear L2 -> unlocks L3, Boss L4 remains locked
+    markLevelCleared(progress, 'L2');
+    expect(isLevelUnlocked(progress, 2)).toBe(true);
+    expect(isLevelUnlocked(progress, 3)).toBe(false);
+
+    // Clear L3 -> Boss L4 unlocks!
+    markLevelCleared(progress, 'L3');
+    expect(isLevelUnlocked(progress, 3)).toBe(true);
+
+    // Even with Free Play enabled on fresh save, Boss L4 stays locked until L1, L2, L3 are cleared
+    const freePlayOnly: CampaignProgress = { tutorialDone: true, unlockedAll: true, clearedLevels: ['L1'] };
+    expect(isLevelUnlocked(freePlayOnly, 1)).toBe(true);
+    expect(isLevelUnlocked(freePlayOnly, 2)).toBe(true);
+    expect(isLevelUnlocked(freePlayOnly, 3)).toBe(false);
   });
 });

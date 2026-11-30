@@ -54,6 +54,9 @@ export class AudioEngine {
     EventBus.on('EnemyKilled', () => this.playKill());
     EventBus.on('DeflectTriggered', () => this.playDeflect());
     EventBus.on('BlockClashed', () => this.playBlockClash());
+    EventBus.on('BossAttackTelegraph', () => this.playBossTelegraph());
+    EventBus.on('BossDamaged', () => this.playBossDamaged());
+    EventBus.on('BossDefeated', () => this.playBossDefeated());
     EventBus.on('GlassBroken', () => this.playGlass());
     EventBus.on('SlowmoToggled', (p) => this.setSlowmo(p.active));
     EventBus.on('DashStarted', () => this.playDash());
@@ -127,6 +130,54 @@ export class AudioEngine {
     gain.connect(this.sfxGain);
     osc.start(t);
     osc.stop(t + 0.15);
+  }
+
+  public playBossTelegraph(): void {
+    if (!this.ctx || !this.sfxGain) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(145, t);
+    osc.frequency.exponentialRampToValueAtTime(72, t + 0.35);
+    gain.gain.setValueAtTime(0.32, t);
+    gain.gain.exponentialRampToValueAtTime(0.01, t + 0.38);
+    osc.connect(gain);
+    gain.connect(this.sfxGain);
+    osc.start(t);
+    osc.stop(t + 0.4);
+  }
+
+  public playBossDamaged(): void {
+    if (!this.ctx || !this.sfxGain) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(340, t);
+    osc.frequency.exponentialRampToValueAtTime(55, t + 0.24);
+    gain.gain.setValueAtTime(0.55, t);
+    gain.gain.exponentialRampToValueAtTime(0.01, t + 0.26);
+    osc.connect(gain);
+    gain.connect(this.sfxGain);
+    osc.start(t);
+    osc.stop(t + 0.28);
+  }
+
+  public playBossDefeated(): void {
+    if (!this.ctx || !this.sfxGain) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(220, t);
+    osc.frequency.exponentialRampToValueAtTime(32, t + 0.85);
+    gain.gain.setValueAtTime(0.75, t);
+    gain.gain.exponentialRampToValueAtTime(0.01, t + 0.9);
+    osc.connect(gain);
+    gain.connect(this.sfxGain);
+    osc.start(t);
+    osc.stop(t + 0.92);
   }
 
   public playGlass(): void {

@@ -7,6 +7,7 @@ import { GameRenderer } from '../render/Renderer';
 import { LevelBuilder } from '../render/LevelBuilder';
 import { Hud } from '../ui/hud/Hud';
 import { TutorialSystem } from '../ui/tutorial/Tutorial';
+import { StoryCinematic } from '../render/StoryCinematic';
 
 export class GameLoop {
   public static readonly DT = 1.0 / 60.0;
@@ -21,6 +22,7 @@ export class GameLoop {
   private levelBuilder: LevelBuilder;
   private hud: Hud;
   private tutorial: TutorialSystem;
+  private story?: StoryCinematic;
   private onFramePerf?: (frameMs: number, simMs: number) => void;
 
   private isRunning = false;
@@ -37,7 +39,8 @@ export class GameLoop {
     levelBuilder: LevelBuilder,
     hud: Hud,
     tutorial: TutorialSystem,
-    onFramePerf?: (frameMs: number, simMs: number) => void
+    onFramePerf?: (frameMs: number, simMs: number) => void,
+    story?: StoryCinematic
   ) {
     this.world = world;
     this.input = input;
@@ -49,6 +52,7 @@ export class GameLoop {
     this.hud = hud;
     this.tutorial = tutorial;
     this.onFramePerf = onFramePerf;
+    this.story = story;
   }
 
   public start(): void {
@@ -72,6 +76,19 @@ export class GameLoop {
     if (frameTime > this.maxFrameTime) frameTime = this.maxFrameTime;
     if (frameTime < 0) frameTime = 0;
     this.lastTime = now;
+
+    // Character Story Ending Cutscene Mode
+    if (this.story && this.story.isActive) {
+      this.accumulator = 0;
+      this.hud.setVisible(false);
+      this.levelBuilder.update(this.world, 1.0, frameTime);
+      this.story.update(frameTime);
+      this.renderer.render(this.story.camera, frameTime);
+      if (this.onFramePerf) {
+        this.onFramePerf(performance.now() - frameStart, 0);
+      }
+      return;
+    }
 
     // Slow-mo scales the accumulator rate, NEVER dt!
     this.accumulator += frameTime * this.world.timeScale;

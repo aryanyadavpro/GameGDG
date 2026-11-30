@@ -1,9 +1,54 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { World } from '../sim/World';
 import { EnemyEntity, EnemyState } from '../sim/Enemies';
 import { Materials } from './Materials';
 import { EventBus } from '../core/EventBus';
 import { MathUtil } from '../core/MathUtil';
+
+interface GeoPart {
+  geo: THREE.BufferGeometry;
+  x?: number;
+  y?: number;
+  z?: number;
+  rx?: number;
+  ry?: number;
+  rz?: number;
+  sx?: number;
+  sy?: number;
+  sz?: number;
+}
+
+function normalizeForMerge(geo: THREE.BufferGeometry): THREE.BufferGeometry {
+  const g = geo.index ? geo.toNonIndexed() : geo;
+  if (!g.getAttribute('normal')) g.computeVertexNormals();
+  if (!g.getAttribute('uv')) {
+    const count = g.getAttribute('position').count;
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(count * 2), 2));
+  }
+  return g;
+}
+
+function buildMergedBoneGeometry(parts: GeoPart[]): THREE.BufferGeometry {
+  const ready: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    const g = normalizeForMerge(p.geo);
+    if (p.sx !== undefined || p.sy !== undefined || p.sz !== undefined) {
+      g.scale(p.sx ?? 1, p.sy ?? 1, p.sz ?? 1);
+    }
+    if (p.rx) g.rotateX(p.rx);
+    if (p.ry) g.rotateY(p.ry);
+    if (p.rz) g.rotateZ(p.rz);
+    if (p.x || p.y || p.z) {
+      g.translate(p.x ?? 0, p.y ?? 0, p.z ?? 0);
+    }
+    ready.push(g);
+  }
+  const merged = mergeGeometries(ready, false);
+  for (let i = 0; i < ready.length; i++) ready[i].dispose();
+  return merged!;
+}
 
 interface SwordsmanVisual {
   root: THREE.Group;
@@ -22,35 +67,67 @@ interface DroneVisual {
   telegraphRing: THREE.Mesh;
 }
 
+interface BossVisual {
+  root: THREE.Group;
+  torso: THREE.Group;
+  rightArm: THREE.Group;
+  leftArm: THREE.Group;
+  leftLeg: THREE.Group;
+  rightLeg: THREE.Group;
+  furnaceCore: THREE.Mesh;
+  telegraphRing: THREE.Mesh;
+  slashArc: THREE.Mesh;
+}
+
 const MAX_SPARKS = 256;
 
 export class EnemyRenderer {
   private readonly scene: THREE.Scene;
   private readonly swordsmen = new Map<string, SwordsmanVisual>();
   private readonly drones = new Map<string, DroneVisual>();
+  private readonly bosses = new Map<string, BossVisual>();
   private readonly boltMeshes: THREE.Mesh[] = [];
 
-  // Shared geometries for swordsmen & drones (minimal GPU footprint)
-  private readonly torsoGeo = new THREE.BoxGeometry(0.46, 0.56, 0.28);
-  private readonly chestStrapGeo = new THREE.BoxGeometry(0.48, 0.10, 0.30);
-  private readonly headGeo = new THREE.SphereGeometry(0.16, 10, 8);
-  private readonly visorGeo = new THREE.BoxGeometry(0.24, 0.09, 0.14);
-  private readonly crestGeo = new THREE.BoxGeometry(0.055, 0.14, 0.28);
-  private readonly respGeo = new THREE.CylinderGeometry(0.045, 0.045, 0.11, 8);
-  private readonly pauldronGeo = new THREE.BoxGeometry(0.22, 0.16, 0.24);
-  private readonly limbGeo = new THREE.BoxGeometry(0.13, 0.42, 0.14);
-  private readonly shinStripGeo = new THREE.BoxGeometry(0.03, 0.30, 0.03);
-  private readonly thighStrapGeo = new THREE.BoxGeometry(0.15, 0.06, 0.16);
-  private readonly hiltGeo = new THREE.CylinderGeometry(0.018, 0.016, 0.26, 8);
-  private readonly tsubaGeo = new THREE.CylinderGeometry(0.05, 0.05, 0.012, 12);
-  private readonly swordSpineGeo = new THREE.BoxGeometry(0.02, 0.035, 1.05);
-  private readonly swordEdgeGeo = new THREE.BoxGeometry(0.008, 0.014, 1.06);
-  private readonly ringGeo = new THREE.TorusGeometry(0.55, 0.025, 6, 20);
-  private readonly slashArcGeo = new THREE.RingGeometry(0.65, 1.15, 20, 1, -0.5, Math.PI * 0.9);
+  // Pre-merged Sculpted Soldier Geometries (low draw calls, high cyber-armor detail)
+  private readonly sTorsoArmorGeo: THREE.BufferGeometry;
+  private readonly sTorsoCableGeo: THREE.BufferGeometry;
+  private readonly sTorsoRedGeo: THREE.BufferGeometry;
+  private readonly sTorsoEmberGeo: THREE.BufferGeometry;
+  private readonly sTorsoCloakGeo: THREE.BufferGeometry;
+  private readonly sRightArmArmorGeo: THREE.BufferGeometry;
+  private readonly sRightArmGlowGeo: THREE.BufferGeometry;
+  private readonly sLeftArmGeo: THREE.BufferGeometry;
+  private readonly sLegArmorGeo: THREE.BufferGeometry;
+  private readonly sLegGlowGeo: THREE.BufferGeometry;
+
+  // Pre-merged Hunter Drone Geometries
+  private readonly dHullGeo: THREE.BufferGeometry;
+  private readonly dRedWingGeo: THREE.BufferGeometry;
+  private readonly dOpticGeo: THREE.BufferGeometry;
+
+  // Pre-merged Colossus Boss ("Hel-Warden") Geometries inspired by concept art
+  private readonly bTorsoArmorGeo: THREE.BufferGeometry;
+  private readonly bTorsoCableGeo: THREE.BufferGeometry;
+  private readonly bTorsoEyesGeo: THREE.BufferGeometry;
+  private readonly bFurnaceCoreGeo: THREE.BufferGeometry;
+  private readonly bCloakGeo: THREE.BufferGeometry;
+  private readonly bCannonArmArmorGeo: THREE.BufferGeometry;
+  private readonly bCannonArmGlowGeo: THREE.BufferGeometry;
+  private readonly bHalberdArmArmorGeo: THREE.BufferGeometry;
+  private readonly bHalberdArmGlowGeo: THREE.BufferGeometry;
+  private readonly bLegArmorGeo: THREE.BufferGeometry;
+  private readonly bLegGlowGeo: THREE.BufferGeometry;
+
+  // Shared VFX Rings & Slash Arcs
+  private readonly ringGeo = new THREE.TorusGeometry(0.58, 0.03, 6, 22);
+  private readonly slashArcGeo = new THREE.RingGeometry(0.65, 1.25, 22, 1, -0.5, Math.PI * 0.9);
+  private readonly bossRingGeo = new THREE.TorusGeometry(1.55, 0.08, 8, 28);
+  private readonly bossSlashArcGeo = new THREE.RingGeometry(1.45, 2.95, 28, 1, -0.7, Math.PI * 1.1);
+
   private readonly slashArcMat = new THREE.MeshBasicMaterial({
-    color: 0xff2848,
+    color: 0xff4218,
     transparent: true,
-    opacity: 0.85,
+    opacity: 0.88,
     side: THREE.DoubleSide,
     blending: THREE.AdditiveBlending,
     depthWrite: false
@@ -58,7 +135,7 @@ export class EnemyRenderer {
   private readonly telegraphMat = new THREE.MeshBasicMaterial({
     color: 0xff2e88,
     transparent: true,
-    opacity: 0.9,
+    opacity: 0.92,
     side: THREE.DoubleSide
   });
 
@@ -76,13 +153,225 @@ export class EnemyRenderer {
   constructor(scene: THREE.Scene) {
     this.scene = scene;
 
+    // 1. Build Sculpted Realistic Cyber-Soldier Geometries
+    this.sTorsoArmorGeo = buildMergedBoneGeometry([
+      // Core thoracic cuirass & angled chest plates
+      { geo: new THREE.BoxGeometry(0.46, 0.48, 0.28), x: 0, y: 0.24, z: 0 },
+      { geo: new THREE.BoxGeometry(0.22, 0.26, 0.12), x: -0.11, y: 0.34, z: -0.12, rx: -0.14, ry: 0.16 },
+      { geo: new THREE.BoxGeometry(0.22, 0.26, 0.12), x: 0.11, y: 0.34, z: -0.12, rx: -0.14, ry: -0.16 },
+      { geo: new THREE.BoxGeometry(0.38, 0.18, 0.24), x: 0, y: -0.02, z: 0 },
+      // Dorsal spine column + vertebrae fins
+      { geo: new THREE.BoxGeometry(0.14, 0.56, 0.12), x: 0, y: 0.28, z: 0.14 },
+      { geo: new THREE.ConeGeometry(0.055, 0.18, 4), x: -0.10, y: 0.58, z: 0.14, rx: -0.3 },
+      { geo: new THREE.ConeGeometry(0.055, 0.18, 4), x: 0.10, y: 0.58, z: 0.14, rx: -0.3 },
+      // Sculpted skull-visor cranium + gaunt jaw + brow crest
+      { geo: new THREE.DodecahedronGeometry(0.155, 0), x: 0, y: 0.69, z: -0.01, sx: 0.92, sy: 1.08, sz: 1.05 },
+      { geo: new THREE.BoxGeometry(0.16, 0.11, 0.17), x: 0, y: 0.57, z: -0.04, rx: 0.18 },
+      { geo: new THREE.ConeGeometry(0.04, 0.18, 4), x: -0.11, y: 0.82, z: 0.04, rz: 0.22, rx: -0.25 },
+      { geo: new THREE.ConeGeometry(0.04, 0.18, 4), x: 0.11, y: 0.82, z: 0.04, rz: -0.22, rx: -0.25 },
+      // Right heavy spiked pauldron + auxiliary shoulder skull crest
+      { geo: new THREE.BoxGeometry(0.24, 0.18, 0.28), x: 0.32, y: 0.46, z: 0, rz: -0.25 },
+      { geo: new THREE.DodecahedronGeometry(0.11, 0), x: 0.30, y: 0.52, z: -0.04, sy: 1.15 },
+      { geo: new THREE.BoxGeometry(0.24, 0.18, 0.28), x: -0.32, y: 0.46, z: 0, rz: 0.25 }
+    ]);
+
+    this.sTorsoCableGeo = buildMergedBoneGeometry([
+      // Ribbed neck & chest cables arcing from shoulder pauldrons to sternum
+      { geo: new THREE.TorusGeometry(0.19, 0.032, 6, 12, Math.PI * 0.9), x: -0.14, y: 0.46, z: -0.04, rx: 0.45, rz: -0.6 },
+      { geo: new THREE.TorusGeometry(0.19, 0.032, 6, 12, Math.PI * 0.9), x: 0.14, y: 0.46, z: -0.04, rx: 0.45, rz: -2.5 },
+      { geo: new THREE.TorusGeometry(0.16, 0.028, 6, 12, Math.PI * 0.8), x: 0, y: 0.14, z: -0.05, rx: 0.7, rz: Math.PI },
+      // Respirator twin filter canisters
+      { geo: new THREE.CylinderGeometry(0.042, 0.042, 0.12, 8), x: -0.075, y: 0.57, z: -0.13, rx: Math.PI * 0.5 },
+      { geo: new THREE.CylinderGeometry(0.042, 0.042, 0.12, 8), x: 0.075, y: 0.57, z: -0.13, rx: Math.PI * 0.5 }
+    ]);
+
+    this.sTorsoRedGeo = buildMergedBoneGeometry([
+      // Crimson crest spine + asymmetric red left pauldron armor plate
+      { geo: new THREE.BoxGeometry(0.055, 0.14, 0.26), x: 0, y: 0.84, z: 0.02 },
+      { geo: new THREE.BoxGeometry(0.25, 0.09, 0.29), x: -0.33, y: 0.52, z: 0, rz: 0.26 },
+      { geo: new THREE.BoxGeometry(0.16, 0.06, 0.30), x: 0, y: 0.02, z: 0 }
+    ]);
+
+    this.sTorsoEmberGeo = buildMergedBoneGeometry([
+      // Dual glowing skull cyber-eyes + molten sternum core vents
+      { geo: new THREE.BoxGeometry(0.048, 0.028, 0.05), x: -0.055, y: 0.69, z: -0.145, rz: -0.12 },
+      { geo: new THREE.BoxGeometry(0.048, 0.028, 0.05), x: 0.055, y: 0.69, z: -0.145, rz: 0.12 },
+      { geo: new THREE.BoxGeometry(0.11, 0.14, 0.05), x: 0, y: 0.25, z: -0.135 },
+      { geo: new THREE.BoxGeometry(0.04, 0.04, 0.04), x: -0.29, y: 0.53, z: -0.13 }
+    ]);
+
+    this.sTorsoCloakGeo = buildMergedBoneGeometry([
+      // Tattered dark cloth drape over left shoulder & upper back
+      { geo: new THREE.BoxGeometry(0.32, 0.62, 0.03), x: -0.22, y: 0.22, z: 0.16, rz: 0.16, rx: 0.12 },
+      { geo: new THREE.ConeGeometry(0.14, 0.35, 3), x: -0.30, y: -0.12, z: 0.19, rz: 0.18, rx: Math.PI }
+    ]);
+
+    this.sRightArmArmorGeo = buildMergedBoneGeometry([
+      // Sculpted upper arm + elbow piston + forearm bracer + Cyber-Cleaver Katana spine
+      { geo: new THREE.CylinderGeometry(0.075, 0.065, 0.30, 8), x: 0.02, y: -0.15, z: -0.02, rx: 0.25 },
+      { geo: new THREE.BoxGeometry(0.13, 0.10, 0.13), x: 0.02, y: -0.28, z: -0.06 },
+      { geo: new THREE.CylinderGeometry(0.072, 0.058, 0.28, 8), x: 0.03, y: -0.38, z: -0.16, rx: 0.78 },
+      { geo: new THREE.CylinderGeometry(0.02, 0.018, 0.26, 8), x: 0.03, y: -0.45, z: -0.28, rx: 1.25 },
+      { geo: new THREE.BoxGeometry(0.08, 0.09, 0.02), x: 0.03, y: -0.42, z: -0.41, rx: -0.3 },
+      { geo: new THREE.BoxGeometry(0.024, 0.05, 1.06), x: 0.03, y: -0.28, z: -0.92, rx: -0.28 }
+    ]);
+
+    this.sRightArmGlowGeo = buildMergedBoneGeometry([
+      // Glowing molten thermal edge along soldier's cleaver-katana
+      { geo: new THREE.BoxGeometry(0.01, 0.02, 1.07), x: 0.03, y: -0.31, z: -0.92, rx: -0.28 }
+    ]);
+
+    this.sLeftArmGeo = buildMergedBoneGeometry([
+      { geo: new THREE.CylinderGeometry(0.075, 0.065, 0.30, 8), x: -0.02, y: -0.15, z: -0.04, rx: 0.35, rz: -0.15 },
+      { geo: new THREE.CylinderGeometry(0.07, 0.055, 0.28, 8), x: -0.01, y: -0.34, z: -0.16, rx: 0.95, rz: -0.1 }
+    ]);
+
+    this.sLegArmorGeo = buildMergedBoneGeometry([
+      { geo: new THREE.CylinderGeometry(0.085, 0.07, 0.42, 8), x: 0, y: -0.21, z: 0 },
+      { geo: new THREE.BoxGeometry(0.14, 0.11, 0.14), x: 0, y: -0.43, z: -0.03 },
+      { geo: new THREE.BoxGeometry(0.13, 0.40, 0.15), x: 0, y: -0.64, z: 0 },
+      { geo: new THREE.BoxGeometry(0.15, 0.10, 0.24), x: 0, y: -0.84, z: -0.04 }
+    ]);
+
+    this.sLegGlowGeo = buildMergedBoneGeometry([
+      { geo: new THREE.BoxGeometry(0.035, 0.28, 0.03), x: 0, y: -0.64, z: -0.08 }
+    ]);
+
+    // 2. Build Hunter Skull-Optic Drone Geometries
+    this.dHullGeo = buildMergedBoneGeometry([
+      { geo: new THREE.OctahedronGeometry(0.50, 0), sx: 1.25, sy: 0.68, sz: 1.38 },
+      { geo: new THREE.BoxGeometry(0.68, 0.20, 0.55), x: 0, y: 0.14, z: 0.05 },
+      { geo: new THREE.TorusGeometry(0.28, 0.04, 6, 12, Math.PI), x: 0, y: -0.16, z: -0.12, rx: 1.2 }
+    ]);
+    this.dRedWingGeo = buildMergedBoneGeometry([
+      { geo: new THREE.BoxGeometry(1.18, 0.10, 0.30), x: 0, y: 0.04, z: 0.04 },
+      { geo: new THREE.ConeGeometry(0.10, 0.34, 4), x: -0.58, y: 0.04, z: -0.12, rx: Math.PI * 0.5 },
+      { geo: new THREE.ConeGeometry(0.10, 0.34, 4), x: 0.58, y: 0.04, z: -0.12, rx: Math.PI * 0.5 }
+    ]);
+    this.dOpticGeo = buildMergedBoneGeometry([
+      { geo: new THREE.BoxGeometry(0.32, 0.09, 0.14), x: 0, y: 0.0, z: -0.52 },
+      { geo: new THREE.SphereGeometry(0.11, 8, 8), x: 0, y: 0.0, z: -0.55 }
+    ]);
+
+    // 3. Build Colossus Boss ("HEL-WARDEN") Geometries from Uploaded Reference Image
+    const bArmorParts: GeoPart[] = [
+      // Central Gaunt Skull Cranium + Hollow Cheekbones + Jaw
+      { geo: new THREE.DodecahedronGeometry(0.34, 0), x: 0, y: 1.56, z: -0.12, sx: 0.85, sy: 1.18, sz: 1.02 },
+      { geo: new THREE.BoxGeometry(0.28, 0.24, 0.30), x: 0, y: 1.30, z: -0.18, rx: 0.22 },
+      // Left & Right Auxiliary Pauldron Skulls flanking center head (signature triple-skull look!)
+      { geo: new THREE.DodecahedronGeometry(0.28, 0), x: 0.66, y: 1.28, z: -0.32, sx: 0.86, sy: 1.18, sz: 0.95, ry: -0.25 },
+      { geo: new THREE.BoxGeometry(0.22, 0.18, 0.22), x: 0.64, y: 1.08, z: -0.34, rx: 0.2, ry: -0.25 },
+      { geo: new THREE.DodecahedronGeometry(0.28, 0), x: -0.66, y: 1.28, z: -0.32, sx: 0.86, sy: 1.18, sz: 0.95, ry: 0.25 },
+      { geo: new THREE.BoxGeometry(0.22, 0.18, 0.22), x: -0.64, y: 1.08, z: -0.34, rx: 0.2, ry: 0.25 },
+      // Heavy Backplate, Hip Pelvis & Shoulder Yoke framing molten core
+      { geo: new THREE.BoxGeometry(1.36, 1.05, 0.54), x: 0, y: 0.72, z: 0.32 },
+      { geo: new THREE.BoxGeometry(1.16, 0.38, 0.64), x: 0, y: -0.05, z: 0.04 },
+      { geo: new THREE.BoxGeometry(0.45, 1.35, 0.42), x: 0.78, y: 0.76, z: 0.08, rz: -0.12 },
+      { geo: new THREE.BoxGeometry(0.45, 1.35, 0.42), x: -0.78, y: 0.76, z: 0.08, rz: 0.12 }
+    ];
+    // Add 9 jagged crown spikes erupting behind the center skull!
+    for (let s = -4; s <= 4; s++) {
+      bArmorParts.push({
+        geo: new THREE.ConeGeometry(0.085, 0.72 - Math.abs(s) * 0.06, 4),
+        x: s * 0.14,
+        y: 1.88 - Math.abs(s) * 0.05,
+        z: 0.22,
+        rz: -s * 0.14,
+        rx: -0.22
+      });
+    }
+    this.bTorsoArmorGeo = buildMergedBoneGeometry(bArmorParts);
+
+    // Massive Curved Ribbed Armor Cable Bundles wrapping across shoulders & open thoracic cage
+    const bCableParts: GeoPart[] = [];
+    for (let r = 0; r < 4; r++) {
+      const yOff = 1.04 - r * 0.22;
+      const rad = 0.56 - r * 0.04;
+      bCableParts.push(
+        { geo: new THREE.TorusGeometry(rad, 0.075, 7, 14, Math.PI * 0.85), x: 0.46, y: yOff, z: -0.14, rx: 0.55, ry: 0.2, rz: -2.45 },
+        { geo: new THREE.TorusGeometry(rad, 0.075, 7, 14, Math.PI * 0.85), x: -0.46, y: yOff, z: -0.14, rx: 0.55, ry: -0.2, rz: -0.70 }
+      );
+    }
+    // Thick shoulder-to-chest collar conduits
+    bCableParts.push(
+      { geo: new THREE.CylinderGeometry(0.12, 0.12, 0.82, 8), x: 0.40, y: 1.28, z: -0.10, rz: 0.82 },
+      { geo: new THREE.CylinderGeometry(0.12, 0.12, 0.82, 8), x: -0.40, y: 1.28, z: -0.10, rz: -0.82 }
+    );
+    this.bTorsoCableGeo = buildMergedBoneGeometry(bCableParts);
+
+    // 6 Glowing Red-Orange Skull Eyes across Triple Skulls
+    this.bTorsoEyesGeo = buildMergedBoneGeometry([
+      { geo: new THREE.SphereGeometry(0.05, 6, 6), x: -0.09, y: 1.56, z: -0.42 },
+      { geo: new THREE.SphereGeometry(0.05, 6, 6), x: 0.09, y: 1.56, z: -0.42 },
+      { geo: new THREE.SphereGeometry(0.045, 6, 6), x: 0.56, y: 1.28, z: -0.56 },
+      { geo: new THREE.SphereGeometry(0.045, 6, 6), x: 0.72, y: 1.28, z: -0.52 },
+      { geo: new THREE.SphereGeometry(0.045, 6, 6), x: -0.56, y: 1.28, z: -0.56 },
+      { geo: new THREE.SphereGeometry(0.045, 6, 6), x: -0.72, y: 1.28, z: -0.52 }
+    ]);
+
+    // Exposed Jagged Molten Reactor Furnace Core inside Ribcage
+    this.bFurnaceCoreGeo = buildMergedBoneGeometry([
+      { geo: new THREE.OctahedronGeometry(0.38, 1), x: 0, y: 0.62, z: -0.06, sx: 1.05, sy: 1.45, sz: 0.72 },
+      { geo: new THREE.OctahedronGeometry(0.24, 0), x: -0.14, y: 0.45, z: -0.14, sy: 1.3 },
+      { geo: new THREE.OctahedronGeometry(0.24, 0), x: 0.14, y: 0.78, z: -0.14, sy: 1.3 }
+    ]);
+
+    // Asymmetric Tattered Grey Cloak billowing over right shoulder (+X side)
+    this.bCloakGeo = buildMergedBoneGeometry([
+      { geo: new THREE.BoxGeometry(1.15, 1.65, 0.05), x: 0.92, y: 0.85, z: 0.36, rz: -0.32, ry: -0.25, rx: 0.16 },
+      { geo: new THREE.ConeGeometry(0.42, 0.95, 3), x: 1.35, y: 0.02, z: 0.42, rz: -0.35, rx: Math.PI },
+      { geo: new THREE.ConeGeometry(0.32, 0.80, 3), x: 0.82, y: 0.08, z: 0.48, rz: -0.20, rx: Math.PI }
+    ]);
+
+    // Right Arm (+X): Huge Heavy Plasma Siege Cannon + Armored Gauntlet
+    this.bCannonArmArmorGeo = buildMergedBoneGeometry([
+      { geo: new THREE.CylinderGeometry(0.22, 0.19, 0.85, 8), x: 0.08, y: -0.38, z: -0.08, rx: 0.32, rz: -0.16 },
+      { geo: new THREE.BoxGeometry(0.52, 0.48, 1.55), x: 0.18, y: -0.82, z: -0.62, rx: 0.12 },
+      { geo: new THREE.BoxGeometry(0.40, 0.32, 0.65), x: 0.18, y: -0.86, z: -1.48, rx: 0.12 },
+      { geo: new THREE.CylinderGeometry(0.11, 0.13, 0.55, 8), x: 0.08, y: -0.84, z: -1.68, rx: Math.PI * 0.5 },
+      { geo: new THREE.CylinderGeometry(0.11, 0.13, 0.55, 8), x: 0.28, y: -0.84, z: -1.68, rx: Math.PI * 0.5 }
+    ]);
+    this.bCannonArmGlowGeo = buildMergedBoneGeometry([
+      { geo: new THREE.BoxGeometry(0.14, 0.16, 1.10), x: 0.18, y: -0.64, z: -0.78, rx: 0.12 },
+      { geo: new THREE.SphereGeometry(0.14, 8, 8), x: 0.18, y: -0.86, z: -1.85 }
+    ]);
+
+    // Left Arm (-X): Armored Limb + Massive 4.4m Two-Handed Thermal Cleaver Halberd
+    this.bHalberdArmArmorGeo = buildMergedBoneGeometry([
+      { geo: new THREE.CylinderGeometry(0.21, 0.18, 0.82, 8), x: -0.06, y: -0.35, z: -0.10, rx: 0.42, rz: 0.15 },
+      { geo: new THREE.BoxGeometry(0.28, 0.32, 0.68), x: -0.14, y: -0.74, z: -0.36, rx: 0.32 },
+      // Halberd polearm shaft extending diagonally forward (-Z) & upward (+Y)
+      { geo: new THREE.CylinderGeometry(0.055, 0.055, 4.4, 8), x: -0.25, y: -0.35, z: -1.35, rx: 1.15, ry: 0.28 },
+      // Layered jagged armored axe head at tip
+      { geo: new THREE.BoxGeometry(0.14, 1.15, 0.92), x: -0.62, y: 0.42, z: -2.92, rx: 0.35, ry: 0.28 },
+      { geo: new THREE.BoxGeometry(0.16, 0.85, 0.68), x: -0.65, y: 0.68, z: -3.15, rx: 0.45, ry: 0.28 }
+    ]);
+    this.bHalberdArmGlowGeo = buildMergedBoneGeometry([
+      // Glowing molten heating strip along the giant axe cleaver blade
+      { geo: new THREE.BoxGeometry(0.06, 1.24, 0.24), x: -0.66, y: 0.40, z: -3.28, rx: 0.35, ry: 0.28 },
+      { geo: new THREE.BoxGeometry(0.06, 0.28, 0.56), x: -0.64, y: 0.98, z: -3.22, rx: 0.35, ry: 0.28 }
+    ]);
+
+    // Boss Hydraulic Legs & Clawed Stompers
+    this.bLegArmorGeo = buildMergedBoneGeometry([
+      { geo: new THREE.CylinderGeometry(0.26, 0.21, 0.88, 8), x: 0, y: -0.44, z: 0 },
+      { geo: new THREE.BoxGeometry(0.42, 0.34, 0.46), x: 0, y: -0.92, z: -0.06 },
+      { geo: new THREE.BoxGeometry(0.38, 0.84, 0.44), x: 0, y: -1.42, z: 0.02 },
+      { geo: new THREE.BoxGeometry(0.50, 0.22, 0.72), x: 0, y: -1.82, z: -0.10 },
+      { geo: new THREE.ConeGeometry(0.09, 0.32, 4), x: -0.14, y: -1.85, z: -0.52, rx: -Math.PI * 0.5 },
+      { geo: new THREE.ConeGeometry(0.09, 0.32, 4), x: 0.14, y: -1.85, z: -0.52, rx: -Math.PI * 0.5 }
+    ]);
+    this.bLegGlowGeo = buildMergedBoneGeometry([
+      { geo: new THREE.BoxGeometry(0.10, 0.56, 0.06), x: 0, y: -1.40, z: -0.22 }
+    ]);
+
     // Preallocate 64 high-visibility plasma bolt meshes (glowing shell + bright white hot core)
-    const boltGeo = new THREE.BoxGeometry(0.24, 0.24, 1.15);
-    const coreGeo = new THREE.SphereGeometry(0.20, 8, 8);
+    const boltGeo = new THREE.BoxGeometry(0.26, 0.26, 1.20);
+    const coreGeo = new THREE.SphereGeometry(0.21, 8, 8);
     for (let i = 0; i < 64; i++) {
       const m = new THREE.Mesh(boltGeo, Materials.enemyBoltMat);
       const core = new THREE.Mesh(coreGeo, Materials.boltCoreMat);
-      core.position.set(0, 0, 0.35);
+      core.position.set(0, 0, 0.36);
       m.add(core);
       m.visible = false;
       this.scene.add(m);
@@ -90,7 +379,7 @@ export class EnemyRenderer {
     }
 
     // Preallocate 256 instanced spark/glass-shard particles (1 draw call!)
-    const sparkGeo = new THREE.BoxGeometry(0.11, 0.11, 0.35);
+    const sparkGeo = new THREE.BoxGeometry(0.11, 0.11, 0.36);
     const sparkMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
       transparent: true,
@@ -114,10 +403,15 @@ export class EnemyRenderer {
 
   private setupEvents(): void {
     EventBus.on('EnemyKilled', (p) => {
-      this.spawnBurst(p.posX, p.posY, p.posZ, p.wasParry ? 0xe6ff00 : 0xff2e88, 24, 11.0);
+      const count = p.type === 'boss' ? 72 : 24;
+      const spd = p.type === 'boss' ? 16.0 : 11.0;
+      this.spawnBurst(p.posX, p.posY, p.posZ, p.wasParry ? 0xe6ff00 : 0xff4818, count, spd);
+    });
+    EventBus.on('BossDamaged', (p) => {
+      this.spawnBurst(p.posX, p.posY, p.posZ, 0xff8c20, 32, 13.5);
     });
     EventBus.on('DeflectTriggered', (p) => {
-      this.spawnBurst(p.posX, p.posY, p.posZ, 0x00f0ff, 20, 13.0);
+      this.spawnBurst(p.posX, p.posY, p.posZ, 0x00f0ff, 22, 13.0);
     });
     EventBus.on('BlockClashed', (p) => {
       this.spawnBurst(p.posX, p.posY, p.posZ, 0xffaa20, 22, 12.0);
@@ -136,6 +430,10 @@ export class EnemyRenderer {
       this.scene.remove(vis.root);
     }
     this.drones.clear();
+    for (const vis of this.bosses.values()) {
+      this.scene.remove(vis.root);
+    }
+    this.bosses.clear();
     for (const b of this.boltMeshes) {
       b.visible = false;
     }
@@ -157,8 +455,8 @@ export class EnemyRenderer {
       this.sparkVel[idx * 3 + 0] = Math.cos(a) * Math.cos(pitch) * spd;
       this.sparkVel[idx * 3 + 1] = Math.sin(pitch) * spd + 3.0;
       this.sparkVel[idx * 3 + 2] = Math.sin(a) * Math.cos(pitch) * spd;
-      this.sparkMaxLife[idx] = 0.42;
-      this.sparkLife[idx] = 0.42;
+      this.sparkMaxLife[idx] = 0.45;
+      this.sparkLife[idx] = 0.45;
       this.sparkMesh.setColorAt(idx, this.scratchColor);
     }
     if (this.sparkMesh.instanceColor) {
@@ -174,6 +472,12 @@ export class EnemyRenderer {
         vis.root.rotation.y = e.yaw;
         this.scene.add(vis.root);
         this.swordsmen.set(e.id, vis);
+      } else if (e.type === 'boss') {
+        const vis = this.createBossMesh();
+        vis.root.position.set(e.posX, e.posY, e.posZ);
+        vis.root.rotation.y = e.yaw;
+        this.scene.add(vis.root);
+        this.bosses.set(e.id, vis);
       } else {
         const vis = this.createDroneMesh();
         vis.root.position.set(e.posX, e.posY, e.posZ);
@@ -187,149 +491,45 @@ export class EnemyRenderer {
   private createSwordsmanMesh(): SwordsmanVisual {
     const root = new THREE.Group();
     const torso = new THREE.Group();
-    torso.position.y = 0.95;
+    torso.position.y = 0.94;
     root.add(torso);
 
-    // Armored Torso + Yellow Tactical Hazard Straps (Screenshot 3 exact look)
-    const chest = new THREE.Mesh(this.torsoGeo, Materials.enforcerDarkArmor);
-    chest.position.y = 0.22;
-    torso.add(chest);
+    torso.add(new THREE.Mesh(this.sTorsoArmorGeo, Materials.enforcerDarkArmor));
+    torso.add(new THREE.Mesh(this.sTorsoCableGeo, Materials.ribbedCableMetal));
+    torso.add(new THREE.Mesh(this.sTorsoRedGeo, Materials.enforcerRedArmor));
+    torso.add(new THREE.Mesh(this.sTorsoEmberGeo, Materials.bossFurnaceCore));
+    torso.add(new THREE.Mesh(this.sTorsoCloakGeo, Materials.tatteredMantle));
 
-    const strap = new THREE.Mesh(this.chestStrapGeo, Materials.enforcerYellowAccent);
-    strap.position.set(0, 0.30, 0);
-    strap.rotation.z = 0.28;
-    torso.add(strap);
-
-    const belt = new THREE.Mesh(this.chestStrapGeo, Materials.enforcerYellowAccent);
-    belt.position.set(0, -0.02, 0);
-    torso.add(belt);
-
-    // Head + Glowing Amber Visor + Red Mohawk Crest + Respirator Canisters
-    const headGroup = new THREE.Group();
-    headGroup.position.set(0, 0.62, 0);
-    torso.add(headGroup);
-
-    const helmet = new THREE.Mesh(this.headGeo, Materials.enforcerDarkArmor);
-    headGroup.add(helmet);
-
-    const visor = new THREE.Mesh(this.visorGeo, Materials.enforcerVisorGlow);
-    visor.position.set(0, 0.02, -0.10);
-    headGroup.add(visor);
-
-    const crest = new THREE.Mesh(this.crestGeo, Materials.enforcerRedArmor);
-    crest.position.set(0, 0.16, 0.02);
-    headGroup.add(crest);
-
-    const respL = new THREE.Mesh(this.respGeo, Materials.darkMetalPipe);
-    respL.rotation.x = Math.PI * 0.5;
-    respL.position.set(-0.075, -0.07, -0.13);
-    headGroup.add(respL);
-
-    const respR = new THREE.Mesh(this.respGeo, Materials.darkMetalPipe);
-    respR.rotation.x = Math.PI * 0.5;
-    respR.position.set(0.075, -0.07, -0.13);
-    headGroup.add(respR);
-
-    // Asymmetric Rust-Red Left Shoulder Pauldron + Dark Right Pauldron
-    const leftPauldron = new THREE.Mesh(this.pauldronGeo, Materials.enforcerRedArmor);
-    leftPauldron.position.set(-0.32, 0.44, 0);
-    leftPauldron.rotation.z = 0.22;
-    torso.add(leftPauldron);
-
-    const rightPauldron = new THREE.Mesh(this.pauldronGeo, Materials.enforcerDarkArmor);
-    rightPauldron.position.set(0.32, 0.44, 0);
-    rightPauldron.rotation.z = -0.22;
-    torso.add(rightPauldron);
-
-    // Right Sword Arm + Glowing Cyber-Katana
     const rightArm = new THREE.Group();
-    rightArm.position.set(0.31, 0.38, 0);
+    rightArm.position.set(0.30, 0.42, 0);
+    rightArm.add(new THREE.Mesh(this.sRightArmArmorGeo, Materials.enforcerDarkArmor));
+    rightArm.add(new THREE.Mesh(this.sRightArmGlowGeo, Materials.enforcerCrimsonTrim));
     torso.add(rightArm);
 
-    const rUpper = new THREE.Mesh(this.limbGeo, Materials.enforcerDarkArmor);
-    rUpper.position.set(0.02, -0.22, -0.08);
-    rUpper.rotation.x = 0.5;
-    rightArm.add(rUpper);
-
-    const rStripe = new THREE.Mesh(this.thighStrapGeo, Materials.enforcerYellowAccent);
-    rStripe.position.set(0.02, -0.16, -0.04);
-    rightArm.add(rStripe);
-
-    const swordGroup = new THREE.Group();
-    swordGroup.position.set(0.03, -0.38, -0.24);
-    swordGroup.rotation.set(-0.35, 0.18, 0.05);
-    rightArm.add(swordGroup);
-
-    const hilt = new THREE.Mesh(this.hiltGeo, Materials.tsukaWrap);
-    hilt.rotation.x = Math.PI * 0.5;
-    swordGroup.add(hilt);
-
-    const tsuba = new THREE.Mesh(this.tsubaGeo, Materials.enforcerDarkArmor);
-    tsuba.rotation.x = Math.PI * 0.5;
-    tsuba.position.set(0, 0, -0.14);
-    swordGroup.add(tsuba);
-
-    const spine = new THREE.Mesh(this.swordSpineGeo, Materials.enforcerDarkArmor);
-    spine.position.set(0, 0.01, -0.68);
-    swordGroup.add(spine);
-
-    const edge = new THREE.Mesh(this.swordEdgeGeo, Materials.enforcerCrimsonTrim);
-    edge.position.set(0, -0.015, -0.68);
-    swordGroup.add(edge);
-
-    // Left Arm in Guard Pose
     const leftArm = new THREE.Group();
-    leftArm.position.set(-0.31, 0.38, 0);
+    leftArm.position.set(-0.30, 0.42, 0);
+    leftArm.add(new THREE.Mesh(this.sLeftArmGeo, Materials.enforcerDarkArmor));
     torso.add(leftArm);
 
-    const lUpper = new THREE.Mesh(this.limbGeo, Materials.enforcerDarkArmor);
-    lUpper.position.set(-0.02, -0.22, -0.10);
-    lUpper.rotation.set(0.75, 0, -0.2);
-    leftArm.add(lUpper);
-
-    // Legs with Yellow Thigh Straps & Glowing Crimson Shin Trim
     const leftLeg = new THREE.Group();
-    leftLeg.position.set(-0.14, 0.88, 0);
+    leftLeg.position.set(-0.14, 0.90, 0);
+    leftLeg.add(new THREE.Mesh(this.sLegArmorGeo, Materials.enforcerDarkArmor));
+    leftLeg.add(new THREE.Mesh(this.sLegGlowGeo, Materials.enforcerCrimsonTrim));
     root.add(leftLeg);
 
-    const lThigh = new THREE.Mesh(this.limbGeo, Materials.enforcerDarkArmor);
-    lThigh.position.y = -0.22;
-    leftLeg.add(lThigh);
-    const lStrap = new THREE.Mesh(this.thighStrapGeo, Materials.enforcerYellowAccent);
-    lStrap.position.y = -0.20;
-    leftLeg.add(lStrap);
-    const lShin = new THREE.Mesh(this.limbGeo, Materials.enforcerDarkArmor);
-    lShin.position.y = -0.65;
-    leftLeg.add(lShin);
-    const lTrim = new THREE.Mesh(this.shinStripGeo, Materials.enforcerCrimsonTrim);
-    lTrim.position.set(0, -0.65, -0.075);
-    leftLeg.add(lTrim);
-
     const rightLeg = new THREE.Group();
-    rightLeg.position.set(0.14, 0.88, 0);
+    rightLeg.position.set(0.14, 0.90, 0);
+    rightLeg.add(new THREE.Mesh(this.sLegArmorGeo, Materials.enforcerDarkArmor));
+    rightLeg.add(new THREE.Mesh(this.sLegGlowGeo, Materials.enforcerCrimsonTrim));
     root.add(rightLeg);
 
-    const rThigh = new THREE.Mesh(this.limbGeo, Materials.enforcerDarkArmor);
-    rThigh.position.y = -0.22;
-    rightLeg.add(rThigh);
-    const rStrap = new THREE.Mesh(this.thighStrapGeo, Materials.enforcerYellowAccent);
-    rStrap.position.y = -0.20;
-    rightLeg.add(rStrap);
-    const rShin = new THREE.Mesh(this.limbGeo, Materials.enforcerDarkArmor);
-    rShin.position.y = -0.65;
-    rightLeg.add(rShin);
-    const rTrim = new THREE.Mesh(this.shinStripGeo, Materials.enforcerCrimsonTrim);
-    rTrim.position.set(0, -0.65, -0.075);
-    rightLeg.add(rTrim);
-
-    // Telegraph & Slash VFX attached to Swordsman
     const telegraphRing = new THREE.Mesh(this.ringGeo, this.telegraphMat);
-    telegraphRing.position.set(0, 1.25, -0.15);
+    telegraphRing.position.set(0, 1.32, -0.22);
     telegraphRing.visible = false;
     root.add(telegraphRing);
 
     const slashArc = new THREE.Mesh(this.slashArcGeo, this.slashArcMat);
-    slashArc.position.set(0, 1.15, -0.75);
+    slashArc.position.set(0, 1.18, -0.78);
     slashArc.rotation.set(Math.PI * 0.45, 0, -0.35);
     slashArc.visible = false;
     root.add(slashArc);
@@ -343,24 +543,68 @@ export class EnemyRenderer {
     body.scale.set(1.35, 1.35, 1.35);
     root.add(body);
 
-    const hull = new THREE.Mesh(new THREE.OctahedronGeometry(0.48, 0), Materials.enforcerDarkArmor);
-    hull.scale.set(1.25, 0.72, 1.35);
-    body.add(hull);
-
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.19, 10, 10), Materials.enforcerVisorGlow);
-    eye.position.set(0, 0, -0.45);
-    body.add(eye);
-
-    const wingGeo = new THREE.BoxGeometry(1.05, 0.09, 0.28);
-    const wings = new THREE.Mesh(wingGeo, Materials.enforcerRedArmor);
-    body.add(wings);
+    body.add(new THREE.Mesh(this.dHullGeo, Materials.enforcerDarkArmor));
+    body.add(new THREE.Mesh(this.dRedWingGeo, Materials.enforcerRedArmor));
+    body.add(new THREE.Mesh(this.dOpticGeo, Materials.bossFurnaceCore));
 
     const telegraphRing = new THREE.Mesh(this.ringGeo, this.telegraphMat);
-    telegraphRing.position.set(0, 0, -0.52);
+    telegraphRing.position.set(0, 0, -0.58);
     telegraphRing.visible = false;
     root.add(telegraphRing);
 
     return { root, body, telegraphRing };
+  }
+
+  private createBossMesh(): BossVisual {
+    const root = new THREE.Group();
+    const torso = new THREE.Group();
+    torso.position.y = 2.15;
+    root.add(torso);
+
+    torso.add(new THREE.Mesh(this.bTorsoArmorGeo, Materials.enforcerDarkArmor));
+    torso.add(new THREE.Mesh(this.bTorsoCableGeo, Materials.ribbedCableMetal));
+    torso.add(new THREE.Mesh(this.bTorsoEyesGeo, Materials.bossMoltenHeart));
+    torso.add(new THREE.Mesh(this.bCloakGeo, Materials.tatteredMantle));
+
+    const furnaceCore = new THREE.Mesh(this.bFurnaceCoreGeo, Materials.bossFurnaceCore);
+    torso.add(furnaceCore);
+
+    const rightArm = new THREE.Group();
+    rightArm.position.set(1.06, 1.02, 0.02);
+    rightArm.add(new THREE.Mesh(this.bCannonArmArmorGeo, Materials.enforcerDarkArmor));
+    rightArm.add(new THREE.Mesh(this.bCannonArmGlowGeo, Materials.bossMoltenHeart));
+    torso.add(rightArm);
+
+    const leftArm = new THREE.Group();
+    leftArm.position.set(-1.06, 1.02, 0.02);
+    leftArm.add(new THREE.Mesh(this.bHalberdArmArmorGeo, Materials.enforcerDarkArmor));
+    leftArm.add(new THREE.Mesh(this.bHalberdArmGlowGeo, Materials.bossMoltenHeart));
+    torso.add(leftArm);
+
+    const leftLeg = new THREE.Group();
+    leftLeg.position.set(-0.56, 1.92, 0);
+    leftLeg.add(new THREE.Mesh(this.bLegArmorGeo, Materials.enforcerDarkArmor));
+    leftLeg.add(new THREE.Mesh(this.bLegGlowGeo, Materials.bossFurnaceCore));
+    root.add(leftLeg);
+
+    const rightLeg = new THREE.Group();
+    rightLeg.position.set(0.56, 1.92, 0);
+    rightLeg.add(new THREE.Mesh(this.bLegArmorGeo, Materials.enforcerDarkArmor));
+    rightLeg.add(new THREE.Mesh(this.bLegGlowGeo, Materials.bossFurnaceCore));
+    root.add(rightLeg);
+
+    const telegraphRing = new THREE.Mesh(this.bossRingGeo, this.telegraphMat);
+    telegraphRing.position.set(0, 2.55, -0.85);
+    telegraphRing.visible = false;
+    root.add(telegraphRing);
+
+    const slashArc = new THREE.Mesh(this.bossSlashArcGeo, this.slashArcMat);
+    slashArc.position.set(0, 2.0, -1.6);
+    slashArc.rotation.set(Math.PI * 0.45, 0, -0.35);
+    slashArc.visible = false;
+    root.add(slashArc);
+
+    return { root, torso, rightArm, leftArm, leftLeg, rightLeg, furnaceCore, telegraphRing, slashArc };
   }
 
   public update(world: World, alpha: number, frameDt: number): void {
@@ -373,6 +617,9 @@ export class EnemyRenderer {
       if (e.type === 'swordsman') {
         const vis = this.swordsmen.get(e.id);
         if (vis) this.updateSwordsmanVisual(e, vis, alpha);
+      } else if (e.type === 'boss') {
+        const vis = this.bosses.get(e.id);
+        if (vis) this.updateBossVisual(e, vis, alpha);
       } else {
         const vis = this.drones.get(e.id);
         if (vis) this.updateDroneVisual(e, vis, alpha);
@@ -451,20 +698,20 @@ export class EnemyRenderer {
     vis.slashArc.visible = false;
 
     if (e.state === EnemyState.Idle || e.state === EnemyState.Alert) {
-      const stride = e.state === EnemyState.Alert ? Math.sin(this.elapsed * 10.0 + e.index) * 0.35 : 0;
-      vis.torso.position.y = 0.95 + Math.sin(this.elapsed * 3.0 + e.index) * 0.025;
-      vis.torso.rotation.x = e.state === EnemyState.Alert ? 0.14 : 0.04;
-      vis.rightArm.rotation.set(0.15, -0.2, 0.12);
-      vis.leftArm.rotation.set(-0.2, 0.25, -0.15);
+      const stride = e.state === EnemyState.Alert ? Math.sin(this.elapsed * 10.0 + e.index) * 0.38 : 0;
+      vis.torso.position.y = 0.94 + Math.sin(this.elapsed * 3.0 + e.index) * 0.025;
+      vis.torso.rotation.x = e.state === EnemyState.Alert ? 0.16 : 0.06;
+      vis.rightArm.rotation.set(0.22, -0.22, 0.14);
+      vis.leftArm.rotation.set(0.32, 0.25, -0.15);
       vis.leftLeg.rotation.x = stride;
       vis.rightLeg.rotation.x = -stride;
     } else if (e.state === EnemyState.Telegraph) {
-      // Deep samurai crouch + overhead sword windup + flashing crimson telegraph ring
       const t = Math.min(1.0, e.stateTicks / 30.0);
       vis.torso.position.y = 0.80;
-      vis.torso.rotation.x = 0.32;
-      vis.rightArm.rotation.set(-2.1 * t, -0.35, -0.65);
-      vis.leftArm.rotation.set(0.4, 0.4, 0);
+      vis.torso.rotation.x = 0.30;
+      // Raise katana high in front/overhead cleanly along +X axis rotation
+      vis.rightArm.rotation.set(THREE.MathUtils.lerp(0.25, 2.25, t), -0.35, -0.45);
+      vis.leftArm.rotation.set(0.65, 0.4, 0);
       vis.leftLeg.rotation.x = -0.35;
       vis.rightLeg.rotation.x = 0.4;
 
@@ -473,20 +720,101 @@ export class EnemyRenderer {
       vis.telegraphRing.scale.set(pulse, pulse, pulse);
       vis.telegraphRing.rotation.z = this.elapsed * 8.0;
     } else if (e.state === EnemyState.Attack) {
-      // Explosive forward slash arc
       const t = Math.min(1.0, e.stateTicks / 10.0);
       vis.torso.position.y = 0.88;
       vis.torso.rotation.x = 0.42;
-      vis.rightArm.rotation.set(THREE.MathUtils.lerp(-2.1, 1.05, t), 0.55, 0.45);
+      vis.rightArm.rotation.set(THREE.MathUtils.lerp(2.25, 0.22, t), 0.55, 0.42);
       vis.leftLeg.rotation.x = -0.5;
       vis.rightLeg.rotation.x = 0.55;
       vis.slashArc.visible = e.stateTicks >= 2 && e.stateTicks <= 11;
     } else if (e.state === EnemyState.Recover) {
-      vis.torso.position.y = 0.92;
-      vis.torso.rotation.x = 0.18;
-      vis.rightArm.rotation.set(0.55, 0.3, 0.2);
+      vis.torso.position.y = 0.90;
+      vis.torso.rotation.x = 0.22;
+      vis.rightArm.rotation.set(0.15, 0.3, 0.2);
       vis.leftLeg.rotation.x = 0;
       vis.rightLeg.rotation.x = 0;
+    }
+  }
+
+  private updateBossVisual(e: EnemyEntity, vis: BossVisual, alpha: number): void {
+    if (e.state === EnemyState.Dead) {
+      vis.root.visible = false;
+      return;
+    }
+    vis.root.visible = true;
+
+    const x = MathUtil.lerp(e.prevPosX, e.posX, alpha);
+    const y = MathUtil.lerp(e.prevPosY, e.posY, alpha);
+    const z = MathUtil.lerp(e.prevPosZ, e.posZ, alpha);
+    vis.root.position.set(x, y, z);
+    vis.root.rotation.y = e.yaw;
+
+    // Pulse molten reactor furnace core inside open chest ribs
+    const hurtFlash = e.hurtCooldownTicks > 0 && (e.hurtCooldownTicks % 4 < 2);
+    const corePulse = (hurtFlash ? 1.28 : 1.0) + Math.sin(this.elapsed * 6.5) * 0.12;
+    vis.furnaceCore.scale.set(corePulse, corePulse, corePulse);
+
+    vis.telegraphRing.visible = false;
+    vis.slashArc.visible = false;
+
+    if (e.state === EnemyState.Idle || e.state === EnemyState.Alert) {
+      const stride = e.state === EnemyState.Alert ? Math.sin(this.elapsed * 5.8) * 0.30 : 0;
+      vis.torso.position.y = 2.15 + Math.sin(this.elapsed * 2.5) * 0.05;
+      vis.torso.rotation.x = e.state === EnemyState.Alert ? 0.16 : 0.08;
+      vis.rightArm.rotation.set(0.28, 0.12, -0.06);
+      vis.leftArm.rotation.set(0.32, -0.15, 0.08);
+      vis.leftLeg.rotation.x = stride;
+      vis.rightLeg.rotation.x = -stride;
+    } else if (e.state === EnemyState.Telegraph) {
+      const t = Math.min(1.0, e.stateTicks / 36.0);
+      vis.telegraphRing.visible = true;
+      const pulse = 1.65 - t * 0.95;
+      vis.telegraphRing.scale.set(pulse, pulse, pulse);
+      vis.telegraphRing.rotation.z = this.elapsed * 7.0;
+
+      if (e.attackKind === 1) {
+        // Forearm Siege Cannon aiming forward & glowing!
+        vis.torso.position.y = 2.08;
+        vis.torso.rotation.x = 0.12;
+        vis.rightArm.rotation.set(THREE.MathUtils.lerp(0.28, 1.35, t), -0.1, 0);
+        vis.leftArm.rotation.set(0.18, -0.1, 0.15);
+      } else {
+        // Giant Thermal Halberd raised overhead!
+        vis.torso.position.y = 1.98;
+        vis.torso.rotation.x = 0.24;
+        vis.leftArm.rotation.set(THREE.MathUtils.lerp(0.32, 2.35, t), -0.2, 0.35);
+        vis.rightArm.rotation.set(THREE.MathUtils.lerp(0.28, 1.45, t), 0.25, -0.2);
+      }
+      vis.leftLeg.rotation.x = -0.25;
+      vis.rightLeg.rotation.x = 0.30;
+    } else if (e.state === EnemyState.Attack) {
+      if (e.attackKind === 0) {
+        const t = Math.min(1.0, e.stateTicks / 14.0);
+        vis.torso.position.y = 2.04;
+        vis.torso.rotation.x = 0.38;
+        vis.leftArm.rotation.set(THREE.MathUtils.lerp(2.35, 0.15, t), 0.38, -0.35);
+        vis.rightArm.rotation.set(0.45, 0.15, -0.1);
+        vis.leftLeg.rotation.x = -0.45;
+        vis.rightLeg.rotation.x = 0.48;
+        vis.slashArc.visible = e.stateTicks >= 3 && e.stateTicks <= 14;
+      } else if (e.attackKind === 2) {
+        vis.torso.position.y = 1.82;
+        vis.torso.rotation.x = 0.42;
+        vis.leftArm.rotation.set(0.10, 0, 0);
+        vis.rightArm.rotation.set(0.35, 0, 0);
+      } else {
+        vis.torso.position.y = 2.06;
+        vis.torso.rotation.x = 0.08;
+        vis.rightArm.rotation.set(1.42, -0.05, 0);
+      }
+    } else if (e.state === EnemyState.Recover) {
+      // Staggered / kneeling vent opening exposing glowing furnace core!
+      vis.torso.position.y = 1.72;
+      vis.torso.rotation.x = 0.45;
+      vis.leftArm.rotation.set(0.05, -0.1, 0.25);
+      vis.rightArm.rotation.set(0.08, 0.1, -0.25);
+      vis.leftLeg.rotation.x = -0.55;
+      vis.rightLeg.rotation.x = 0.50;
     }
   }
 
@@ -505,8 +833,8 @@ export class EnemyRenderer {
 
     if (e.state === EnemyState.Telegraph) {
       vis.telegraphRing.visible = true;
-      const t = Math.min(1.0, e.stateTicks / 30.0);
-      const s = 1.3 - t * 0.85;
+      const t = Math.min(1.0, e.stateTicks / 36.0);
+      const s = 1.35 - t * 0.85;
       vis.telegraphRing.scale.set(s, s, s);
       vis.telegraphRing.rotation.z = this.elapsed * 9.0;
     } else {

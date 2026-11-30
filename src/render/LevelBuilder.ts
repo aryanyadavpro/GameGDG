@@ -306,9 +306,10 @@ export class LevelBuilder {
       });
     }
 
-    // Goal Portal
+    // Goal Portal (locked magenta ring while a Boss lives, cyan when clear)
     const goalGeo = new THREE.TorusGeometry(world.goal.radius, 0.28, 12, 32);
-    this.goalMesh = new THREE.Mesh(goalGeo, Materials.goalRing);
+    const goalMat = world.enemies.isArenaClear() ? Materials.goalRing : Materials.goalLockedRing;
+    this.goalMesh = new THREE.Mesh(goalGeo, goalMat);
     this.goalMesh.position.set(world.goal.posX, world.goal.posY, world.goal.posZ);
     this.levelGroup.add(this.goalMesh);
 
@@ -572,6 +573,8 @@ export class LevelBuilder {
     }
     if (this.goalMesh) {
       this.goalMesh.rotation.z += 1.2 * dt;
+      const goalUnlocked = world.enemies.isArenaClear();
+      this.goalMesh.material = goalUnlocked ? Materials.goalRing : Materials.goalLockedRing;
     }
     for (let i = 0; i < this.grappleMeshes.length; i++) {
       this.grappleMeshes[i].rotation.y += 1.6 * dt;

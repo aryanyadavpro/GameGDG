@@ -858,4 +858,93 @@ export class ProceduralTextures {
 
     return configureRepeat(new THREE.CanvasTexture(canvas), 1, 1, true);
   }
+
+  // 15. Realistic Brushed Gunmetal Armor Plates, Scratches & Ribbed Carbon Weave
+  public static createCyberArmorTextures(): {
+    diffuse: THREE.CanvasTexture;
+    roughness: THREE.CanvasTexture;
+    bump: THREE.CanvasTexture;
+  } {
+    const size = 256;
+    const rng = createSeededRng(88317);
+
+    const dCanvas = document.createElement('canvas');
+    dCanvas.width = size;
+    dCanvas.height = size;
+    const dCtx = dCanvas.getContext('2d')!;
+
+    const rCanvas = document.createElement('canvas');
+    rCanvas.width = size;
+    rCanvas.height = size;
+    const rCtx = rCanvas.getContext('2d')!;
+
+    const bCanvas = document.createElement('canvas');
+    bCanvas.width = size;
+    bCanvas.height = size;
+    const bCtx = bCanvas.getContext('2d')!;
+
+    dCtx.fillStyle = '#535e69';
+    dCtx.fillRect(0, 0, size, size);
+    rCtx.fillStyle = '#8a8a8a';
+    rCtx.fillRect(0, 0, size, size);
+    bCtx.fillStyle = '#808080';
+    bCtx.fillRect(0, 0, size, size);
+
+    // Subtle carbon weave & brushed metal micro-streaks
+    for (let y = 0; y < size; y += 2) {
+      const shade = (y % 4 === 0) ? 8 : -8;
+      const v = Math.round(78 + shade + (rng() - 0.5) * 10);
+      dCtx.fillStyle = `rgb(${v - 4}, ${v + 2}, ${v + 10})`;
+      dCtx.fillRect(0, y, size, 1);
+      rCtx.fillStyle = (y % 4 === 0) ? '#727272' : '#9c9c9c';
+      rCtx.fillRect(0, y, size, 1);
+    }
+
+    // Precision armor plate seams & bevel highlights
+    dCtx.strokeStyle = '#181e24';
+    dCtx.lineWidth = 3;
+    bCtx.strokeStyle = '#242424';
+    bCtx.lineWidth = 4;
+    for (const p of [0, 64, 128, 192]) {
+      dCtx.strokeRect(p + 2, 2, 60, size - 4);
+      bCtx.strokeRect(p + 2, 2, 60, size - 4);
+      dCtx.strokeStyle = '#7c8b99';
+      dCtx.lineWidth = 1;
+      dCtx.beginPath();
+      dCtx.moveTo(p + 5, 6);
+      dCtx.lineTo(p + 59, 6);
+      dCtx.stroke();
+      dCtx.strokeStyle = '#181e24';
+      dCtx.lineWidth = 3;
+    }
+
+    // Metallic battle-wear edge scratches & rivets
+    for (let s = 0; s < 38; s++) {
+      const x1 = rng() * size;
+      const y1 = rng() * size;
+      const len = 8 + rng() * 26;
+      const ang = (rng() - 0.5) * 1.4;
+      dCtx.strokeStyle = 'rgba(185, 204, 222, 0.36)';
+      dCtx.lineWidth = 1;
+      dCtx.beginPath();
+      dCtx.moveTo(x1, y1);
+      dCtx.lineTo(x1 + Math.cos(ang) * len, y1 + Math.sin(ang) * len);
+      dCtx.stroke();
+    }
+
+    for (let rx = 10; rx < size; rx += 64) {
+      for (let ry = 12; ry < size; ry += 64) {
+        dCtx.fillStyle = '#222830';
+        dCtx.fillRect(rx, ry, 3, 3);
+        bCtx.fillStyle = '#d0d0d0';
+        bCtx.fillRect(rx, ry, 3, 3);
+      }
+    }
+
+    return {
+      diffuse: configureRepeat(new THREE.CanvasTexture(dCanvas), 1, 1, true),
+      roughness: configureRepeat(new THREE.CanvasTexture(rCanvas), 1, 1, false),
+      bump: configureRepeat(new THREE.CanvasTexture(bCanvas), 1, 1, false)
+    };
+  }
 }

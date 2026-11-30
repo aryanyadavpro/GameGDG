@@ -490,7 +490,7 @@ export class World {
     const gdx = this.player.posX - this.goal.posX;
     const gdy = (this.player.posY + 1.0) - this.goal.posY;
     const gdz = this.player.posZ - this.goal.posZ;
-    if (MathUtil.len3D(gdx, gdy, gdz) <= this.goal.radius) {
+    if (this.enemies.isArenaClear() && MathUtil.len3D(gdx, gdy, gdz) <= this.goal.radius) {
       this.isLevelComplete = true;
       this.clearPayload.sectorId = this.currentSector;
       this.clearPayload.time = this.tickCount / 60.0;

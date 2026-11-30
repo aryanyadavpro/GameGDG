@@ -29,6 +29,8 @@ export class Hud {
   private prevTotalSectors = -1;
   private objectiveSubEl!: HTMLElement;
   private bannerEl!: HTMLElement;
+  private bossHudEl!: HTMLElement;
+  private bossHpSegs: HTMLElement[] = [];
 
   // Preallocated projection vector for 3D grapple [E] indicator
   private readonly grappleProj = new THREE.Vector3();
@@ -42,6 +44,8 @@ export class Hud {
   private prevBlockStr = '';
   private prevSlowmoPct = '';
   private prevSector = -1;
+  private prevBossHp = -1;
+  private prevBossVisible = false;
   private prevGrappleVisible = false;
   private prevGrappleDist = '';
   private bannerTimer = 0;
@@ -69,6 +73,14 @@ export class Hud {
     EventBus.on('BlockClashed', () => {
       this.showBanner('BLOCKED', '#FFAA20', 0.8);
     });
+    EventBus.on('BossDamaged', (p) => {
+      if (p.hp > 0) {
+        this.showBanner(`CORE BREACHED // ${p.hp}/${p.maxHp} REMAINING`, '#FF7A28', 1.25);
+      }
+    });
+    EventBus.on('BossDefeated', () => {
+      this.showBanner('DREAD WARDEN DESTROYED // ENTER EXTRACTION PORTAL', '#00F0FF', 3.5);
+    });
     EventBus.on('PlayerDied', (p) => {
       this.showBanner(`RESPAWN // ${p.cause}`, '#FF4088', 1.5);
     });
@@ -79,6 +91,9 @@ export class Hud {
 
   public setLevelTitle(title: string): void {
     this.levelBadgeEl.textContent = title;
+    this.prevBossHp = -1;
+    this.prevBossVisible = false;
+    this.bossHudEl.style.display = 'none';
   }
 
   public showBanner(msg: string, color: string = '#00F0FF', duration: number = 1.6): void {
@@ -102,6 +117,18 @@ export class Hud {
             <div id="hud-timer" style="font-family:var(--font-mono);font-size:24px;font-weight:700;letter-spacing:-0.02em;">00:00.00</div>
           </div>
           <div id="hud-banner" style="background:rgba(6,12,22,0.86);border:1px solid #00F0FF;padding:4px 14px;font-family:var(--font-mono);font-size:12px;font-weight:700;letter-spacing:0.12em;opacity:0;transition:opacity 0.15s;"></div>
+          <div id="boss-hud" class="chamfer" style="display:none;background:rgba(16,8,10,0.86);border:1px solid #FF5520;padding:6px 16px;width:340px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;font-family:var(--font-head);font-size:11px;font-weight:700;letter-spacing:0.12em;margin-bottom:4px;">
+              <span style="color:#FF7838;">HEL-WARDEN // KHAZ-09</span>
+              <span style="font-family:var(--font-mono);color:#FFAA44;">FURNACE CORES</span>
+            </div>
+            <div id="boss-hp-bar" style="display:grid;grid-template-columns:repeat(4,1fr);gap:5px;">
+              <div class="boss-seg" style="height:7px;background:#FF5516;"></div>
+              <div class="boss-seg" style="height:7px;background:#FF5516;"></div>
+              <div class="boss-seg" style="height:7px;background:#FF5516;"></div>
+              <div class="boss-seg" style="height:7px;background:#FF5516;"></div>
+            </div>
+          </div>
         </div>
 
         <div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px;">
@@ -227,6 +254,8 @@ export class Hud {
     this.cpLabelEl = document.getElementById('hud-cp-label')!;
     this.objectiveSubEl = document.getElementById('hud-obj-sub')!;
     this.bannerEl = document.getElementById('hud-banner')!;
+    this.bossHudEl = document.getElementById('boss-hud')!;
+    this.bossHpSegs = Array.from(this.bossHudEl.querySelectorAll('.boss-seg'));
     this.cpBarContainerEl = document.getElementById('cp-bar')!;
     this.cpSegments = Array.from(this.root.querySelectorAll('.cp-seg'));
   }
@@ -322,6 +351,19 @@ export class Hud {
         sNum <= 2 ? 'Ascend Dharma Rooftops' : sNum <= 4 ? 'Breach Industrial Shaft' : 'Clear Reactor Summit';
       for (let i = 0; i < this.cpSegments.length; i++) {
         this.cpSegments[i].style.background = i <= world.currentSector ? 'var(--cyan)' : 'var(--steel)';
+      }
+    }
+
+    const boss = world.enemies.getActiveBoss();
+    const showBossHud = boss !== null && boss.hp > 0 && world.currentSector >= 3;
+    if (showBossHud !== this.prevBossVisible) {
+      this.prevBossVisible = showBossHud;
+      this.bossHudEl.style.display = showBossHud ? 'block' : 'none';
+    }
+    if (boss && boss.hp !== this.prevBossHp) {
+      this.prevBossHp = boss.hp;
+      for (let i = 0; i < this.bossHpSegs.length; i++) {
+        this.bossHpSegs[i].style.background = i < boss.hp ? '#FF5516' : 'rgba(60, 28, 28, 0.7)';
       }
     }
 

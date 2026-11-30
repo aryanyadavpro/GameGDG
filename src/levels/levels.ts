@@ -8,6 +8,33 @@ export interface LevelDescriptor {
   build: (world: World) => void;
 }
 
+export interface CampaignProgress {
+  tutorialDone: boolean;
+  unlockedAll: boolean;
+  clearedLevels: string[];
+}
+
+export function isLevelUnlocked(progress: CampaignProgress, levelIndex: number): boolean {
+  if (levelIndex <= 0) return true;
+  if (levelIndex === 1) return progress.unlockedAll || progress.clearedLevels.includes('L1');
+  if (levelIndex === 2) return progress.unlockedAll || progress.clearedLevels.includes('L2');
+  if (levelIndex === 3) {
+    return (
+      progress.clearedLevels.includes('L1') &&
+      progress.clearedLevels.includes('L2') &&
+      progress.clearedLevels.includes('L3')
+    );
+  }
+  return false;
+}
+
+export function markLevelCleared(progress: CampaignProgress, levelId: string): void {
+  if (!progress.clearedLevels.includes(levelId)) {
+    progress.clearedLevels.push(levelId);
+  }
+  progress.tutorialDone = true;
+}
+
 function resetWorldForLevel(world: World): void {
   world.grid.clear();
   world.enemies.clear();
@@ -833,10 +860,120 @@ export function buildCoreCitadel(world: World): void {
   });
 }
 
+/**
+ * Level 4: HEL'S CRUCIBLE // 04 (FINAL BOSS FIGHT)
+ * Unlocks after clearing 01, 02, and 03 sequentially.
+ */
+export function buildHelsCrucible(world: World): void {
+  resetWorldForLevel(world);
+
+  world.sectorSpawns = [
+    { sectorId: 0, posX: 0, posY: 0.1, posZ: 0, yaw: 0 },
+    { sectorId: 1, posX: 0, posY: 2.1, posZ: -33.5, yaw: 0 },
+    { sectorId: 2, posX: 0, posY: 6.1, posZ: -83.5, yaw: 0 },
+    { sectorId: 3, posX: 0, posY: 10.1, posZ: -121.5, yaw: 0 },
+    { sectorId: 4, posX: 0, posY: 10.1, posZ: -148.5, yaw: 0 }
+  ];
+
+  // SECTOR 0: Forged Approach -> Wall-run Climb to Reactor Deck
+  addTopPlatform(world, 'l4_s0_start', 0, 0, -6, 10, 1, 18);
+  world.decorBoxes.push(
+    { x: 0, y: 0.015, z: -7, w: 0.8, h: 0.02, d: 7, kind: 'amberSlot' },
+    { x: -4.9, y: 0.75, z: -6, w: 0.08, h: 1.5, d: 17.5, kind: 'fence' },
+    { x: 4.9, y: 0.75, z: -6, w: 0.08, h: 1.5, d: 17.5, kind: 'fence' }
+  );
+  world.decorBillboards.push(
+    { x: -12, y: 9.0, z: -24, w: 9.0, h: 4.5, rotY: Math.PI * 0.2, kind: 'kanjiOrange' },
+    { x: 13, y: 12.0, z: -65, w: 11.0, h: 5.5, rotY: -Math.PI * 0.2, kind: 'enhance' }
+  );
+  addBox(world, 'l4_wr1', 6, 3.5, -23, 1, 7, 18, 'wallrun');
+
+  // SECTOR 1: Timed Laser Catwalk + Respawn 1
+  addTopPlatform(world, 'l4_s1_run', 0, 2.0, -40, 12, 1, 18);
+  world.checkpoints.push({ id: 'l4_cp1', sectorId: 0, posX: 0, posY: 4.5, posZ: -33.5, sizeX: 12, sizeY: 5, sizeZ: 2.5, isReached: false });
+  addTimedLaser(world, 'tlaser_l4_1', 0, 3.8, -40, 11, 3.6, 0.25, 92, 36, 0);
+  world.enemies.addEnemy({ id: 'l4_e1', type: 'swordsman', posX: 0, posY: 2.0, posZ: -45, yaw: Math.PI, sectorId: 1, fireOffset: 0 });
+  world.jumpPads.push({ id: 'l4_jp1', posX: 0, posY: 2.1, posZ: -47.5, sizeX: 4, sizeZ: 4, speed: 18.5 });
+
+  // SECTOR 2: Glass Breach -> Grapple -> Bridge -> Respawn 2
+  addGlassPanel(world, 'l4_glass1', 0, 6.2, -57, 10, 4.4, 0.35);
+  world.grappleAnchors.push({ id: 'l4_a1', posX: 0, posY: 10.5, posZ: -67 });
+  addTopPlatform(world, 'l4_s2_bridge', 0, 6.0, -89, 14, 1, 16);
+  world.checkpoints.push({ id: 'l4_cp2', sectorId: 1, posX: 0, posY: 8.5, posZ: -83.5, sizeX: 14, sizeY: 5, sizeZ: 2.5, isReached: false });
+  addKillBox(world, 'laser_l4_slide', 0, 9.45, -89.5, 13.6, 4.0, 0.25);
+  world.enemies.addEnemy({ id: 'l4_e2', type: 'swordsman', posX: -2.5, posY: 6.0, posZ: -94, yaw: Math.PI, sectorId: 2, fireOffset: 0 });
+  world.enemies.addEnemy({ id: 'l4_e3', type: 'drone', posX: 3.5, posY: 9.4, posZ: -95.5, yaw: Math.PI, sectorId: 2, fireOffset: 16 });
+  world.jumpPads.push({ id: 'l4_jp2', posX: 0, posY: 6.1, posZ: -95.5, sizeX: 4, sizeZ: 4, speed: 19.5 });
+
+  // SECTOR 3: Twin Wall-Run Gatehouse -> Respawn 3
+  addBox(world, 'l4_wr2', -8.5, 10.0, -108, 1, 7, 18, 'wallrun');
+  addBox(world, 'l4_wr3', 8.5, 10.0, -108, 1, 7, 18, 'wallrun');
+  addTopPlatform(world, 'l4_s3_ante', 0, 10.0, -127, 16, 1, 16);
+  world.checkpoints.push({ id: 'l4_cp3', sectorId: 2, posX: 0, posY: 12.5, posZ: -121.5, sizeX: 16, sizeY: 5, sizeZ: 2.5, isReached: false });
+  world.enemies.addEnemy({ id: 'l4_e4', type: 'swordsman', posX: -3.0, posY: 10.0, posZ: -130.5, yaw: Math.PI, sectorId: 3, fireOffset: 0 });
+  world.enemies.addEnemy({ id: 'l4_e5', type: 'drone', posX: 3.5, posY: 13.5, posZ: -132.5, yaw: Math.PI, sectorId: 3, fireOffset: 12 });
+
+  // SECTOR 4: HEL'S CRUCIBLE — FINAL BOSS ARENA
+  world.grappleAnchors.push({ id: 'l4_a_gate', posX: 0, posY: 15.0, posZ: -139.5 });
+  addTopPlatform(world, 'l4_s4_crucible', 0, 10.0, -164, 36, 1, 40);
+  world.checkpoints.push({ id: 'l4_cp4', sectorId: 3, posX: 0, posY: 12.5, posZ: -148.5, sizeX: 18, sizeY: 5, sizeZ: 2.5, isReached: false });
+
+  // Arena blast walls & interior wall-run flank rails (open central skyline overlook for Story & Extraction Vista)
+  addBox(world, 'l4_arena_wL', -19.0, 16.0, -164, 1.8, 14, 42, 'wall');
+  addBox(world, 'l4_arena_wR', 19.0, 16.0, -164, 1.8, 14, 42, 'wall');
+  addBox(world, 'l4_arena_wBackL', -12.5, 16.5, -185.0, 13, 15, 2.0, 'wall');
+  addBox(world, 'l4_arena_wBackR', 12.5, 16.5, -185.0, 13, 15, 2.0, 'wall');
+  addBox(world, 'l4_arena_wrL', -17.6, 13.5, -164, 0.8, 6.5, 28, 'wallrun');
+  addBox(world, 'l4_arena_wrR', 17.6, 13.5, -164, 0.8, 6.5, 28, 'wallrun');
+
+  world.grappleAnchors.push(
+    { id: 'l4_arena_gL', posX: -10.5, posY: 17.5, posZ: -164 },
+    { id: 'l4_arena_gR', posX: 10.5, posY: 17.5, posZ: -164 },
+    { id: 'l4_arena_gC', posX: 0, posY: 18.0, posZ: -176 }
+  );
+
+  world.decorBoxes.push(
+    { x: 0, y: 10.02, z: -164, w: 1.4, h: 0.02, d: 34, kind: 'amberSlot' },
+    { x: -9, y: 10.02, z: -164, w: 0.6, h: 0.02, d: 28, kind: 'amberSlot' },
+    { x: 9, y: 10.02, z: -164, w: 0.6, h: 0.02, d: 28, kind: 'amberSlot' },
+    { x: -13.5, y: 10.8, z: -158, w: 2.2, h: 1.6, d: 2.2, kind: 'crate' },
+    { x: 13.5, y: 10.8, z: -170, w: 2.2, h: 1.6, d: 2.2, kind: 'crate' }
+  );
+  world.decorPuddleGlows.push(
+    { x: -5, y: 10.0, z: -160, w: 7.0, d: 9.0, color: 'red' },
+    { x: 6, y: 10.0, z: -168, w: 7.0, d: 9.0, color: 'red' }
+  );
+  world.decorSteamPipes.push(
+    { x: -17.5, y: 10.2, z: -154 },
+    { x: 17.5, y: 10.2, z: -154 },
+    { x: -17.5, y: 10.2, z: -174 },
+    { x: 17.5, y: 10.2, z: -174 }
+  );
+
+  // FINAL BOSS: HEL-WARDEN COLOSSUS (4 Armor Core HP)
+  world.enemies.addEnemy({
+    id: 'boss_hel_warden',
+    type: 'boss',
+    posX: 0,
+    posY: 10.0,
+    posZ: -168.5,
+    yaw: Math.PI,
+    sectorId: 4,
+    fireOffset: 0
+  });
+
+  // Extraction Goal Portal (Sealed until Warden Boss falls!)
+  world.goal = { posX: 0, posY: 12.6, posZ: -181.5, radius: 3.4 };
+  world.grid.addCollider({
+    id: 'kill_void', type: 'box', minX: -200, minY: -45, minZ: -360, maxX: 200, maxY: -18, maxZ: 100, surface: 'floor', isKill: true
+  });
+}
+
 export const LEVELS: readonly LevelDescriptor[] = [
   { id: 'L1', name: '01 // DHARMA ROOFTOPS', subtitle: 'Rooftops, Pipe Slide & Wall-Run Chasm', build: buildNeonArcology },
   { id: 'L2', name: '02 // NEON SPINE', subtitle: 'High-Altitude Switchbacks & Laser Hall', build: buildNeonSpine },
-  { id: 'L3', name: '03 // CORE CITADEL', subtitle: 'Vertical Launch Shafts & Enforcer Gauntlet', build: buildCoreCitadel }
+  { id: 'L3', name: '03 // CORE CITADEL', subtitle: 'Vertical Launch Shafts & Enforcer Gauntlet', build: buildCoreCitadel },
+  { id: 'L4', name: "04 // HEL'S CRUCIBLE", subtitle: 'Final Gauntlet & Dread Warden Boss', build: buildHelsCrucible }
 ];
 
 export function buildLevel(world: World, levelIndex: number): void {

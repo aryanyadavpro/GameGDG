@@ -23,6 +23,9 @@ export interface GameEvents {
   DeflectTriggered: { posX: number; posY: number; posZ: number };
   BlockClashed: { posX: number; posY: number; posZ: number };
   EnemyKilled: { id: string; type: string; posX: number; posY: number; posZ: number; wasParry: boolean };
+  BossDamaged: { id: string; hp: number; maxHp: number; posX: number; posY: number; posZ: number };
+  BossDefeated: { id: string; posX: number; posY: number; posZ: number };
+  BossAttackTelegraph: { kind: number };
   GlassBroken: { id: string; posX: number; posY: number; posZ: number };
   GhostRecorded: { ghostId: number; duration: number };
   SpeedChanged: { speed: number; maxSpeed: number };

@@ -223,6 +223,10 @@ export class Materials {
     color: 0x00f0ff
   });
 
+  public static readonly goalLockedRing = new THREE.MeshBasicMaterial({
+    color: 0xff2848
+  });
+
   public static readonly crumblingPlatform = new THREE.MeshStandardMaterial({
     color: 0x2e2226,
     emissive: 0xff4422,
@@ -246,37 +250,68 @@ export class Materials {
     metalness: 0.15
   });
 
-  // Enforcer Swordsman Armor Materials (high readability against Dharma concrete)
+  // Realistic Armor PBR + Cyber-Legion Materials (Soldiers, Drones & Hel-Warden Boss)
+  private static readonly armorPbr = ProceduralTextures.createCyberArmorTextures();
   public static readonly enforcerDarkArmor = new THREE.MeshStandardMaterial({
-    color: 0x33404d,
+    color: 0x9aa9b8,
+    map: Materials.armorPbr.diffuse,
+    roughnessMap: Materials.armorPbr.roughness,
+    bumpMap: Materials.armorPbr.bump,
+    bumpScale: 0.035,
+    roughness: 0.56,
+    metalness: 0.80,
+    envMapIntensity: 1.5
+  });
+
+  public static readonly ribbedCableMetal = new THREE.MeshStandardMaterial({
+    color: 0x2a313a,
+    roughnessMap: Materials.armorPbr.roughness,
+    bumpMap: Materials.armorPbr.bump,
+    bumpScale: 0.04,
     roughness: 0.42,
-    metalness: 0.68,
+    metalness: 0.84,
     envMapIntensity: 1.35
   });
 
+  public static readonly tatteredMantle = new THREE.MeshStandardMaterial({
+    color: 0x454f59,
+    roughness: 0.92,
+    metalness: 0.08,
+    side: THREE.DoubleSide
+  });
+
   public static readonly enforcerRedArmor = new THREE.MeshStandardMaterial({
-    color: 0xd92626,
-    emissive: 0x380505,
-    emissiveIntensity: 0.6,
-    roughness: 0.38,
-    metalness: 0.45,
-    envMapIntensity: 1.15
+    color: 0x8f2222,
+    map: Materials.armorPbr.diffuse,
+    bumpMap: Materials.armorPbr.bump,
+    bumpScale: 0.025,
+    emissive: 0x2c0604,
+    emissiveIntensity: 0.55,
+    roughness: 0.48,
+    metalness: 0.58,
+    envMapIntensity: 1.25
   });
 
   public static readonly enforcerYellowAccent = new THREE.MeshStandardMaterial({
-    color: 0xf5c218,
-    emissive: 0x332400,
-    emissiveIntensity: 0.45,
-    roughness: 0.4,
-    metalness: 0.3
+    color: 0xcfa018,
+    roughness: 0.46,
+    metalness: 0.42
   });
 
   public static readonly enforcerVisorGlow = new THREE.MeshBasicMaterial({
-    color: 0xffb824
+    color: 0xff6a1a
   });
 
   public static readonly enforcerCrimsonTrim = new THREE.MeshBasicMaterial({
-    color: 0xff3050
+    color: 0xff3b18
+  });
+
+  public static readonly bossFurnaceCore = new THREE.MeshBasicMaterial({
+    color: 0xff5a16
+  });
+
+  public static readonly bossMoltenHeart = new THREE.MeshBasicMaterial({
+    color: 0xff9c38
   });
 
   public static readonly enemyBoltMat = new THREE.MeshBasicMaterial({

@@ -68,7 +68,7 @@ All enemies die in 1 hit. Slash needs 2.2 m reach, 100-degree arc. Dash through 
 | Sniper | Static, laser line then shot | 0.8 s laser | Dash kill, grapple in |
 | Blade | Dashes at player when within 12 m | 0.5 s crouch | Deflect his strike (150 ms), slash |
 | Turret | Fixed, 3-shot burst | 0.6 s spin-up | Slash, deflect |
-| Boss Drone | Phases: bolt fan, summon, laser sweep | 1.0 s each | Reflect 3 bolts to break shield, 1 slash to kill |
+| Hel-Warden Boss (`boss`) | Triple-skull armored colossus; cycles Thermal Halberd Cleave, 3-Bolt Cannon Fan & Ground Shockwave | 0.57 s – 0.73 s | 4 Furnace Core HP; LMB Timed Parry, Reflected Bolt, RMB Slash or Dash-Slash breaks 1 core per opening; unlocking Goal on death |
 
 AI state machine for all: `Idle > Alert > Telegraph > Attack > Recover > (Dead)`. Detection by line-of-sight and range; no pathfinding needed (Blade uses straight dash plus waypoints).
 
@@ -95,7 +95,9 @@ AI state machine for all: `Idle > Alert > Telegraph > Attack > Recover > (Dead)`
 2. Two ghost pads simultaneously (ghost + player), crusher corridor.
 3. Boss Drone arena with reflect phase, then goal portal.
 
-**L4 GENERATED** assembled from prefab rooms by the AI spec (doc 07).
+**L4 HEL'S CRUCIBLE 04 (Final Boss, unlocks after clearing 01 -> 02 -> 03 sequentially)**
+1. Forged cyber-approach gauntlet into the Crucible.
+2. **Hel-Warden Boss** fight arena with wall-run rails & grapple anchors; defeating Boss opens final Extraction Portal & triggers 3D Story Ending animation.
 
 ## 11. Scoring
 ```

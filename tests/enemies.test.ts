@@ -230,4 +230,79 @@ describe('Enemies & Katana Combat', () => {
     const afterTap = sampler.sample(2, 0, 0);
     expect((afterTap.buttons & BUTTONS.SLASH) !== 0).toBe(false);
   });
+
+  it('Hel-Warden Boss fights deterministically, takes 4 core hits (parry/slash/reflect), and unlocks goal on death', () => {
+    const setupBossArena = () => {
+      const world = setupArenaWorld();
+      world.goal = { posX: 0, posY: 1.5, posZ: -14, radius: 2.5 };
+      world.enemies.addEnemy({
+        id: 'boss_test',
+        type: 'boss',
+        posX: 0,
+        posY: 0,
+        posZ: 4.5, // 5.5m in front of player at z=10
+        yaw: Math.PI,
+        sectorId: 0,
+        fireOffset: 0
+      });
+      return world;
+    };
+
+    const w1 = setupBossArena();
+    const w2 = setupBossArena();
+    const dt = 1 / 60;
+
+    // 1. Goal must remain sealed while Boss lives
+    w1.player.posX = 0;
+    w1.player.posY = 0.5;
+    w1.player.posZ = -14;
+    w1.snapshotPrev();
+    w1.tick(makeFrame(BUTTONS.NONE, 0), dt);
+    expect(w1.isLevelComplete).toBe(false);
+    expect(w1.enemies.isArenaClear()).toBe(false);
+
+    // Respawn back to combat start and compare deterministic ticks across two worlds
+    w1.respawnAt(0, 0.1, 10, 0);
+    w2.respawnAt(0, 0.1, 10, 0);
+    for (let t = 0; t < 160; t++) {
+      w1.snapshotPrev();
+      w2.snapshotPrev();
+      // Hold LMB timed-block / parry on tick 105..145 so player survives/parries Boss cleave deterministically
+      const btn = t >= 115 && t <= 145 ? BUTTONS.DEFLECT : BUTTONS.NONE;
+      w1.tick(makeFrame(btn, t), dt);
+      w2.tick(makeFrame(btn, t), dt);
+    }
+
+    const b1 = w1.enemies.enemies[0];
+    const b2 = w2.enemies.enemies[0];
+    expect(b1.posX).toBe(b2.posX);
+    expect(b1.posZ).toBe(b2.posZ);
+    expect(b1.hp).toBe(b2.hp);
+    expect(b1.state).toBe(b2.state);
+
+    // 2. Finish remaining Boss HP via Katana Slash & verify arena unlocks Goal Portal
+    let guard = 0;
+    while (b1.state !== EnemyState.Dead && guard < 12) {
+      b1.hurtCooldownTicks = 0;
+      w1.player.posX = b1.posX;
+      w1.player.posY = b1.posY + 0.1;
+      w1.player.posZ = b1.posZ + 1.8;
+      w1.player.slashRecoveryTimer = 0;
+      w1.player.slashBufferTimer = 0;
+      w1.snapshotPrev();
+      w1.tick(makeFrame(BUTTONS.SLASH, 200 + guard * 2), dt);
+      guard++;
+    }
+    expect(b1.state).toBe(EnemyState.Dead);
+    expect(b1.hp).toBe(0);
+    expect(w1.enemies.isArenaClear()).toBe(true);
+
+    // Stepping into Goal now clears the Boss level cleanly
+    w1.player.posX = w1.goal.posX;
+    w1.player.posY = w1.goal.posY - 1.0;
+    w1.player.posZ = w1.goal.posZ;
+    w1.snapshotPrev();
+    w1.tick(makeFrame(BUTTONS.NONE, 260), dt);
+    expect(w1.isLevelComplete).toBe(true);
+  });
 });

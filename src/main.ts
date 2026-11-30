@@ -11,32 +11,29 @@ import { Hud } from './ui/hud/Hud';
 import { TutorialSystem } from './ui/tutorial/Tutorial';
 import { GameLoop } from './core/Loop';
 import { EventBus } from './core/EventBus';
-import { LEVELS, buildLevel } from './levels/levels';
+import { LEVELS, CampaignProgress, buildLevel, isLevelUnlocked, markLevelCleared } from './levels/levels';
+import { StoryCinematic } from './render/StoryCinematic';
 
-const STORAGE_KEY = 'ghostloop_progress_v1';
+const STORAGE_KEY = 'ghostloop_progress_v2';
 
-interface ProgressState {
-  tutorialDone: boolean;
-  unlockedAll: boolean;
-}
-
-function loadProgress(): ProgressState {
+function loadProgress(): CampaignProgress {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('ghostloop_progress_v1');
     if (raw) {
-      const parsed = JSON.parse(raw) as Partial<ProgressState>;
+      const parsed = JSON.parse(raw) as Partial<CampaignProgress>;
       return {
         tutorialDone: parsed.tutorialDone === true,
-        unlockedAll: parsed.unlockedAll === true
+        unlockedAll: parsed.unlockedAll === true,
+        clearedLevels: Array.isArray(parsed.clearedLevels) ? parsed.clearedLevels : []
       };
     }
   } catch {
     // Ignore storage errors
   }
-  return { tutorialDone: false, unlockedAll: false };
+  return { tutorialDone: false, unlockedAll: false, clearedLevels: [] };
 }
 
-function saveProgress(state: ProgressState): void {
+function saveProgress(state: CampaignProgress): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch {
@@ -64,6 +61,7 @@ function main() {
   const audio = new AudioEngine();
   const hud = new Hud();
   const tutorial = new TutorialSystem(!progress.tutorialDone);
+  let story: StoryCinematic;
 
   const switchLevel = (idx: number) => {
     currentLevelIdx = Math.max(0, Math.min(LEVELS.length - 1, idx));
@@ -90,14 +88,22 @@ function main() {
     look.pitch = 0;
   });
 
-  // Unlock all levels & disable tutorial popups permanently once Level 1 is cleared
-  EventBus.on('SectorCleared', () => {
-    if (!progress.unlockedAll || !progress.tutorialDone) {
-      progress.unlockedAll = true;
-      progress.tutorialDone = true;
-      saveProgress(progress);
-      tutorial.setEnabled(false);
-      renderLevelButtons();
+  // Sequential level clear progression (01 -> 02 -> 03 -> 04 Boss) + Story finale trigger
+  EventBus.on('SectorCleared', (p) => {
+    const clearedId = LEVELS[currentLevelIdx].id;
+    markLevelCleared(progress, clearedId);
+    saveProgress(progress);
+    tutorial.setEnabled(false);
+    renderLevelButtons();
+
+    if (currentLevelIdx === LEVELS.length - 1) {
+      clickOverlay.style.display = 'none';
+      look.exitLock();
+      story.start(0, 10.0, -172.0, {
+        time: p.time,
+        rank: p.rank,
+        deaths: world.player.deaths
+      });
     }
   });
 
@@ -122,13 +128,18 @@ function main() {
   clickOverlay.innerHTML = `
     <h1 style="font-size: 56px; font-weight: 700; color: #E8F1FF; letter-spacing: 0.15em; text-shadow: -2px 0 #00F0FF, 2px 0 #FF2E88, 0 0 18px rgba(0,240,255,0.6);">GHOSTLOOP</h1>
     <p id="overlay-sub" style="font-family: var(--font-mono); font-size: 13px; color: #00F0FF; letter-spacing: 0.16em; margin-top: 6px;">DHARMA ASCENT // CYBERPUNK PARKOUR-SLASHER</p>
-    <div id="level-cards" style="display:flex;gap:12px;margin-top:24px;flex-wrap:wrap;justify-content:center;"></div>
+    <div id="level-cards" style="display:flex;gap:12px;margin-top:24px;flex-wrap:wrap;justify-content:center;max-width:920px;"></div>
     <button id="engage-btn" class="chamfer" style="margin-top: 24px; border: 1px solid #00F0FF; background: rgba(0,240,255,0.18); padding: 14px 36px; color: #00F0FF; box-shadow: 0 0 16px rgba(0,240,255,0.5); cursor:pointer; font-family:var(--font-head); font-size:18px; font-weight:700; letter-spacing:0.15em;">
       ENGAGE // PLAY SECTOR
     </button>
-    <button id="unlock-btn" style="margin-top: 12px; border: 1px solid rgba(230,255,0,0.45); background: rgba(230,255,0,0.08); padding: 6px 14px; color: #E6FF00; cursor:pointer; font-family:var(--font-mono); font-size:11px; letter-spacing:0.1em;">
-      UNLOCK ALL LEVELS &amp; FREE PLAY
-    </button>
+    <div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap;justify-content:center;">
+      <button id="unlock-btn" style="border: 1px solid rgba(230,255,0,0.45); background: rgba(230,255,0,0.08); padding: 6px 14px; color: #E6FF00; cursor:pointer; font-family:var(--font-mono); font-size:11px; letter-spacing:0.1em;">
+        UNLOCK 01–03 FREE PLAY (BOSS REQUIRES CLEARING 01–03)
+      </button>
+      <button id="watch-story-btn" style="display:none;border: 1px solid rgba(0,240,255,0.55); background: rgba(0,240,255,0.12); padding: 6px 14px; color: #00F0FF; cursor:pointer; font-family:var(--font-mono); font-size:11px; letter-spacing:0.1em;">
+        WATCH ENDING STORY
+      </button>
+    </div>
     <div style="margin-top: 20px; font-family: var(--font-mono); font-size: 12px; color: #9BB0CE; text-align:center; line-height:1.8;">
       [WASD] MOVE &nbsp;|&nbsp; [SPACE] JUMP / WALL-JUMP &nbsp;|&nbsp; [C] CROUCH / SLIDE &nbsp;|&nbsp; [SHIFT] DASH &nbsp;|&nbsp; [E] GRAPPLE<br/>
       [LMB] KATANA BLOCK / PARRY &nbsp;|&nbsp; [RMB] KATANA ATTACK &nbsp;|&nbsp; [Q] SLOW-MO &nbsp;|&nbsp; [R] RESTART &nbsp;|&nbsp; [N] NEXT MAP
@@ -139,24 +150,34 @@ function main() {
   const levelCardsEl = document.getElementById('level-cards')!;
   const engageBtn = document.getElementById('engage-btn')!;
   const unlockBtn = document.getElementById('unlock-btn')!;
+  const watchStoryBtn = document.getElementById('watch-story-btn')!;
 
   function renderLevelButtons() {
     levelCardsEl.innerHTML = '';
     for (let i = 0; i < LEVELS.length; i++) {
       const lvl = LEVELS[i];
-      const unlocked = i === 0 || progress.unlockedAll;
+      const unlocked = isLevelUnlocked(progress, i);
+      const cleared = progress.clearedLevels.includes(lvl.id);
       const selected = i === currentLevelIdx;
+      const isBoss = i === LEVELS.length - 1;
+      const lockText = i === 1 ? 'LOCKED (CLEAR 01)' : i === 2 ? 'LOCKED (CLEAR 02)' : 'BOSS LOCKED (CLEAR 01–03)';
+      const badge = unlocked
+        ? selected
+          ? (cleared ? 'ACTIVE • CLEARED' : 'ACTIVE')
+          : (cleared ? 'CLEARED' : isBoss ? 'BOSS UNLOCKED' : 'UNLOCKED')
+        : lockText;
+
       const card = document.createElement('button');
       card.className = 'chamfer';
       card.style.cssText = `
         width: 210px; padding: 12px 14px; text-align: left; cursor: ${unlocked ? 'pointer' : 'not-allowed'};
-        background: ${selected ? 'rgba(0,240,255,0.16)' : 'rgba(10,18,30,0.85)'};
-        border: 1px solid ${selected ? '#00F0FF' : unlocked ? 'rgba(124,141,168,0.45)' : 'rgba(124,141,168,0.2)'};
+        background: ${selected ? (isBoss ? 'rgba(255,80,24,0.18)' : 'rgba(0,240,255,0.16)') : 'rgba(10,18,30,0.85)'};
+        border: 1px solid ${selected ? (isBoss ? '#FF5A18' : '#00F0FF') : unlocked ? (isBoss ? 'rgba(255,90,24,0.65)' : 'rgba(124,141,168,0.45)') : 'rgba(124,141,168,0.2)'};
         color: ${unlocked ? '#E8F1FF' : '#58677E'}; font-family: var(--font-head);
       `;
       card.innerHTML = `
-        <div style="font-size:12px;font-weight:700;letter-spacing:0.12em;color:${selected ? '#00F0FF' : unlocked ? '#E6FF00' : '#58677E'};">
-          ${unlocked ? (selected ? 'ACTIVE' : 'UNLOCKED') : 'LOCKED (CLEAR 01)'}
+        <div style="font-size:11px;font-weight:700;letter-spacing:0.10em;color:${selected ? (isBoss ? '#FF8040' : '#00F0FF') : unlocked ? (isBoss ? '#FF6A28' : '#E6FF00') : '#58677E'};">
+          ${badge}
         </div>
         <div style="font-size:14px;font-weight:700;margin-top:4px;">${lvl.name}</div>
         <div style="font-family:var(--font-mono);font-size:10px;color:#7C8DA8;margin-top:4px;">${lvl.subtitle}</div>
@@ -171,11 +192,21 @@ function main() {
       levelCardsEl.appendChild(card);
     }
     unlockBtn.style.display = progress.unlockedAll ? 'none' : 'inline-block';
+    watchStoryBtn.style.display = progress.clearedLevels.includes('L4') ? 'inline-block' : 'none';
   }
+
+  story = new StoryCinematic(renderer.scene, () => {
+    hud.setVisible(true);
+    renderLevelButtons();
+    clickOverlay.style.display = 'flex';
+  });
 
   renderLevelButtons();
 
   const engageGame = () => {
+    if (world.isLevelComplete) {
+      switchLevel(currentLevelIdx);
+    }
     audio.unlock();
     look.requestLock();
     clickOverlay.style.display = 'none';
@@ -195,13 +226,29 @@ function main() {
     renderLevelButtons();
   });
 
+  watchStoryBtn.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    audio.unlock();
+    switchLevel(LEVELS.length - 1);
+    clickOverlay.style.display = 'none';
+    story.start(0, 10.0, -172.0);
+  });
+
   look.onLockLost(() => {
+    if (story.isActive) return;
     renderLevelButtons();
     clickOverlay.style.display = 'flex';
   });
 
   // Keyboard shortcuts
   window.addEventListener('keydown', (e) => {
+    if (story.isActive) {
+      if (e.code === 'Escape' || e.code === 'Space') {
+        story.stop();
+      }
+      return;
+    }
+
     if (e.code === 'KeyR') {
       if (world.isLevelComplete) {
         world.isLevelComplete = false;
@@ -211,14 +258,20 @@ function main() {
       }
       const sp = world.getSectorSpawn(world.currentSector);
       world.respawnAt(sp.posX, sp.posY, sp.posZ, sp.yaw);
-    } else if (e.code === 'KeyN' && progress.unlockedAll) {
-      switchLevel((currentLevelIdx + 1) % LEVELS.length);
+    } else if (e.code === 'KeyN') {
+      const nextIdx = (currentLevelIdx + 1) % LEVELS.length;
+      if (isLevelUnlocked(progress, nextIdx)) {
+        switchLevel(nextIdx);
+        renderLevelButtons();
+      }
     } else if (e.code === 'Digit1') {
       switchLevel(0);
-    } else if (e.code === 'Digit2' && progress.unlockedAll) {
+    } else if (e.code === 'Digit2' && isLevelUnlocked(progress, 1)) {
       switchLevel(1);
-    } else if (e.code === 'Digit3' && progress.unlockedAll) {
+    } else if (e.code === 'Digit3' && isLevelUnlocked(progress, 2)) {
       switchLevel(2);
+    } else if (e.code === 'Digit4' && isLevelUnlocked(progress, 3)) {
+      switchLevel(3);
     } else if (e.code === 'KeyB') {
       renderer.bloomEnabled = !renderer.bloomEnabled;
     } else if (e.code === 'Backquote') {
@@ -255,7 +308,8 @@ function main() {
         perfBox.style.whiteSpace = 'pre';
         perfAccum = 0;
       }
-    }
+    },
+    story
   );
   loop.start();
 }
