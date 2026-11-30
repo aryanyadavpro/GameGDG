@@ -133,15 +133,16 @@ Start: C pressed, grounded, speed >= slideMinSpeed. Collider height 1.0; velocit
 Start: Shift, charges > 0, cooldown elapsed. Direction: wish direction if input else view forward (flattened if grounded; full 3D look direction in air). Per tick: `vel = dir * (dashDistance/dashTime)`, gravity off, state Dash, duration dashTime. Sub-stepped collision so it never tunnels. Passing through enemies: kill them (check capsule sweep). Breaks glass. Exit: `vel = dir * max(preDashSpeed, runSpeed) * dashExitSpeed`, clamped by speedCap; cooldown starts. Air charge: consumed in air; recharged on landing or wall contact. Ground dash has no charge cost, only cooldown.
 
 ## 11. Grapple
-Target selection each tick while E held: among anchors within range and LOS (ray not blocked), choose the one with the smallest angle to view direction (angle <= 8 deg cone). On press: lock anchor, state Grapple, rope rigid.
+Target selection each tick: among anchors within range and LOS (ray not blocked, cone `dot > 0.55`), choose the closest aligned target. On fresh `[E]` press: lock anchor, state Grapple, rope rigid.
 ```
-dir = normalize(anchor - pos)
-desired = dir * grapplePull
-vel = approach(vel, desired, 120*DT)       // strong but not instant
-if dist < 1.5 or E released or jump: release
-on release: vel *= grappleReleaseBoost (clamped by speedCap)
+dir = normalize(anchor - eyePos)
+arrivalScale = dist < 5.0 ? clamp(0.62 + ((dist - 2.0) / 3.0) * 0.38, 0.62, 1.0) : 1.0
+desired = dir * grapplePull * arrivalScale   // grapplePull = 22 m/s
+vel = approach(vel, desired, 80 * DT)        // responsive glide, controlled deceleration
+if dist < 2.2 or (hold >= 0.14s && E released) or jump or passedAnchor or time >= 1.6s: release
+on release: horizontal vel clamped [16.5, 18.0] m/s, velY clamped [6.8, 8.2] ([7.0, 9.2] on jump cancel)
 ```
-Rope is a visual line only (no swing physics) = predictable and deterministic. Cooldown 0.3 s. Breaks if LOS blocked for 6 ticks.
+Rope is a visual line only (no swing physics) = predictable and deterministic. Cooldown 0.45 s. Requires releasing `[E]` after grapple exit before attaching to a new anchor so players never accidentally chain-fling out of bounds.
 
 ## 12. Slow-mo and time scale (determinism-safe)
 Slow-mo changes only `world.timeScale` (accumulator multiplier). Energy is an **integer tick budget**: 3 s of real time at 0.3x equals `3 * 60 * 0.3 = 54` sim ticks, so `energyMax = round(slowmoEnergy * tickRate * slowmoScale)`. While Q (`SLOWMO`) is held, 1 tick is drained per sim tick (the player sees a 3 s real-time bar). While not held and idle, recharge 1 tick per 2 sim ticks, which gives roughly 1 s of bar per 2 s idle at normal speed. Integer counters keep record and replay identical. Time-dilation fields: entities inside run their tick every other tick (0.5x) using per-entity tick parity, never a float dt.

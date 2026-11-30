@@ -22,14 +22,15 @@ Player sprints, wall-runs along striped walls, kicks off with wall-jump, dashes 
 | Wall-run | Hold W near striped wall in air | Up to 2.5 s, gravity -85% |
 | Wall-jump | Space on wall | 45 degrees away from wall |
 | Dash | Shift | 8 m in 0.18 s, 1 air charge, 1.5 s cooldown; recharges on land or wall contact |
-| Grapple | E | 30 m range, 35 m/s pull to yellow anchors |
+| Grapple | E | 30 m range, 22 m/s controlled pull + bounded arc onto platforms |
 | Katana Block / Parry | LMB | Guard against strikes & bolts; timed LMB parries enemy swings / reflects bolts at 1.5x speed |
 | Katana Attack (Slash) | RMB | Short arc, kills in 1 hit, 0.35 s recovery, deflects bolts cleanly |
 | Sensory Boost | Q (hold) | 0.3x time, 3 s energy, recharge 1 s per 2 s idle |
 | Restart | R | Back to last checkpoint |
 
 ## 5. Combat
-All enemies die in 1 hit. Slash needs 2.2 m reach, 100-degree arc. Dash through an enemy kills it (dash-slash). Deflected bolts kill the shooter. Hit-stop 60 ms on kill.
+Player has a **100 HP (`HEALTH 100 / 100`)** single healthbar, absorbing enemy shots/strikes (`PLASMA BOLT` = 25 HP, `ENFORCER BLADE` = 34 HP, `WARDEN HALBERD` = 34 HP, Unblockable Boss `SHOCKWAVE SLAM` / `CRUSH SLAM` = 60 HP) with a `0.67s` invulnerability grace period. Reaching any checkpoint or respawning restores `100 / 100` HP. Losing all 100 HP (or hitting a lethal hazard/void) triggers a checkpoint respawn outside Boss Fights, or triggers **Game Over** + Level 04 Sector 01 restart inside an active Boss Fight.
+All standard enemies die in 1 hit (`2.2 m` reach, `100-degree` arc, dash-slash, or deflected bolts). Hit-stop 60 ms on kill.
 
 ## 6. Ghost system rules (summary; see doc 05)
 - Each attempt (death or clear) records one ghost; max 5 stored per level (oldest non-best dropped).
@@ -68,7 +69,7 @@ All enemies die in 1 hit. Slash needs 2.2 m reach, 100-degree arc. Dash through 
 | Sniper | Static, laser line then shot | 0.8 s laser | Dash kill, grapple in |
 | Blade | Dashes at player when within 12 m | 0.5 s crouch | Deflect his strike (150 ms), slash |
 | Turret | Fixed, 3-shot burst | 0.6 s spin-up | Slash, deflect |
-| Hel-Warden Boss (`boss`) | Triple-skull armored colossus; cycles Thermal Halberd Cleave, 3-Bolt Cannon Fan & Ground Shockwave | 0.57 s – 0.73 s | 4 Furnace Core HP; LMB Timed Parry, Reflected Bolt, RMB Slash or Dash-Slash breaks 1 core per opening; unlocking Goal on death |
+| Hel-Warden Boss (`boss`) | Triple-skull armored colossus; cycles Thermal Halberd Cleave, Cannon Spread (3 -> 5 bolts), Unblockable Jump Shockwave Slam & Crush Leap | 0.50 s – 0.70 s | 8 Furnace Core HP (Phase 2 Enrage <= 4 HP); LMB Timed Parry or Bolt Reflect staggers; Jump (`Space`) or Grapple Grab (`E`) required to dodge Unblockable Crimson Shockwave Rings (60 HP); 0 HP inside Boss Fight triggers Game Over restart (unlimited respawns elsewhere); defeating Boss activates Extraction Portal |
 
 AI state machine for all: `Idle > Alert > Telegraph > Attack > Recover > (Dead)`. Detection by line-of-sight and range; no pathfinding needed (Blade uses straight dash plus waypoints).
 

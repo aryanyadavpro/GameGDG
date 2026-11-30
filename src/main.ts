@@ -12,7 +12,7 @@ import { TutorialSystem } from './ui/tutorial/Tutorial';
 import { GameLoop } from './core/Loop';
 import { EventBus } from './core/EventBus';
 import { LEVELS, CampaignProgress, buildLevel, isLevelUnlocked, markLevelCleared } from './levels/levels';
-import { StoryCinematic } from './render/StoryCinematic';
+import { StoryCinematic, StoryMode } from './render/StoryCinematic';
 
 const STORAGE_KEY = 'ghostloop_progress_v2';
 
@@ -61,9 +61,17 @@ function main() {
   const audio = new AudioEngine();
   const hud = new Hud();
   const tutorial = new TutorialSystem(!progress.tutorialDone);
+  const seenIntros = new Set<string>();
   let story: StoryCinematic;
 
-  const switchLevel = (idx: number) => {
+  const playIntroForLevel = (idx: number) => {
+    const lvl = LEVELS[idx];
+    const sp = world.getSectorSpawn(0);
+    seenIntros.add(lvl.id);
+    story.startIntro(lvl.id, sp.posX, sp.posY - 0.1, sp.posZ, sp.yaw);
+  };
+
+  const switchLevel = (idx: number, triggerIntro: boolean = false) => {
     currentLevelIdx = Math.max(0, Math.min(LEVELS.length - 1, idx));
     buildLevel(world, currentLevelIdx);
     levelBuilder.build(world);
@@ -71,6 +79,9 @@ function main() {
     world.respawnAt(sp.posX, sp.posY, sp.posZ, sp.yaw);
     hud.setLevelTitle(LEVELS[currentLevelIdx].name);
     renderer.renderer.compile(renderer.scene, camera.camera);
+    if (triggerIntro && !seenIntros.has(LEVELS[currentLevelIdx].id)) {
+      playIntroForLevel(currentLevelIdx);
+    }
   };
 
   // 2. Build Initial Level
@@ -99,12 +110,18 @@ function main() {
     if (currentLevelIdx === LEVELS.length - 1) {
       clickOverlay.style.display = 'none';
       look.exitLock();
-      story.start(0, 10.0, -172.0, {
+      story.startOutro(0, 10.0, -172.0, {
         time: p.time,
         rank: p.rank,
         deaths: world.player.deaths
       });
     }
+  });
+
+  // Trigger dramatic Game Over sequence on > 3 Boss Level deaths & restart Boss level from Sector 01
+  EventBus.on('BossGameOver', () => {
+    const sp0 = world.getSectorSpawn(0);
+    story.startGameOver(sp0.posX, sp0.posY - 0.1, sp0.posZ, sp0.yaw);
   });
 
   // PerfOverlay toggled with Backtick (`)
@@ -136,13 +153,10 @@ function main() {
       <button id="unlock-btn" style="border: 1px solid rgba(230,255,0,0.45); background: rgba(230,255,0,0.08); padding: 6px 14px; color: #E6FF00; cursor:pointer; font-family:var(--font-mono); font-size:11px; letter-spacing:0.1em;">
         UNLOCK 01–03 FREE PLAY (BOSS REQUIRES CLEARING 01–03)
       </button>
-      <button id="watch-story-btn" style="display:none;border: 1px solid rgba(0,240,255,0.55); background: rgba(0,240,255,0.12); padding: 6px 14px; color: #00F0FF; cursor:pointer; font-family:var(--font-mono); font-size:11px; letter-spacing:0.1em;">
-        WATCH ENDING STORY
-      </button>
     </div>
     <div style="margin-top: 20px; font-family: var(--font-mono); font-size: 12px; color: #9BB0CE; text-align:center; line-height:1.8;">
       [WASD] MOVE &nbsp;|&nbsp; [SPACE] JUMP / WALL-JUMP &nbsp;|&nbsp; [C] CROUCH / SLIDE &nbsp;|&nbsp; [SHIFT] DASH &nbsp;|&nbsp; [E] GRAPPLE<br/>
-      [LMB] KATANA BLOCK / PARRY &nbsp;|&nbsp; [RMB] KATANA ATTACK &nbsp;|&nbsp; [Q] SLOW-MO &nbsp;|&nbsp; [R] RESTART &nbsp;|&nbsp; [N] NEXT MAP
+      [LMB] KATANA BLOCK / PARRY &nbsp;|&nbsp; [RMB] KATANA ATTACK &nbsp;|&nbsp; [Q] SLOW-MO &nbsp;|&nbsp; [R] RESTART &nbsp;|&nbsp; [N] NEXT MAP &nbsp;|&nbsp; [M] MUTE MUSIC
     </div>
   `;
   document.body.appendChild(clickOverlay);
@@ -150,7 +164,6 @@ function main() {
   const levelCardsEl = document.getElementById('level-cards')!;
   const engageBtn = document.getElementById('engage-btn')!;
   const unlockBtn = document.getElementById('unlock-btn')!;
-  const watchStoryBtn = document.getElementById('watch-story-btn')!;
 
   function renderLevelButtons() {
     levelCardsEl.innerHTML = '';
@@ -192,13 +205,27 @@ function main() {
       levelCardsEl.appendChild(card);
     }
     unlockBtn.style.display = progress.unlockedAll ? 'none' : 'inline-block';
-    watchStoryBtn.style.display = progress.clearedLevels.includes('L4') ? 'inline-block' : 'none';
   }
 
-  story = new StoryCinematic(renderer.scene, () => {
+  let dismissedByEsc = false;
+
+  story = new StoryCinematic(renderer.scene, (mode: StoryMode) => {
     hud.setVisible(true);
-    renderLevelButtons();
-    clickOverlay.style.display = 'flex';
+    if ((mode === 'intro' || mode === 'gameover') && !dismissedByEsc) {
+      if (!look.isLocked) {
+        look.requestLock();
+        window.setTimeout(() => {
+          if (!look.isLocked && !story.isActive) {
+            renderLevelButtons();
+            clickOverlay.style.display = 'flex';
+          }
+        }, 80);
+      }
+    } else {
+      dismissedByEsc = false;
+      renderLevelButtons();
+      clickOverlay.style.display = 'flex';
+    }
   });
 
   renderLevelButtons();
@@ -210,6 +237,9 @@ function main() {
     audio.unlock();
     look.requestLock();
     clickOverlay.style.display = 'none';
+    if (!seenIntros.has(LEVELS[currentLevelIdx].id)) {
+      playIntroForLevel(currentLevelIdx);
+    }
   };
 
   engageBtn.addEventListener('click', (ev) => {
@@ -226,16 +256,14 @@ function main() {
     renderLevelButtons();
   });
 
-  watchStoryBtn.addEventListener('click', (ev) => {
-    ev.stopPropagation();
-    audio.unlock();
-    switchLevel(LEVELS.length - 1);
-    clickOverlay.style.display = 'none';
-    story.start(0, 10.0, -172.0);
-  });
-
   look.onLockLost(() => {
-    if (story.isActive) return;
+    if (story.isActive) {
+      if (story.mode === 'intro' || story.mode === 'gameover') {
+        dismissedByEsc = true;
+        story.stop();
+      }
+      return;
+    }
     renderLevelButtons();
     clickOverlay.style.display = 'flex';
   });
@@ -254,6 +282,7 @@ function main() {
         world.isLevelComplete = false;
         world.currentSector = 0;
         world.tickCount = 0;
+        world.levelDeaths = 0;
         for (const cp of world.checkpoints) cp.isReached = false;
       }
       const sp = world.getSectorSpawn(world.currentSector);
@@ -261,19 +290,22 @@ function main() {
     } else if (e.code === 'KeyN') {
       const nextIdx = (currentLevelIdx + 1) % LEVELS.length;
       if (isLevelUnlocked(progress, nextIdx)) {
-        switchLevel(nextIdx);
+        switchLevel(nextIdx, true);
         renderLevelButtons();
       }
     } else if (e.code === 'Digit1') {
-      switchLevel(0);
+      switchLevel(0, look.isLocked);
     } else if (e.code === 'Digit2' && isLevelUnlocked(progress, 1)) {
-      switchLevel(1);
+      switchLevel(1, look.isLocked);
     } else if (e.code === 'Digit3' && isLevelUnlocked(progress, 2)) {
-      switchLevel(2);
+      switchLevel(2, look.isLocked);
     } else if (e.code === 'Digit4' && isLevelUnlocked(progress, 3)) {
-      switchLevel(3);
+      switchLevel(3, look.isLocked);
     } else if (e.code === 'KeyB') {
       renderer.bloomEnabled = !renderer.bloomEnabled;
+    } else if (e.code === 'KeyM') {
+      const muted = audio.toggleMuteMusic();
+      hud.showBanner(muted ? 'MUSIC MUTED' : 'AMBIENT SYNTH ACTIVE', '#00F0FF', 1.1);
     } else if (e.code === 'Backquote') {
       perfVisible = !perfVisible;
       perfBox.style.display = perfVisible ? 'block' : 'none';

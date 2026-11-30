@@ -73,7 +73,13 @@ export class Player {
   public grappleAnchorX = 0;
   public grappleAnchorY = 0;
   public grappleAnchorZ = 0;
+  public grappleTime = 0;
   public hasGrappleTarget = false;
+
+  // Health & damage grace (100 HP suit health absorbs shots/glancing hits; 0 triggers death)
+  public maxHp = 100;
+  public hp = 100;
+  public hurtInvulnTicks = 0;
 
   // Statistics
   public deaths = 0;
@@ -92,6 +98,7 @@ export class Player {
   private readonly slashPayload = { comboIndex: 0 };
   private readonly glassPayload = { id: '', posX: 0, posY: 0, posZ: 0 };
   private readonly diedPayload = { cause: '', deathCount: 0 };
+  private readonly damagedPayload = { hp: 100, maxHp: 100, cause: '' };
 
   constructor(id: number = 0, isGhost: boolean = false) {
     this.id = id;
@@ -127,6 +134,7 @@ export class Player {
     this.dashCooldownTimer = 0;
     this.dashAirCharges = Config.dashAirCharges;
     this.grappleCooldownTimer = 0;
+    this.grappleTime = 0;
     this.slowmoEnergyTicks = Math.round(Config.slowmoEnergy * Config.tickRate * Config.slowmoScale);
     this.slashRecoveryTimer = 0;
     this.slashBufferTimer = 0;
@@ -135,6 +143,8 @@ export class Player {
     this.slashComboIndex = 0;
     this.isBlocking = false;
     this.blockHeldTicks = 0;
+    this.hp = this.maxHp;
+    this.hurtInvulnTicks = 0;
     this.prevButtons = 0;
     this.jumpCutApplied = false;
     this.wallReattachTimer = 0;
@@ -191,6 +201,7 @@ export class Player {
     if (this.wallCoyoteTimer > 0) this.wallCoyoteTimer -= dt;
     if (this.slashRecoveryTimer > 0) this.slashRecoveryTimer -= dt;
     if (this.slashBufferTimer > 0) this.slashBufferTimer -= dt;
+    if (this.hurtInvulnTicks > 0) this.hurtInvulnTicks--;
 
     if (this.slashActiveTicks > 0) this.slashActiveTicks--;
     if (this.slashFromStartTicks > 0) {
@@ -266,6 +277,7 @@ export class Player {
       const canDash = this.isGrounded || this.dashAirCharges > 0;
       if (canDash) {
         this.state = PlayerState.Dash;
+        this.grappleTime = 0;
         this.dashTimer = Config.dashTime;
         this.dashCooldownTimer = Config.dashCooldown;
         this.preDashSpeed = currentSpeed2D;
@@ -321,17 +333,32 @@ export class Player {
         this.dashTimer = 0;
       }
     } else if (this.state === PlayerState.Grapple) {
-      // GRAPPLE active state
+      // GRAPPLE active state: crisp controlled zip toward anchor without catapulting out of bounds
+      this.grappleTime += dt;
       const dx = this.grappleAnchorX - this.posX;
       const dy = this.grappleAnchorY - (this.posY + this.eyeHeight);
       const dz = this.grappleAnchorZ - this.posZ;
       const dist = MathUtil.len3D(dx, dy, dz);
+      const jumpCancel = (btns & BUTTONS.JUMP) !== 0;
+      const holdReleased = this.grappleTime >= 0.14 && !(btns & BUTTONS.GRAPPLE);
+      const passedAnchor =
+        this.grappleTime > 0.18 &&
+        dist < 4.5 &&
+        dx * this.velX + dy * this.velY + dz * this.velZ < 0;
 
-      if (dist < 1.5 || !(btns & BUTTONS.GRAPPLE) || (btns & BUTTONS.JUMP)) {
+      if (dist < 2.2 || holdReleased || jumpCancel || passedAnchor || this.grappleTime >= 1.6) {
         this.state = PlayerState.Airborne;
-        this.velX *= Config.grappleReleaseBoost;
-        this.velY = Math.max(this.velY * Config.grappleReleaseBoost, 5.5);
-        this.velZ *= Config.grappleReleaseBoost;
+        const horizSpeed = MathUtil.len2D(this.velX, this.velZ);
+        if (horizSpeed > 0.5) {
+          const targetHoriz = MathUtil.clamp(horizSpeed, 16.5, 18.0);
+          const hScale = targetHoriz / horizSpeed;
+          this.velX *= hScale;
+          this.velZ *= hScale;
+        }
+        this.velY = jumpCancel
+          ? MathUtil.clamp(this.velY, 7.0, 9.2)
+          : MathUtil.clamp(this.velY, 6.8, 8.2);
+        this.grappleTime = 0;
         this.grappleCooldownTimer = Config.grappleCooldown;
         this.jumpBufferTimer = 0;
         this.jumpCutApplied = false;
@@ -340,13 +367,15 @@ export class Player {
         const pullDirX = dx / dist;
         const pullDirY = dy / dist;
         const pullDirZ = dz / dist;
-        const desiredX = pullDirX * Config.grapplePull;
-        const desiredY = pullDirY * Config.grapplePull;
-        const desiredZ = pullDirZ * Config.grapplePull;
+        const arrivalScale = dist < 5.0 ? MathUtil.clamp(0.62 + ((dist - 2.0) / 3.0) * 0.38, 0.62, 1.0) : 1.0;
+        const pullSpeed = Config.grapplePull * arrivalScale;
+        const desiredX = pullDirX * pullSpeed;
+        const desiredY = pullDirY * pullSpeed;
+        const desiredZ = pullDirZ * pullSpeed;
 
-        this.velX = MathUtil.approach(this.velX, desiredX, 120 * dt);
-        this.velY = MathUtil.approach(this.velY, desiredY, 120 * dt);
-        this.velZ = MathUtil.approach(this.velZ, desiredZ, 120 * dt);
+        this.velX = MathUtil.approach(this.velX, desiredX, 80 * dt);
+        this.velY = MathUtil.approach(this.velY, desiredY, 80 * dt);
+        this.velZ = MathUtil.approach(this.velZ, desiredZ, 80 * dt);
       }
     } else if (this.state === PlayerState.WallRun) {
       // WALL-RUN active state
@@ -965,8 +994,26 @@ export class Player {
     this.isGrounded = groundedThisTick;
   }
 
+  public takeDamage(amount: number, cause: string): boolean {
+    if (this.state === PlayerState.Dead || this.hurtInvulnTicks > 0) return false;
+    this.hp = Math.max(0, this.hp - amount);
+    if (this.hp <= 0) {
+      this.die(cause);
+      return true;
+    }
+    this.hurtInvulnTicks = 40; // ~0.67s brief hit grace so burst projectiles don't shred all HP in 1 frame
+    if (!this.isGhost) {
+      this.damagedPayload.hp = this.hp;
+      this.damagedPayload.maxHp = this.maxHp;
+      this.damagedPayload.cause = cause;
+      EventBus.emit('PlayerDamaged', this.damagedPayload);
+    }
+    return true;
+  }
+
   public die(cause: string): void {
     if (this.state === PlayerState.Dead) return;
+    this.hp = 0;
     this.state = PlayerState.Dead;
     this.deaths++;
     if (!this.isGhost) {

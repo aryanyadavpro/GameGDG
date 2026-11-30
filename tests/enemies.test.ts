@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { World } from '../src/sim/World';
 import { EnemyState } from '../src/sim/Enemies';
+import { PlayerState } from '../src/sim/PlayerStates';
 import { BUTTONS, InputFrame, InputSampler } from '../src/input/InputSampler';
+import { EventBus } from '../src/core/EventBus';
 
 function makeFrame(buttons: number, tick: number, yaw = 0, pitch = 0): InputFrame {
   return {
@@ -231,7 +233,7 @@ describe('Enemies & Katana Combat', () => {
     expect((afterTap.buttons & BUTTONS.SLASH) !== 0).toBe(false);
   });
 
-  it('Hel-Warden Boss fights deterministically, takes 4 core hits (parry/slash/reflect), and unlocks goal on death', () => {
+  it('Hel-Warden Boss fights deterministically, takes 8 core hits, fires unblockable jump shockwaves, and unlocks goal on death', () => {
     const setupBossArena = () => {
       const world = setupArenaWorld();
       world.goal = { posX: 0, posY: 1.5, posZ: -14, radius: 2.5 };
@@ -275,22 +277,91 @@ describe('Enemies & Katana Combat', () => {
 
     const b1 = w1.enemies.enemies[0];
     const b2 = w2.enemies.enemies[0];
+    expect(b1.maxHp).toBe(8);
     expect(b1.posX).toBe(b2.posX);
     expect(b1.posZ).toBe(b2.posZ);
     expect(b1.hp).toBe(b2.hp);
     expect(b1.state).toBe(b2.state);
 
-    // 2. Finish remaining Boss HP via Katana Slash & verify arena unlocks Goal Portal
+    // 2. Unblockable Jump Shockwave Slam cannot be blocked on the ground, but can be jumped over!
+    const shockWorld = setupBossArena();
+    shockWorld.sectorTick = 65;
+    const sb = shockWorld.enemies.enemies[0];
+    sb.state = EnemyState.Attack;
+    sb.attackKind = 2;
+    sb.stateTicks = 23; // tick 24 lands shockwave
+    shockWorld.player.posX = sb.posX;
+    shockWorld.player.posZ = sb.posZ + 6.0;
+    shockWorld.player.posY = 0.0;
+    // Trigger slam landing
+    shockWorld.snapshotPrev();
+    shockWorld.tick(makeFrame(BUTTONS.DEFLECT, 100), dt);
+    expect(sb.shockActive).toBe(true);
+    // Advance ring to reach r=6.0m while player holds LMB Block on the ground -> MUST bypass block & deal 60 HP unblockable damage!
+    for (let k = 1; k <= 25; k++) {
+      shockWorld.snapshotPrev();
+      shockWorld.tick(makeFrame(BUTTONS.DEFLECT, 100 + k), dt);
+      if (shockWorld.player.hp < shockWorld.player.maxHp) break;
+    }
+    expect(shockWorld.player.hp).toBe(40);
+    expect(shockWorld.player.deaths).toBe(0);
+
+    // Second unblocked shockwave while already damaged (1 HP) depletes remaining Suit HP & kills cleanly (triggering BossGameOver)!
+    let shockDiedCount = 0;
+    let shockGameOverCount = 0;
+    EventBus.on('PlayerDied', () => { shockDiedCount++; });
+    EventBus.on('BossGameOver', () => { shockGameOverCount++; });
+    sb.state = EnemyState.Attack;
+    sb.attackKind = 2;
+    sb.stateTicks = 23;
+    shockWorld.player.hurtInvulnTicks = 0;
+    shockWorld.snapshotPrev();
+    shockWorld.tick(makeFrame(BUTTONS.DEFLECT, 140), dt);
+    for (let k = 1; k <= 25; k++) {
+      shockWorld.snapshotPrev();
+      shockWorld.tick(makeFrame(BUTTONS.DEFLECT, 140 + k), dt);
+      if (shockDiedCount > 0) break;
+    }
+    expect(shockDiedCount).toBe(1);
+    expect(shockGameOverCount).toBe(1);
+
+    // Jumping high above shockY + 1.35 clears the expanding shockwave ring safely!
+    const jumpWorld = setupBossArena();
+    jumpWorld.sectorTick = 65;
+    const jb = jumpWorld.enemies.enemies[0];
+    jb.state = EnemyState.Attack;
+    jb.attackKind = 2;
+    jb.stateTicks = 23;
+    jumpWorld.player.posX = jb.posX;
+    jumpWorld.player.posZ = jb.posZ + 6.0;
+    jumpWorld.snapshotPrev();
+    jumpWorld.tick(makeFrame(BUTTONS.NONE, 100), dt);
+    for (let k = 1; k <= 25; k++) {
+      jumpWorld.player.posY = 1.95; // mid-jump apex (2.2m max jump height)
+      jumpWorld.player.velY = 0;
+      jumpWorld.snapshotPrev();
+      jumpWorld.tick(makeFrame(BUTTONS.NONE, 100 + k), dt);
+    }
+    expect(jumpWorld.player.deaths).toBe(0);
+
+    // 3. Finish all 8 Boss HP cores via distinct RMB Katana Slash clicks & verify arena unlocks Goal Portal
     let guard = 0;
-    while (b1.state !== EnemyState.Dead && guard < 12) {
+    while (b1.state !== EnemyState.Dead && guard < 16) {
+      w1.player.posX = b1.posX;
+      w1.player.posY = b1.posY + 0.1;
+      w1.player.posZ = b1.posZ + 1.8;
+      w1.snapshotPrev();
+      w1.tick(makeFrame(BUTTONS.NONE, 200 + guard * 2), dt);
+
       b1.hurtCooldownTicks = 0;
+      b1.state = EnemyState.Alert;
       w1.player.posX = b1.posX;
       w1.player.posY = b1.posY + 0.1;
       w1.player.posZ = b1.posZ + 1.8;
       w1.player.slashRecoveryTimer = 0;
       w1.player.slashBufferTimer = 0;
       w1.snapshotPrev();
-      w1.tick(makeFrame(BUTTONS.SLASH, 200 + guard * 2), dt);
+      w1.tick(makeFrame(BUTTONS.SLASH, 201 + guard * 2), dt);
       guard++;
     }
     expect(b1.state).toBe(EnemyState.Dead);
@@ -304,5 +375,131 @@ describe('Enemies & Katana Combat', () => {
     w1.snapshotPrev();
     w1.tick(makeFrame(BUTTONS.NONE, 260), dt);
     expect(w1.isLevelComplete).toBe(true);
+  });
+
+  it('dodges Boss Shockwave by Grapple-grabbing on time, absorbs 3-HP combat shots, and restarts Boss level cleanly at 0 HP', () => {
+    const dt = 1 / 60;
+    // A. Grapple-Grab evasion at low ground height clears shockwave safely
+    const grabWorld = setupArenaWorld();
+    grabWorld.sectorTick = 65;
+    grabWorld.enemies.addEnemy({
+      id: 'boss_grab',
+      type: 'boss',
+      posX: 0,
+      posY: 0,
+      posZ: 0,
+      yaw: Math.PI,
+      sectorId: 0,
+      fireOffset: 0
+    });
+    const gb = grabWorld.enemies.enemies[0];
+    gb.state = EnemyState.Attack;
+    gb.attackKind = 2;
+    gb.stateTicks = 23;
+    grabWorld.grappleAnchors.push({ id: 'a_esc', posX: 0, posY: 8.0, posZ: 6.0 });
+    grabWorld.player.posX = 0;
+    grabWorld.player.posZ = 6.0;
+    grabWorld.player.posY = 0.2;
+    grabWorld.player.state = PlayerState.Grapple;
+    grabWorld.player.grappleAnchorX = 0;
+    grabWorld.player.grappleAnchorY = 8.0;
+    grabWorld.player.grappleAnchorZ = 6.0;
+    grabWorld.snapshotPrev();
+    grabWorld.tick(makeFrame(BUTTONS.GRAPPLE, 100), dt);
+    for (let k = 1; k <= 20; k++) {
+      grabWorld.snapshotPrev();
+      grabWorld.tick(makeFrame(BUTTONS.GRAPPLE, 100 + k), dt);
+    }
+    expect(grabWorld.player.deaths).toBe(0);
+    expect(grabWorld.player.hp).toBe(100);
+
+    // B. 100-HP health absorbs shots outside & inside Boss Fight, heals at checkpoints, and triggers BossGameOver only at 0 HP inside Boss Fight
+    const hpWorld = setupArenaWorld();
+    hpWorld.sectorSpawns = [
+      { sectorId: 0, posX: 0, posY: 0.1, posZ: 10, yaw: 0 },
+      { sectorId: 1, posX: 0, posY: 0.1, posZ: 4, yaw: 0 }
+    ];
+    hpWorld.checkpoints.push({
+      id: 'b_cp1',
+      sectorId: 0,
+      posX: 0,
+      posY: 1,
+      posZ: 5,
+      sizeX: 6,
+      sizeY: 4,
+      sizeZ: 3,
+      isReached: false
+    });
+    hpWorld.enemies.addEnemy({
+      id: 'boss_lives',
+      type: 'boss',
+      posX: 0,
+      posY: 0,
+      posZ: -6,
+      yaw: Math.PI,
+      sectorId: 1,
+      fireOffset: 0
+    });
+
+    let gameOverCount = 0;
+    let damagedEvents = 0;
+    EventBus.on('BossGameOver', () => { gameOverCount++; });
+    EventBus.on('PlayerDamaged', () => { damagedEvents++; });
+
+    // Pre-boss sector (sector 0): 1st & 2nd plasma hits damage health (100 -> 75 -> 50) without killing
+    expect(hpWorld.player.hp).toBe(100);
+    hpWorld.player.takeDamage(25, 'PLASMA BOLT');
+    expect(hpWorld.player.hp).toBe(75);
+    expect(hpWorld.player.deaths).toBe(0);
+    // Invulnerability grace blocks back-to-back tick damage
+    hpWorld.player.takeDamage(25, 'PLASMA BOLT');
+    expect(hpWorld.player.hp).toBe(75);
+
+    hpWorld.player.hurtInvulnTicks = 0;
+    hpWorld.player.takeDamage(25, 'PLASMA BOLT');
+    expect(hpWorld.player.hp).toBe(50);
+    expect(hpWorld.player.deaths).toBe(0);
+    expect(damagedEvents).toBe(2);
+
+    // Reaching checkpoint restores health back to 100/100 cleanly
+    hpWorld.player.posX = 0;
+    hpWorld.player.posY = 1;
+    hpWorld.player.posZ = 5;
+    hpWorld.snapshotPrev();
+    hpWorld.tick(makeFrame(BUTTONS.NONE, 1), dt);
+    expect(hpWorld.checkpoints[0].isReached).toBe(true);
+    expect(hpWorld.currentSector).toBe(1);
+    expect(hpWorld.player.hp).toBe(100);
+
+    // Pre-boss 0-HP deaths allow unlimited respawns (returning back to sector 0 temporarily)
+    hpWorld.currentSector = 0;
+    for (let s = 0; s < 4; s++) {
+      hpWorld.player.hurtInvulnTicks = 0;
+      hpWorld.player.takeDamage(25, 'PLASMA BOLT');
+    }
+    hpWorld.snapshotPrev();
+    hpWorld.tick(makeFrame(BUTTONS.NONE, 2), dt);
+    expect(hpWorld.player.deaths).toBe(1);
+    expect(hpWorld.player.hp).toBe(100); // Respawn restores full health
+    expect(gameOverCount).toBe(0);
+
+    // Enter Boss Fight (sector 1): absorbs Blade + Plasma (100 -> 66 -> 41 HP) without Game Over,
+    // then Shockwave Slam (60 dmg -> 0 HP) triggers BossGameOver and restarts Boss level cleanly at sector 0!
+    hpWorld.currentSector = 1;
+    hpWorld.player.takeDamage(34, 'ENFORCER BLADE');
+    hpWorld.player.hurtInvulnTicks = 0;
+    hpWorld.player.takeDamage(25, 'PLASMA BOLT');
+    expect(hpWorld.player.hp).toBe(41);
+    expect(gameOverCount).toBe(0);
+
+    hpWorld.player.hurtInvulnTicks = 0;
+    hpWorld.player.takeDamage(60, 'SHOCKWAVE SLAM — JUMP OR GRAB!');
+    hpWorld.snapshotPrev();
+    hpWorld.tick(makeFrame(BUTTONS.NONE, 20), dt);
+    expect(gameOverCount).toBe(1);
+    expect(hpWorld.currentSector).toBe(0);
+    expect(hpWorld.checkpoints[0].isReached).toBe(false);
+    expect(hpWorld.player.posZ).toBe(10);
+    expect(hpWorld.player.hp).toBe(100);
   });
 });

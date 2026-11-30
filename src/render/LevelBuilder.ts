@@ -54,6 +54,11 @@ export class LevelBuilder {
 
   private readonly ventFans: THREE.Mesh[] = [];
   private goalMesh!: THREE.Mesh;
+  private portalInnerRing!: THREE.Mesh;
+  private portalCoreMesh!: THREE.Mesh;
+  private portalBeaconBeam!: THREE.Mesh;
+  private portalLockBarrier!: THREE.Mesh;
+  private portalWasUnlocked = false;
   private grappleTether!: THREE.Mesh;
   private holoPolyhedron!: THREE.Mesh;
 
@@ -306,12 +311,38 @@ export class LevelBuilder {
       });
     }
 
-    // Goal Portal (locked magenta ring while a Boss lives, cyan when clear)
+    // Extraction Goal Portal (Offline Crimson Seal while Boss lives -> Ignites into Full Cyan Vortex + Sky Beacon on Boss Kill!)
+    const isClear = world.enemies.isArenaClear();
+    this.portalWasUnlocked = isClear;
+
     const goalGeo = new THREE.TorusGeometry(world.goal.radius, 0.28, 12, 32);
-    const goalMat = world.enemies.isArenaClear() ? Materials.goalRing : Materials.goalLockedRing;
-    this.goalMesh = new THREE.Mesh(goalGeo, goalMat);
+    this.goalMesh = new THREE.Mesh(goalGeo, isClear ? Materials.goalRing : Materials.goalLockedRing);
     this.goalMesh.position.set(world.goal.posX, world.goal.posY, world.goal.posZ);
     this.levelGroup.add(this.goalMesh);
+
+    const innerRingGeo = new THREE.TorusGeometry(world.goal.radius * 0.72, 0.14, 10, 28);
+    this.portalInnerRing = new THREE.Mesh(innerRingGeo, Materials.grappleYellow);
+    this.portalInnerRing.position.copy(this.goalMesh.position);
+    this.portalInnerRing.visible = isClear;
+    this.levelGroup.add(this.portalInnerRing);
+
+    const coreGeo = new THREE.CircleGeometry(world.goal.radius * 0.92, 28);
+    this.portalCoreMesh = new THREE.Mesh(coreGeo, Materials.portalVortexMat);
+    this.portalCoreMesh.position.copy(this.goalMesh.position);
+    this.portalCoreMesh.visible = isClear;
+    this.levelGroup.add(this.portalCoreMesh);
+
+    const beaconGeo = new THREE.CylinderGeometry(1.1, 2.2, 42, 16, 1, true);
+    this.portalBeaconBeam = new THREE.Mesh(beaconGeo, Materials.portalBeaconMat);
+    this.portalBeaconBeam.position.set(world.goal.posX, world.goal.posY + 21, world.goal.posZ);
+    this.portalBeaconBeam.visible = isClear;
+    this.levelGroup.add(this.portalBeaconBeam);
+
+    const lockGeo = new THREE.CircleGeometry(world.goal.radius * 0.94, 12);
+    this.portalLockBarrier = new THREE.Mesh(lockGeo, Materials.portalLockBarrierMat);
+    this.portalLockBarrier.position.copy(this.goalMesh.position);
+    this.portalLockBarrier.visible = !isClear;
+    this.levelGroup.add(this.portalLockBarrier);
 
     // 4. Build Dense Dharma Mega-City Skyline, Neon Signs, Industrial Props & Volumetric Shafts
     this.buildDharmaSkyline(world);
@@ -572,9 +603,24 @@ export class LevelBuilder {
       this.holoPolyhedron.rotation.y += 0.55 * dt;
     }
     if (this.goalMesh) {
-      this.goalMesh.rotation.z += 1.2 * dt;
       const goalUnlocked = world.enemies.isArenaClear();
-      this.goalMesh.material = goalUnlocked ? Materials.goalRing : Materials.goalLockedRing;
+      if (goalUnlocked !== this.portalWasUnlocked) {
+        this.portalWasUnlocked = goalUnlocked;
+        this.goalMesh.material = goalUnlocked ? Materials.goalRing : Materials.goalLockedRing;
+        this.portalInnerRing.visible = goalUnlocked;
+        this.portalCoreMesh.visible = goalUnlocked;
+        this.portalBeaconBeam.visible = goalUnlocked;
+        this.portalLockBarrier.visible = !goalUnlocked;
+      }
+      if (goalUnlocked) {
+        this.goalMesh.rotation.z += 1.4 * dt;
+        this.portalInnerRing.rotation.z -= 2.2 * dt;
+        this.portalInnerRing.rotation.y += 1.5 * dt;
+        const pulse = 1.0 + Math.sin(this.elapsed * 4.5) * 0.06;
+        this.portalCoreMesh.scale.set(pulse, pulse, 1);
+      } else {
+        this.portalLockBarrier.rotation.z -= 0.4 * dt;
+      }
     }
     for (let i = 0; i < this.grappleMeshes.length; i++) {
       this.grappleMeshes[i].rotation.y += 1.6 * dt;

@@ -53,7 +53,14 @@ export interface EnemyEntity {
   hp: number;
   maxHp: number;
   hurtCooldownTicks: number;
-  attackKind: number;
+  attackKind: number; // 0 = cleave, 1 = cannon fan, 2 = unblockable jump shockwave, 3 = crush leap slam
+  shockActive: boolean;
+  shockX: number;
+  shockY: number;
+  shockZ: number;
+  shockRadius: number;
+  shockMaxRadius: number;
+  didHitShockThisAttack: boolean;
 }
 
 export interface Projectile {
@@ -95,6 +102,7 @@ export class EnemyManager {
   private readonly bossDmgPayload = { id: '', hp: 0, maxHp: 0, posX: 0, posY: 0, posZ: 0 };
   private readonly bossDefeatPayload = { id: '', posX: 0, posY: 0, posZ: 0 };
   private readonly bossTelPayload = { kind: 0 };
+  private readonly shockSlamPayload = { posX: 0, posY: 0, posZ: 0 };
 
   constructor() {
     for (let i = 0; i < MAX_PROJECTILES; i++) {
@@ -128,7 +136,7 @@ export class EnemyManager {
 
   public addEnemy(spec: EnemySpec): void {
     const idx = this.enemies.length;
-    const maxHp = spec.type === 'boss' ? 4 : 1;
+    const maxHp = spec.type === 'boss' ? 8 : 1;
     this.enemies.push({
       index: idx,
       id: spec.id,
@@ -154,7 +162,14 @@ export class EnemyManager {
       hp: maxHp,
       maxHp,
       hurtCooldownTicks: 0,
-      attackKind: 0
+      attackKind: 0,
+      shockActive: false,
+      shockX: spec.posX,
+      shockY: spec.posY,
+      shockZ: spec.posZ,
+      shockRadius: 0,
+      shockMaxRadius: 17.5,
+      didHitShockThisAttack: false
     });
   }
 
@@ -178,6 +193,9 @@ export class EnemyManager {
         e.hp = e.maxHp;
         e.hurtCooldownTicks = 0;
         e.attackKind = 0;
+        e.shockActive = false;
+        e.shockRadius = 0;
+        e.didHitShockThisAttack = false;
       }
     }
   }
@@ -198,6 +216,10 @@ export class EnemyManager {
       }
     }
     return true;
+  }
+
+  public hasBossLevel(): boolean {
+    return this.getActiveBoss() !== null;
   }
 
   public snapshotPrev(): void {
@@ -363,7 +385,7 @@ export class EnemyManager {
         if (MathUtil.len2D(pdx, pdz) < Config.capsuleRadius + boltRadius &&
             p.posY >= player.posY + 0.1 && p.posY <= player.posY + player.currentHeight) {
           p.active = false;
-          player.die('PLASMA BOLT');
+          player.takeDamage(25, 'PLASMA BOLT');
           return;
         }
       } else {
@@ -492,7 +514,7 @@ export class EnemyManager {
               EventBus.emit('BlockClashed', this.clashPayload);
               return;
             }
-            player.die('ENFORCER BLADE');
+            player.takeDamage(34, 'ENFORCER BLADE');
             return;
           }
         }
@@ -638,7 +660,26 @@ export class EnemyManager {
     dist3D: number,
     grid: SpatialGrid
   ): void {
-    const canSee = dist3D <= 40.0 && Math.abs(dy) <= 12.0;
+    // Update active expanding Unblockable Shockwave Ring (CANNOT be blocked; ONLY dodged by Jumping or Grapple-Grabbing on time!)
+    if (e.shockActive) {
+      e.shockRadius += 20.5 * dt;
+      const sdx = player.posX - e.shockX;
+      const sdz = player.posZ - e.shockZ;
+      const sr = MathUtil.len2D(sdx, sdz);
+      const isDodgedByJumpOrGrab = player.posY > e.shockY + 1.15 || player.state === PlayerState.Grapple;
+      if (!e.didHitShockThisAttack && Math.abs(sr - e.shockRadius) <= 1.25 && !isDodgedByJumpOrGrab) {
+        e.didHitShockThisAttack = true;
+        e.shockActive = false;
+        player.takeDamage(60, 'SHOCKWAVE SLAM — JUMP OR GRAB!');
+        return;
+      }
+      if (e.shockRadius >= e.shockMaxRadius) {
+        e.shockActive = false;
+      }
+    }
+
+    const canSee = dist3D <= 40.0 && Math.abs(dy) <= 14.0;
+    const enraged = e.hp <= 4;
 
     switch (e.state) {
       case EnemyState.Idle: {
@@ -650,25 +691,27 @@ export class EnemyManager {
       }
 
       case EnemyState.Alert: {
+        e.posY = e.spawnY;
         if (dist2D > 0.05) {
           e.yaw = MathUtil.atan2(-dx, -dz);
         }
 
-        // Advance inexorably toward player while keeping safe footing inside the Crucible
+        // Advance relentlessly (faster in Phase 2 Overdrive <= 4 HP)
         if (dist2D > 4.2 && dist2D < 36.0) {
-          const moveSpeed = 4.6;
+          const moveSpeed = enraged ? 5.9 : 4.6;
           const nx = e.posX + (dx / dist2D) * moveSpeed * dt;
           const nz = e.posZ + (dz / dist2D) * moveSpeed * dt;
-          if (this.canStandAt(nx, e.posY, nz, grid) && !grid.isLineBlocked(e.posX, e.posY + 1.5, e.posZ, nx, e.posY + 1.5, nz)) {
+          if (this.canStandAt(nx, e.spawnY, nz, grid) && !grid.isLineBlocked(e.posX, e.spawnY + 1.5, e.posZ, nx, e.spawnY + 1.5, nz)) {
             e.posX = nx;
             e.posZ = nz;
           }
         }
 
-        if (e.stateTicks >= 34) {
-          e.attackKind = (e.attackKind + 1) % 3;
-          if (e.attackKind === 0 && dist2D > 9.5) {
-            e.attackKind = 1; // Out of lunge range -> unleash plasma siege cannon fan
+        const alertWindow = enraged ? 22 : 32;
+        if (e.stateTicks >= alertWindow) {
+          e.attackKind = (e.attackKind + 1) % 4;
+          if (e.attackKind === 0 && dist2D > 10.5) {
+            e.attackKind = 2; // Out of melee range -> Unblockable Leap Shockwave!
           }
           e.state = EnemyState.Telegraph;
           e.stateTicks = 0;
@@ -685,49 +728,38 @@ export class EnemyManager {
       }
 
       case EnemyState.Telegraph: {
-        const trackLimit = e.attackKind === 0 ? 20 : 28;
+        const trackLimit = e.attackKind === 0 ? 18 : 26;
         if (e.stateTicks < trackLimit && dist2D > 0.05) {
           e.lungeDirX = dx / dist2D;
           e.lungeDirZ = dz / dist2D;
           e.yaw = MathUtil.atan2(-dx, -dz);
         }
 
-        const telDuration = e.attackKind === 0 ? 34 : e.attackKind === 1 ? 40 : 44;
+        const telDuration = e.attackKind === 0 ? (enraged ? 28 : 34) : (enraged ? 34 : 40);
         if (e.stateTicks >= telDuration) {
           e.state = EnemyState.Attack;
           e.stateTicks = 0;
           e.didHitPlayerThisAttack = false;
 
           if (e.attackKind === 1 && dist2D > 0.1) {
-            // 3-bolt plasma fan from forearm siege cannon
-            const ty = (player.posY + 1.15) - (e.posY + 2.1);
+            // Forearm Siege Cannon Spread (3 bolts Phase 1, 5 bolts Phase 2 Enrage)
+            const angles = enraged ? BOSS_WAVE_ANGLES : BOSS_FAN_ANGLES;
+            const speed = enraged ? 14.5 : 12.5;
+            const ty = (player.posY + 1.15) - (e.spawnY + 2.1);
             const len = MathUtil.len3D(dx, ty, dz);
-            const vy = (ty / len) * 12.5;
+            const vy = (ty / len) * speed;
             const horizLen = Math.max(0.05, dist2D);
             const baseX = dx / horizLen;
             const baseZ = dz / horizLen;
-            const horizSpeed = (horizLen / len) * 12.5;
+            const horizSpeed = (horizLen / len) * speed;
 
-            for (let a = 0; a < BOSS_FAN_ANGLES.length; a++) {
-              const ang = BOSS_FAN_ANGLES[a];
+            for (let a = 0; a < angles.length; a++) {
+              const ang = angles[a];
               const s = MathUtil.sin(ang);
               const c = MathUtil.cos(ang);
               const vx = (baseX * c - baseZ * s) * horizSpeed;
               const vz = (baseX * s + baseZ * c) * horizSpeed;
-              this.spawnProjectile(e.posX + baseX * 1.4, e.posY + 2.1, e.posZ + baseZ * 1.4, vx, vy, vz);
-            }
-          } else if (e.attackKind === 2 && dist2D > 0.1) {
-            // 5-bolt ground thermal shockwave slam (jump over, dash through, or parry!)
-            const baseX = e.lungeDirX;
-            const baseZ = e.lungeDirZ;
-            const waveSpeed = 10.8;
-            for (let a = 0; a < BOSS_WAVE_ANGLES.length; a++) {
-              const ang = BOSS_WAVE_ANGLES[a];
-              const s = MathUtil.sin(ang);
-              const c = MathUtil.cos(ang);
-              const vx = (baseX * c - baseZ * s) * waveSpeed;
-              const vz = (baseX * s + baseZ * c) * waveSpeed;
-              this.spawnProjectile(e.posX + baseX * 1.5, e.posY + 0.72, e.posZ + baseZ * 1.5, vx, 0, vz);
+              this.spawnProjectile(e.posX + baseX * 1.4, e.spawnY + 2.1, e.posZ + baseZ * 1.4, vx, vy, vz);
             }
           }
         }
@@ -736,12 +768,12 @@ export class EnemyManager {
 
       case EnemyState.Attack: {
         if (e.attackKind === 0) {
-          // Heavy thermal halberd forward cleave lunge
+          // Heavy Thermal Halberd Forward Cleave (Parryable!)
           if (e.stateTicks <= 12) {
-            const lungeSpeed = dist2D > 2.6 ? 15.5 : 5.5;
+            const lungeSpeed = dist2D > 2.6 ? 16.0 : 5.5;
             const nx = e.posX + e.lungeDirX * lungeSpeed * dt;
             const nz = e.posZ + e.lungeDirZ * lungeSpeed * dt;
-            if (this.canStandAt(nx, e.posY, nz, grid) && !grid.isLineBlocked(e.posX, e.posY + 1.5, e.posZ, nx, e.posY + 1.5, nz)) {
+            if (this.canStandAt(nx, e.spawnY, nz, grid) && !grid.isLineBlocked(e.posX, e.spawnY + 1.5, e.posZ, nx, e.spawnY + 1.5, nz)) {
               e.posX = nx;
               e.posZ = nz;
             }
@@ -751,7 +783,7 @@ export class EnemyManager {
             const curDx = player.posX - e.posX;
             const curDz = player.posZ - e.posZ;
             const curDist = MathUtil.len2D(curDx, curDz);
-            if (curDist <= 3.15 && Math.abs(player.posY - e.posY) <= 2.4) {
+            if (curDist <= 3.25 && Math.abs(player.posY - e.spawnY) <= 2.4) {
               e.didHitPlayerThisAttack = true;
               if (player.isBlocking) {
                 if (player.blockHeldTicks <= 18) {
@@ -760,14 +792,14 @@ export class EnemyManager {
                   return;
                 }
                 e.state = EnemyState.Recover;
-                e.stateTicks = -16;
+                e.stateTicks = -14;
                 this.clashPayload.posX = (player.posX + e.posX) * 0.5;
                 this.clashPayload.posY = player.posY + 1.4;
                 this.clashPayload.posZ = (player.posZ + e.posZ) * 0.5;
                 EventBus.emit('BlockClashed', this.clashPayload);
                 return;
               }
-              player.die('WARDEN HALBERD');
+              player.takeDamage(34, 'WARDEN HALBERD');
               return;
             }
           }
@@ -775,6 +807,51 @@ export class EnemyManager {
           if (e.stateTicks >= 18) {
             e.state = EnemyState.Recover;
             e.stateTicks = 0;
+          }
+        } else if (e.attackKind === 2 || e.attackKind === 3) {
+          // UNBLOCKABLE JUMP AREA SLAM: Leaps into sky, then slams an expanding floor shockwave!
+          const airTicks = e.attackKind === 3 ? 28 : 24;
+          const maxJumpHeight = e.attackKind === 3 ? 5.8 : 4.5;
+          const leapFwdSpeed = e.attackKind === 3 ? (enraged ? 18.0 : 14.5) : 9.0;
+
+          if (e.stateTicks < airTicks) {
+            const u = e.stateTicks / airTicks;
+            e.posY = e.spawnY + 4.0 * maxJumpHeight * u * (1.0 - u);
+            const nx = e.posX + e.lungeDirX * leapFwdSpeed * dt;
+            const nz = e.posZ + e.lungeDirZ * leapFwdSpeed * dt;
+            if (this.canStandAt(nx, e.spawnY, nz, grid) && !grid.isLineBlocked(e.posX, e.spawnY + 1.5, e.posZ, nx, e.spawnY + 1.5, nz)) {
+              e.posX = nx;
+              e.posZ = nz;
+            }
+          } else if (e.stateTicks === airTicks) {
+            // LANDING IMPACT! Trigger expanding UNBLOCKABLE Shockwave Ring
+            e.posY = e.spawnY;
+            e.shockActive = true;
+            e.shockX = e.posX;
+            e.shockY = e.spawnY;
+            e.shockZ = e.posZ;
+            e.shockRadius = 1.6;
+            e.shockMaxRadius = e.attackKind === 3 ? 19.5 : 17.5;
+            e.didHitShockThisAttack = false;
+
+            this.shockSlamPayload.posX = e.posX;
+            this.shockSlamPayload.posY = e.spawnY + 0.3;
+            this.shockSlamPayload.posZ = e.posZ;
+            EventBus.emit('BossShockwaveSlam', this.shockSlamPayload);
+
+            // Immediate close crush radius cannot be blocked — ONLY dodged by Jump or Grapple Grab!
+            const stompDist = MathUtil.len2D(player.posX - e.posX, player.posZ - e.posZ);
+            if (stompDist <= 3.6 && player.state !== PlayerState.Grapple && player.posY <= e.spawnY + 1.15) {
+              e.didHitShockThisAttack = true;
+              player.takeDamage(60, 'CRUSH SLAM — JUMP OR GRAB!');
+              return;
+            }
+          } else {
+            e.posY = e.spawnY;
+            if (e.stateTicks >= airTicks + 14) {
+              e.state = EnemyState.Recover;
+              e.stateTicks = 0;
+            }
           }
         } else {
           if (e.stateTicks >= 12) {
@@ -786,7 +863,9 @@ export class EnemyManager {
       }
 
       case EnemyState.Recover: {
-        if (e.stateTicks >= 50) {
+        e.posY = e.spawnY;
+        const recDuration = enraged ? 34 : 46;
+        if (e.stateTicks >= recDuration) {
           e.state = EnemyState.Alert;
           e.stateTicks = 0;
         }
@@ -802,7 +881,7 @@ export class EnemyManager {
     }
 
     if (e.hurtCooldownTicks > 0) return false;
-    e.hurtCooldownTicks = 24;
+    e.hurtCooldownTicks = 34;
     e.hp = Math.max(0, e.hp - 1);
 
     this.bossDmgPayload.id = e.id;
@@ -814,6 +893,8 @@ export class EnemyManager {
     EventBus.emit('BossDamaged', this.bossDmgPayload);
 
     if (e.hp <= 0) {
+      e.posY = e.spawnY;
+      e.shockActive = false;
       this.killEnemy(e, wasParry);
       this.bossDefeatPayload.id = e.id;
       this.bossDefeatPayload.posX = e.posX;
@@ -823,14 +904,16 @@ export class EnemyManager {
       return true;
     }
 
+    // Hyper-armor poise: ONLY Parry / Bolt Reflection interrupts active Boss Telegraph or Attack!
     if (wasParry) {
+      e.posY = e.spawnY;
       this.deflectPayload.posX = e.posX;
       this.deflectPayload.posY = e.posY + 2.0;
       this.deflectPayload.posZ = e.posZ;
       EventBus.emit('DeflectTriggered', this.deflectPayload);
       e.state = EnemyState.Recover;
-      e.stateTicks = -30;
-    } else if (e.state !== EnemyState.Recover) {
+      e.stateTicks = -34;
+    } else if (e.state === EnemyState.Idle || e.state === EnemyState.Alert) {
       e.state = EnemyState.Recover;
       e.stateTicks = 0;
     }

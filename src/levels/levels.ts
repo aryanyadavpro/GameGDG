@@ -55,6 +55,8 @@ function resetWorldForLevel(world: World): void {
   world.decorCables.length = 0;
   world.currentSector = 0;
   world.tickCount = 0;
+  world.levelDeaths = 0;
+  world.player.deaths = 0;
   world.isLevelComplete = false;
 }
 
@@ -927,6 +929,7 @@ export function buildHelsCrucible(world: World): void {
   addBox(world, 'l4_arena_wrR', 17.6, 13.5, -164, 0.8, 6.5, 28, 'wallrun');
 
   world.grappleAnchors.push(
+    { id: 'l4_arena_gF', posX: 0, posY: 17.5, posZ: -154 },
     { id: 'l4_arena_gL', posX: -10.5, posY: 17.5, posZ: -164 },
     { id: 'l4_arena_gR', posX: 10.5, posY: 17.5, posZ: -164 },
     { id: 'l4_arena_gC', posX: 0, posY: 18.0, posZ: -176 }

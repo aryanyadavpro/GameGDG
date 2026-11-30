@@ -883,38 +883,38 @@ export class ProceduralTextures {
     bCanvas.height = size;
     const bCtx = bCanvas.getContext('2d')!;
 
-    dCtx.fillStyle = '#535e69';
+    dCtx.fillStyle = '#8b9cad';
     dCtx.fillRect(0, 0, size, size);
-    rCtx.fillStyle = '#8a8a8a';
+    rCtx.fillStyle = '#747474';
     rCtx.fillRect(0, 0, size, size);
     bCtx.fillStyle = '#808080';
     bCtx.fillRect(0, 0, size, size);
 
-    // Subtle carbon weave & brushed metal micro-streaks
+    // Subtle carbon weave & brushed metal micro-streaks (bright enough for crisp combat silhouette)
     for (let y = 0; y < size; y += 2) {
-      const shade = (y % 4 === 0) ? 8 : -8;
-      const v = Math.round(78 + shade + (rng() - 0.5) * 10);
-      dCtx.fillStyle = `rgb(${v - 4}, ${v + 2}, ${v + 10})`;
+      const shade = (y % 4 === 0) ? 12 : -10;
+      const v = Math.round(138 + shade + (rng() - 0.5) * 14);
+      dCtx.fillStyle = `rgb(${v - 4}, ${v + 4}, ${v + 14})`;
       dCtx.fillRect(0, y, size, 1);
-      rCtx.fillStyle = (y % 4 === 0) ? '#727272' : '#9c9c9c';
+      rCtx.fillStyle = (y % 4 === 0) ? '#626262' : '#868686';
       rCtx.fillRect(0, y, size, 1);
     }
 
     // Precision armor plate seams & bevel highlights
-    dCtx.strokeStyle = '#181e24';
+    dCtx.strokeStyle = '#18202a';
     dCtx.lineWidth = 3;
-    bCtx.strokeStyle = '#242424';
+    bCtx.strokeStyle = '#202020';
     bCtx.lineWidth = 4;
     for (const p of [0, 64, 128, 192]) {
       dCtx.strokeRect(p + 2, 2, 60, size - 4);
       bCtx.strokeRect(p + 2, 2, 60, size - 4);
-      dCtx.strokeStyle = '#7c8b99';
-      dCtx.lineWidth = 1;
+      dCtx.strokeStyle = '#c4d4e4';
+      dCtx.lineWidth = 1.5;
       dCtx.beginPath();
       dCtx.moveTo(p + 5, 6);
       dCtx.lineTo(p + 59, 6);
       dCtx.stroke();
-      dCtx.strokeStyle = '#181e24';
+      dCtx.strokeStyle = '#18202a';
       dCtx.lineWidth = 3;
     }
 

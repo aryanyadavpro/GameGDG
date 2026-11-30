@@ -224,7 +224,32 @@ export class Materials {
   });
 
   public static readonly goalLockedRing = new THREE.MeshBasicMaterial({
-    color: 0xff2848
+    color: 0x55121d
+  });
+
+  public static readonly portalVortexMat = new THREE.MeshBasicMaterial({
+    color: 0x38f8ff,
+    transparent: true,
+    opacity: 0.44,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide
+  });
+
+  public static readonly portalBeaconMat = new THREE.MeshBasicMaterial({
+    color: 0x00e8ff,
+    transparent: true,
+    opacity: 0.20,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide
+  });
+
+  public static readonly portalLockBarrierMat = new THREE.MeshBasicMaterial({
+    color: 0xff1e40,
+    transparent: true,
+    opacity: 0.52,
+    wireframe: true
   });
 
   public static readonly crumblingPlatform = new THREE.MeshStandardMaterial({
@@ -250,68 +275,136 @@ export class Materials {
     metalness: 0.15
   });
 
-  // Realistic Armor PBR + Cyber-Legion Materials (Soldiers, Drones & Hel-Warden Boss)
+  // Realistic Armor PBR + Cyber-Legion Materials (Soldiers, Drones, Boss & Hero)
   private static readonly armorPbr = ProceduralTextures.createCyberArmorTextures();
   public static readonly enforcerDarkArmor = new THREE.MeshStandardMaterial({
-    color: 0x9aa9b8,
+    color: 0xd4e2f0,
     map: Materials.armorPbr.diffuse,
     roughnessMap: Materials.armorPbr.roughness,
     bumpMap: Materials.armorPbr.bump,
-    bumpScale: 0.035,
-    roughness: 0.56,
-    metalness: 0.80,
-    envMapIntensity: 1.5
+    bumpScale: 0.04,
+    emissive: 0x182838,
+    emissiveIntensity: 0.52,
+    roughness: 0.44,
+    metalness: 0.44,
+    envMapIntensity: 1.55
   });
 
   public static readonly ribbedCableMetal = new THREE.MeshStandardMaterial({
-    color: 0x2a313a,
+    color: 0x627385,
     roughnessMap: Materials.armorPbr.roughness,
     bumpMap: Materials.armorPbr.bump,
-    bumpScale: 0.04,
-    roughness: 0.42,
-    metalness: 0.84,
-    envMapIntensity: 1.35
+    bumpScale: 0.045,
+    emissive: 0x101824,
+    emissiveIntensity: 0.42,
+    roughness: 0.38,
+    metalness: 0.54,
+    envMapIntensity: 1.4
   });
 
   public static readonly tatteredMantle = new THREE.MeshStandardMaterial({
-    color: 0x454f59,
-    roughness: 0.92,
-    metalness: 0.08,
+    color: 0x768594,
+    emissive: 0x141b24,
+    emissiveIntensity: 0.38,
+    roughness: 0.86,
+    metalness: 0.1,
     side: THREE.DoubleSide
   });
 
   public static readonly enforcerRedArmor = new THREE.MeshStandardMaterial({
-    color: 0x8f2222,
+    color: 0xc8322c,
     map: Materials.armorPbr.diffuse,
     bumpMap: Materials.armorPbr.bump,
-    bumpScale: 0.025,
-    emissive: 0x2c0604,
-    emissiveIntensity: 0.55,
-    roughness: 0.48,
-    metalness: 0.58,
-    envMapIntensity: 1.25
+    bumpScale: 0.03,
+    emissive: 0x480c08,
+    emissiveIntensity: 0.68,
+    roughness: 0.44,
+    metalness: 0.44,
+    envMapIntensity: 1.35
   });
 
   public static readonly enforcerYellowAccent = new THREE.MeshStandardMaterial({
-    color: 0xcfa018,
-    roughness: 0.46,
-    metalness: 0.42
+    color: 0xf0b820,
+    emissive: 0x3b2800,
+    emissiveIntensity: 0.45,
+    roughness: 0.44,
+    metalness: 0.35
   });
 
   public static readonly enforcerVisorGlow = new THREE.MeshBasicMaterial({
-    color: 0xff6a1a
+    color: 0xff8028
   });
 
   public static readonly enforcerCrimsonTrim = new THREE.MeshBasicMaterial({
-    color: 0xff3b18
+    color: 0xff4022
   });
 
   public static readonly bossFurnaceCore = new THREE.MeshBasicMaterial({
-    color: 0xff5a16
+    color: 0xff621a
   });
 
   public static readonly bossMoltenHeart = new THREE.MeshBasicMaterial({
-    color: 0xff9c38
+    color: 0xffb242
+  });
+
+  public static readonly unblockableShockMat = new THREE.MeshBasicMaterial({
+    color: 0xff1638,
+    transparent: true,
+    opacity: 0.92,
+    side: THREE.DoubleSide
+  });
+
+  public static readonly unblockableFloorAuraMat = new THREE.MeshBasicMaterial({
+    color: 0xff1838,
+    transparent: true,
+    opacity: 0.28,
+    side: THREE.DoubleSide,
+    depthWrite: false
+  });
+
+  // Ghostrunner Poster Hero Materials (Jack Silhouette: Dark Jacket, Crimson Hood Lining, Gold Mask, Chrome Arm)
+  public static readonly heroJacketMat = new THREE.MeshStandardMaterial({
+    color: 0x3a4350,
+    map: Materials.armorPbr.diffuse,
+    bumpMap: Materials.armorPbr.bump,
+    bumpScale: 0.03,
+    emissive: 0x101822,
+    emissiveIntensity: 0.44,
+    roughness: 0.58,
+    metalness: 0.28
+  });
+
+  public static readonly hoodCrimsonLining = new THREE.MeshStandardMaterial({
+    color: 0xb41e2e,
+    emissive: 0x3a060d,
+    emissiveIntensity: 0.55,
+    roughness: 0.72,
+    metalness: 0.12,
+    side: THREE.DoubleSide
+  });
+
+  public static readonly heroHarnessGold = new THREE.MeshStandardMaterial({
+    color: 0xe6a822,
+    emissive: 0x3a2604,
+    emissiveIntensity: 0.48,
+    roughness: 0.42,
+    metalness: 0.45
+  });
+
+  public static readonly heroChromeMat = new THREE.MeshStandardMaterial({
+    color: 0xd0e0ee,
+    emissive: 0x1c2836,
+    emissiveIntensity: 0.36,
+    roughness: 0.26,
+    metalness: 0.80
+  });
+
+  public static readonly heroVisorGold = new THREE.MeshBasicMaterial({
+    color: 0xffd84a
+  });
+
+  public static readonly heroWhiteInsignia = new THREE.MeshBasicMaterial({
+    color: 0xeaf4ff
   });
 
   public static readonly enemyBoltMat = new THREE.MeshBasicMaterial({

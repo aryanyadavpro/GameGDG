@@ -84,8 +84,8 @@ export class GameRenderer {
 
   constructor() {
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x061b2c);
-    this.scene.fog = new THREE.FogExp2(0x072133, 0.0062);
+    this.scene.background = new THREE.Color(0x071f32);
+    this.scene.fog = new THREE.FogExp2(0x082236, 0.0044);
 
     this.renderer = new THREE.WebGLRenderer({
       powerPreference: 'high-performance',
@@ -208,7 +208,7 @@ export class GameRenderer {
 
     const envRT = pmrem.fromScene(envScene, 0.04);
     this.scene.environment = envRT.texture;
-    this.scene.environmentIntensity = 1.25;
+    this.scene.environmentIntensity = 1.45;
 
     panelGeo.dispose();
     cyanMat.dispose();
@@ -219,11 +219,11 @@ export class GameRenderer {
   }
 
   private setupLights(): void {
-    // Max 2 real-time lights (Rule 01): Bright clear Dharma skylight + directional key for crisp contrast
-    const hemi = new THREE.HemisphereLight(0x52dcff, 0x162432, 1.75);
+    // Max 2 real-time lights (Rule 01): Bright clear Dharma skylight + directional key for crisp silhouette visibility
+    const hemi = new THREE.HemisphereLight(0x74ecff, 0x263c52, 2.05);
     this.scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xdaf7ff, 2.65);
+    const keyLight = new THREE.DirectionalLight(0xeafcff, 2.9);
     keyLight.position.set(28, 70, 36);
     this.scene.add(keyLight);
   }
@@ -234,6 +234,9 @@ export class GameRenderer {
     });
     EventBus.on('PlayerDied', () => {
       this.glitchAmount = 1.0;
+    });
+    EventBus.on('PlayerDamaged', () => {
+      this.glitchAmount = Math.max(this.glitchAmount, 0.65);
     });
     EventBus.on('SlowmoToggled', (p) => {
       this.slowmoTarget = p.active ? 1.0 : 0.0;

@@ -77,6 +77,8 @@ interface BossVisual {
   furnaceCore: THREE.Mesh;
   telegraphRing: THREE.Mesh;
   slashArc: THREE.Mesh;
+  jumpWarnDisc: THREE.Mesh;
+  shockRing: THREE.Mesh;
 }
 
 const MAX_SPARKS = 256;
@@ -410,6 +412,9 @@ export class EnemyRenderer {
     EventBus.on('BossDamaged', (p) => {
       this.spawnBurst(p.posX, p.posY, p.posZ, 0xff8c20, 32, 13.5);
     });
+    EventBus.on('BossShockwaveSlam', (p) => {
+      this.spawnBurst(p.posX, p.posY, p.posZ, 0xff1638, 48, 16.5);
+    });
     EventBus.on('DeflectTriggered', (p) => {
       this.spawnBurst(p.posX, p.posY, p.posZ, 0x00f0ff, 22, 13.0);
     });
@@ -432,6 +437,8 @@ export class EnemyRenderer {
     this.drones.clear();
     for (const vis of this.bosses.values()) {
       this.scene.remove(vis.root);
+      this.scene.remove(vis.jumpWarnDisc);
+      this.scene.remove(vis.shockRing);
     }
     this.bosses.clear();
     for (const b of this.boltMeshes) {
@@ -477,6 +484,8 @@ export class EnemyRenderer {
         vis.root.position.set(e.posX, e.posY, e.posZ);
         vis.root.rotation.y = e.yaw;
         this.scene.add(vis.root);
+        this.scene.add(vis.jumpWarnDisc);
+        this.scene.add(vis.shockRing);
         this.bosses.set(e.id, vis);
       } else {
         const vis = this.createDroneMesh();
@@ -604,7 +613,15 @@ export class EnemyRenderer {
     slashArc.visible = false;
     root.add(slashArc);
 
-    return { root, torso, rightArm, leftArm, leftLeg, rightLeg, furnaceCore, telegraphRing, slashArc };
+    const jumpWarnDisc = new THREE.Mesh(new THREE.RingGeometry(0.4, 3.6, 28), Materials.unblockableFloorAuraMat);
+    jumpWarnDisc.rotation.x = -Math.PI * 0.5;
+    jumpWarnDisc.visible = false;
+
+    const shockRing = new THREE.Mesh(new THREE.TorusGeometry(1.0, 0.24, 10, 42), Materials.unblockableShockMat);
+    shockRing.rotation.x = Math.PI * 0.5;
+    shockRing.visible = false;
+
+    return { root, torso, rightArm, leftArm, leftLeg, rightLeg, furnaceCore, telegraphRing, slashArc, jumpWarnDisc, shockRing };
   }
 
   public update(world: World, alpha: number, frameDt: number): void {
@@ -739,6 +756,8 @@ export class EnemyRenderer {
   private updateBossVisual(e: EnemyEntity, vis: BossVisual, alpha: number): void {
     if (e.state === EnemyState.Dead) {
       vis.root.visible = false;
+      vis.jumpWarnDisc.visible = false;
+      vis.shockRing.visible = false;
       return;
     }
     vis.root.visible = true;
@@ -749,6 +768,15 @@ export class EnemyRenderer {
     vis.root.position.set(x, y, z);
     vis.root.rotation.y = e.yaw;
 
+    // Expanding Unblockable Floor Shockwave Ring (must Jump over!)
+    if (e.shockActive) {
+      vis.shockRing.visible = true;
+      vis.shockRing.position.set(e.shockX, e.shockY + 0.35, e.shockZ);
+      vis.shockRing.scale.set(e.shockRadius, e.shockRadius, 1.8);
+    } else {
+      vis.shockRing.visible = false;
+    }
+
     // Pulse molten reactor furnace core inside open chest ribs
     const hurtFlash = e.hurtCooldownTicks > 0 && (e.hurtCooldownTicks % 4 < 2);
     const corePulse = (hurtFlash ? 1.28 : 1.0) + Math.sin(this.elapsed * 6.5) * 0.12;
@@ -756,6 +784,7 @@ export class EnemyRenderer {
 
     vis.telegraphRing.visible = false;
     vis.slashArc.visible = false;
+    vis.jumpWarnDisc.visible = false;
 
     if (e.state === EnemyState.Idle || e.state === EnemyState.Alert) {
       const stride = e.state === EnemyState.Alert ? Math.sin(this.elapsed * 5.8) * 0.30 : 0;
@@ -778,6 +807,16 @@ export class EnemyRenderer {
         vis.torso.rotation.x = 0.12;
         vis.rightArm.rotation.set(THREE.MathUtils.lerp(0.28, 1.35, t), -0.1, 0);
         vis.leftArm.rotation.set(0.18, -0.1, 0.15);
+      } else if (e.attackKind === 2 || e.attackKind === 3) {
+        // Squat & charge bright UNBLOCKABLE crimson warning aura on ground
+        vis.torso.position.y = 1.78;
+        vis.torso.rotation.x = 0.35;
+        vis.leftArm.rotation.set(THREE.MathUtils.lerp(0.32, 2.45, t), 0, 0.25);
+        vis.rightArm.rotation.set(THREE.MathUtils.lerp(0.28, 1.75, t), 0, -0.25);
+        vis.jumpWarnDisc.visible = true;
+        vis.jumpWarnDisc.position.set(x, e.spawnY + 0.08, z);
+        const ws = 0.7 + t * 0.65;
+        vis.jumpWarnDisc.scale.set(ws, ws, 1);
       } else {
         // Giant Thermal Halberd raised overhead!
         vis.torso.position.y = 1.98;
@@ -797,11 +836,28 @@ export class EnemyRenderer {
         vis.leftLeg.rotation.x = -0.45;
         vis.rightLeg.rotation.x = 0.48;
         vis.slashArc.visible = e.stateTicks >= 3 && e.stateTicks <= 14;
-      } else if (e.attackKind === 2) {
-        vis.torso.position.y = 1.82;
-        vis.torso.rotation.x = 0.42;
-        vis.leftArm.rotation.set(0.10, 0, 0);
-        vis.rightArm.rotation.set(0.35, 0, 0);
+      } else if (e.attackKind === 2 || e.attackKind === 3) {
+        const airTicks = e.attackKind === 3 ? 28 : 24;
+        if (e.stateTicks < airTicks) {
+          // Airborne Leap Slam pose + target ground ring underneath!
+          vis.torso.position.y = 2.25;
+          vis.torso.rotation.x = -0.18;
+          vis.leftArm.rotation.set(2.45, 0, 0.2);
+          vis.rightArm.rotation.set(2.10, 0, -0.2);
+          vis.leftLeg.rotation.x = 0.45;
+          vis.rightLeg.rotation.x = -0.35;
+          vis.jumpWarnDisc.visible = true;
+          vis.jumpWarnDisc.position.set(x, e.spawnY + 0.08, z);
+          vis.jumpWarnDisc.scale.set(1.3, 1.3, 1);
+        } else {
+          // Heavy ground slam follow-through!
+          vis.torso.position.y = 1.65;
+          vis.torso.rotation.x = 0.55;
+          vis.leftArm.rotation.set(0.15, 0, 0);
+          vis.rightArm.rotation.set(0.30, 0, 0);
+          vis.leftLeg.rotation.x = -0.5;
+          vis.rightLeg.rotation.x = 0.5;
+        }
       } else {
         vis.torso.position.y = 2.06;
         vis.torso.rotation.x = 0.08;

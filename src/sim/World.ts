@@ -8,7 +8,7 @@ import { BUTTONS, InputFrame } from '../input/InputSampler';
 import { PlayerState } from './PlayerStates';
 import { Config } from '../core/Config';
 import { MathUtil } from '../core/MathUtil';
-import { EnemyManager } from './Enemies';
+import { EnemyManager, EnemyState } from './Enemies';
 
 export interface GhostSwitchPad {
   id: string;
@@ -178,8 +178,10 @@ export class World {
   public tickCount = 0;
   public sectorTick = 0;
   public currentSector = 0;
+  public levelDeaths = 0;
   public timeScale = 1.0;
   public isSlowmoActive = false;
+  private grappleNeedsRelease = false;
   public levelHash = 0x1337c0de;
   public isLevelComplete = false;
 
@@ -217,6 +219,7 @@ export class World {
   private readonly clearPayload = { sectorId: 0, time: 0, rank: 'S' };
   private readonly ghostPayload = { ghostId: 0, duration: 0 };
   private readonly spawnPayload = { sectorId: 0, yaw: 0 };
+  private readonly bossGameOverPayload = { deaths: 0 };
 
   constructor() {
   }
@@ -409,6 +412,19 @@ export class World {
   }
 
   private updateGrappleLock(frame: InputFrame): void {
+    const grappleDown = (frame.buttons & BUTTONS.GRAPPLE) !== 0;
+
+    // Never overwrite the active locked anchor mid-grapple (prevents hijacking onto a deeper anchor as dist drops < 2m!)
+    if (this.player.state === PlayerState.Grapple) {
+      this.grappleNeedsRelease = true;
+      this.player.hasGrappleTarget = true;
+      return;
+    }
+
+    if (!grappleDown) {
+      this.grappleNeedsRelease = false;
+    }
+
     let bestScore = -1.0;
     let bestAnchor: GrappleAnchor | null = null;
     let bestDist = 30.0;
@@ -452,10 +468,12 @@ export class World {
       this.player.grappleAnchorY = bestAnchor.posY;
       this.player.grappleAnchorZ = bestAnchor.posZ;
 
-      if ((frame.buttons & BUTTONS.GRAPPLE) && this.player.grappleCooldownTimer <= 0 && this.player.state !== PlayerState.Grapple) {
+      if (grappleDown && !this.grappleNeedsRelease && this.player.grappleCooldownTimer <= 0) {
         this.player.state = PlayerState.Grapple;
+        this.player.grappleTime = 0;
         this.player.dashAirCharges = Config.dashAirCharges;
         this.player.grapplesUsed++;
+        this.grappleNeedsRelease = true;
         this.grapplePayload.distance = bestDist;
         EventBus.emit('GrappleAttached', this.grapplePayload);
       }
@@ -480,6 +498,8 @@ export class World {
         if (nextSector > this.currentSector) {
           this.currentSector = nextSector;
         }
+        this.player.hp = this.player.maxHp;
+        this.player.hurtInvulnTicks = 0;
         this.cpPayload.sectorId = this.currentSector;
         this.cpPayload.splitTime = this.sectorTick / 60.0;
         EventBus.emit('CheckpointReached', this.cpPayload);
@@ -500,8 +520,32 @@ export class World {
     }
   }
 
+  public isInBossFight(): boolean {
+    const boss = this.enemies.getActiveBoss();
+    return boss !== null && boss.state !== EnemyState.Dead && this.currentSector >= boss.sectorId;
+  }
+
   public handleDeath(): void {
+    this.levelDeaths++;
     this.bankSectorGhost(false);
+
+    // Losing all 3 Suit HP (or fatal void/laser fall) during an active Boss Fight triggers Game Over & full Boss Level restart;
+    // everywhere else players respawn freely at checkpoints with full 3/3 Suit HP
+    if (this.isInBossFight()) {
+      this.bossGameOverPayload.deaths = this.levelDeaths;
+      this.currentSector = 0;
+      this.tickCount = 0;
+      this.levelDeaths = 0;
+      this.player.deaths = 0;
+      for (let i = 0; i < this.checkpoints.length; i++) {
+        this.checkpoints[i].isReached = false;
+      }
+      const sp0 = this.getSectorSpawn(0);
+      this.respawnAt(sp0.posX, sp0.posY, sp0.posZ, sp0.yaw);
+      EventBus.emit('BossGameOver', this.bossGameOverPayload);
+      return;
+    }
+
     const spawn = this.getSectorSpawn(this.currentSector);
     this.respawnAt(spawn.posX, spawn.posY, spawn.posZ, spawn.yaw);
   }
@@ -528,6 +572,7 @@ export class World {
     this.player.reset(x, y, z);
     this.sectorTick = 0;
     this.isSlowmoActive = false;
+    this.grappleNeedsRelease = false;
     this.timeScale = 1.0;
     this.recorder.start(this.currentSector, this.sectorTick, this.levelHash);
 

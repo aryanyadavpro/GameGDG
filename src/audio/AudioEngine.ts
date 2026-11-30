@@ -4,13 +4,57 @@ export class AudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private musicGain: GainNode | null = null;
+  private musicFilter: BiquadFilterNode | null = null;
   private sfxGain: GainNode | null = null;
   private filterNode: BiquadFilterNode | null = null;
+  private padOscA: OscillatorNode | null = null;
+  private padOscB: OscillatorNode | null = null;
+  private padSubOsc: OscillatorNode | null = null;
+  private rainSource: AudioBufferSourceNode | null = null;
   private isMusicPlaying = false;
+  private isMusicMuted = false;
+  private isNarrationDucked = false;
   private musicInterval: any = null;
+  private cachedDeepVoice: SpeechSynthesisVoice | null = null;
+  private activeUtterance: SpeechSynthesisUtterance | null = null;
+  private phraseTimers: number[] = [];
+  private narrationToken = 0;
+  private readonly narrationFinishedPayload: Record<string, never> = {};
 
   constructor() {
+    this.initVoiceSelection();
     this.setupEvents();
+  }
+
+  private selectBestDeepVoice(): void {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const scoreVoice = (v: SpeechSynthesisVoice): number => {
+      const n = v.name.toLowerCase();
+      const langEn = v.lang.toLowerCase().startsWith('en') ? 40 : 0;
+      const isNeural = /natural|neural|online/i.test(n) ? 100 : /google uk english male/i.test(n) ? 80 : 0;
+      const isDeepMale = /andrew|brian|guy|christopher|steffan|eric|davis|tony|roger|daniel|alex|ryan|mark|george|male|baritone/i.test(n) ? 45 : 0;
+      const avoidDavid = /david|zira|hazel|helena|sabina/i.test(n) ? -25 : 0;
+      return langEn + isNeural + isDeepMale + avoidDavid;
+    };
+    const voices = window.speechSynthesis.getVoices();
+    if (!voices || voices.length === 0) return;
+
+    let best = voices[0];
+    let bestScore = -999;
+    for (let i = 0; i < voices.length; i++) {
+      const s = scoreVoice(voices[i]);
+      if (s > bestScore) {
+        bestScore = s;
+        best = voices[i];
+      }
+    }
+    this.cachedDeepVoice = best;
+  }
+
+  private initVoiceSelection(): void {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    this.selectBestDeepVoice();
+    window.speechSynthesis.addEventListener('voiceschanged', () => this.selectBestDeepVoice());
   }
 
   private initCtx(): void {
@@ -20,19 +64,26 @@ export class AudioEngine {
 
     this.ctx = new AudioCtxClass();
     this.masterGain = this.ctx.createGain();
-    this.masterGain.gain.value = 0.8;
+    this.masterGain.gain.value = 0.80;
 
     this.filterNode = this.ctx.createBiquadFilter();
     this.filterNode.type = 'lowpass';
     this.filterNode.frequency.value = 22000;
 
+    // Ultra-warm sub lowpass on ambient drone so background never buzzes or fatigues ears
+    this.musicFilter = this.ctx.createBiquadFilter();
+    this.musicFilter.type = 'lowpass';
+    this.musicFilter.frequency.value = 260;
+    this.musicFilter.Q.value = 0.7;
+
     this.musicGain = this.ctx.createGain();
-    this.musicGain.gain.value = 0.4;
+    this.musicGain.gain.value = 0.24;
 
     this.sfxGain = this.ctx.createGain();
-    this.sfxGain.gain.value = 0.6;
+    this.sfxGain.gain.value = 0.56;
 
     this.sfxGain.connect(this.filterNode);
+    this.musicFilter.connect(this.musicGain);
     this.musicGain.connect(this.filterNode);
     this.filterNode.connect(this.masterGain);
     this.masterGain.connect(this.ctx.destination);
@@ -55,6 +106,7 @@ export class AudioEngine {
     EventBus.on('DeflectTriggered', () => this.playDeflect());
     EventBus.on('BlockClashed', () => this.playBlockClash());
     EventBus.on('BossAttackTelegraph', () => this.playBossTelegraph());
+    EventBus.on('BossShockwaveSlam', () => this.playBossShockwaveSlam());
     EventBus.on('BossDamaged', () => this.playBossDamaged());
     EventBus.on('BossDefeated', () => this.playBossDefeated());
     EventBus.on('GlassBroken', () => this.playGlass());
@@ -63,9 +115,12 @@ export class AudioEngine {
     EventBus.on('WallRunStarted', () => this.playWallRun());
     EventBus.on('SlideStarted', () => this.playSlide());
     EventBus.on('GrappleAttached', () => this.playGrapple());
+    EventBus.on('PlayerDamaged', () => this.playDamageHit());
     EventBus.on('PlayerDied', () => this.playDeath());
     EventBus.on('CheckpointReached', () => this.playCheckpoint());
     EventBus.on('SectorCleared', () => this.playVictory());
+    EventBus.on('NarrationCue', (p) => this.speakNarration(p.text));
+    EventBus.on('NarrationStop', () => this.stopNarration());
   }
 
   public playSlash(): void {
@@ -146,6 +201,22 @@ export class AudioEngine {
     gain.connect(this.sfxGain);
     osc.start(t);
     osc.stop(t + 0.4);
+  }
+
+  public playBossShockwaveSlam(): void {
+    if (!this.ctx || !this.sfxGain) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(160, t);
+    osc.frequency.exponentialRampToValueAtTime(34, t + 0.48);
+    gain.gain.setValueAtTime(0.75, t);
+    gain.gain.exponentialRampToValueAtTime(0.01, t + 0.50);
+    osc.connect(gain);
+    gain.connect(this.sfxGain);
+    osc.start(t);
+    osc.stop(t + 0.52);
   }
 
   public playBossDamaged(): void {
@@ -303,6 +374,22 @@ export class AudioEngine {
     osc.stop(t + 0.19);
   }
 
+  public playDamageHit(): void {
+    if (!this.ctx || !this.sfxGain) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(240, t);
+    osc.frequency.exponentialRampToValueAtTime(72, t + 0.16);
+    gain.gain.setValueAtTime(0.55, t);
+    gain.gain.exponentialRampToValueAtTime(0.01, t + 0.18);
+    osc.connect(gain);
+    gain.connect(this.sfxGain);
+    osc.start(t);
+    osc.stop(t + 0.19);
+  }
+
   public playDeath(): void {
     if (!this.ctx || !this.sfxGain) return;
     const t = this.ctx.currentTime;
@@ -368,41 +455,233 @@ export class AudioEngine {
     }
   }
 
-  private startMusic(): void {
-    if (!this.ctx || !this.musicGain || this.isMusicPlaying) return;
-    this.isMusicPlaying = true;
+  private applyMusicVolume(): void {
+    if (!this.ctx || !this.musicGain) return;
+    const t = this.ctx.currentTime;
+    const target = this.isMusicMuted ? 0.0 : this.isNarrationDucked ? 0.07 : 0.24;
+    this.musicGain.gain.cancelScheduledValues(t);
+    this.musicGain.gain.setTargetAtTime(target, t, 0.25);
+  }
 
-    // 124 BPM Cyberpunk Synthwave Bassline Pattern
-    const bassline = [65.41, 65.41, 77.78, 65.41, 87.31, 65.41, 98.00, 87.31]; // C2, D#2, F2, G2
-    let step = 0;
-    const stepDuration = (60 / 124) * 0.5; // Eighth note
+  public toggleMuteMusic(): boolean {
+    this.isMusicMuted = !this.isMusicMuted;
+    this.applyMusicVolume();
+    return this.isMusicMuted;
+  }
 
-    this.musicInterval = setInterval(() => {
-      if (!this.ctx || !this.musicGain) return;
+  private clearPhraseTimers(): void {
+    for (let i = 0; i < this.phraseTimers.length; i++) {
+      clearTimeout(this.phraseTimers[i]);
+    }
+    this.phraseTimers.length = 0;
+  }
+
+  public speakNarration(rawText: string): void {
+    this.clearPhraseTimers();
+    this.narrationToken++;
+    const token = this.narrationToken;
+    this.isNarrationDucked = true;
+    this.applyMusicVolume();
+
+    // Soft moody sub-bass breath under narrator line
+    if (this.ctx && this.sfxGain) {
       const t = this.ctx.currentTime;
-      const freq = bassline[step % bassline.length];
+      const bedOsc = this.ctx.createOscillator();
+      const bedGain = this.ctx.createGain();
+      bedOsc.type = 'sine';
+      bedOsc.frequency.setValueAtTime(55.0, t);
+      bedOsc.frequency.exponentialRampToValueAtTime(43.65, t + 1.8);
+      bedGain.gain.setValueAtTime(0.001, t);
+      bedGain.gain.linearRampToValueAtTime(0.09, t + 0.35);
+      bedGain.gain.exponentialRampToValueAtTime(0.001, t + 1.9);
+      bedOsc.connect(bedGain);
+      bedGain.connect(this.sfxGain);
+      bedOsc.start(t);
+      bedOsc.stop(t + 1.95);
+    }
+
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      this.isNarrationDucked = false;
+      this.applyMusicVolume();
+      EventBus.emit('NarrationFinished', this.narrationFinishedPayload);
+      return;
+    }
+    if (!this.cachedDeepVoice) {
+      this.selectBestDeepVoice();
+    }
+    const synth = window.speechSynthesis;
+    synth.cancel();
+
+    const cleaned = rawText
+      .replace(/G-71/g, 'G seventy one')
+      .replace(/KHAZ-09/g, 'Khaz zero nine')
+      .replace(/GHOSTLOOP/gi, 'Ghost Loop')
+      .replace(/["“”]/g, '')
+      .trim();
+
+    // Break into natural emotional clauses separated by dramatic silence pauses
+    const phrases = cleaned
+      .split(/\s*\.\.\.\s*|\s*[.]\s+/)
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+    if (phrases.length === 0) {
+      this.isNarrationDucked = false;
+      this.applyMusicVolume();
+      EventBus.emit('NarrationFinished', this.narrationFinishedPayload);
+      return;
+    }
+
+    const isNeural = this.cachedDeepVoice
+      ? /natural|neural|online|google uk/i.test(this.cachedDeepVoice.name)
+      : false;
+    const basePitch = isNeural ? 0.80 : 0.74;
+
+    const finishNarration = () => {
+      if (this.narrationToken !== token) return;
+      this.activeUtterance = null;
+      this.isNarrationDucked = false;
+      this.applyMusicVolume();
+      EventBus.emit('NarrationFinished', this.narrationFinishedPayload);
+    };
+
+    const speakNext = (idx: number) => {
+      if (this.narrationToken !== token) return;
+      if (idx >= phrases.length) {
+        finishNarration();
+        return;
+      }
+
+      const utter = new SpeechSynthesisUtterance(phrases[idx]);
+      if (this.cachedDeepVoice) {
+        utter.voice = this.cachedDeepVoice;
+      }
+      // Subtle inflection contrast across clauses: slightly slower & lower on heavier lines
+      const heavy = idx === 0 || idx === phrases.length - 1;
+      utter.pitch = heavy ? basePitch - 0.04 : basePitch;
+      utter.rate = heavy ? 0.84 : 0.90;
+      utter.volume = 1.0;
+
+      this.activeUtterance = utter;
+      utter.onend = () => {
+        if (this.narrationToken !== token) return;
+        const timerId = window.setTimeout(() => speakNext(idx + 1), idx < phrases.length - 1 ? 260 : 60);
+        this.phraseTimers.push(timerId);
+      };
+      utter.onerror = () => {
+        finishNarration();
+      };
+      if (synth.paused) synth.resume();
+      if (this.activeUtterance) {
+        synth.speak(this.activeUtterance);
+      }
+    };
+
+    // Short delay after synth.cancel() prevents Chromium dropping back-to-back speech
+    const startTimerId = window.setTimeout(() => speakNext(0), 45);
+    this.phraseTimers.push(startTimerId);
+  }
+
+  public stopNarration(): void {
+    this.narrationToken++;
+    this.clearPhraseTimers();
+    this.activeUtterance = null;
+    this.isNarrationDucked = false;
+    this.applyMusicVolume();
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+  }
+
+  private startMusic(): void {
+    if (!this.ctx || !this.musicFilter || !this.musicGain || this.isMusicPlaying) return;
+    this.isMusicPlaying = true;
+    const now = this.ctx.currentTime;
+
+    // 1. Soft Midnight Rain & Rooftop Wind Bed (zero repetitive pings/buzzing!)
+    const rainLen = Math.floor(this.ctx.sampleRate * 3.0);
+    const rainBuf = this.ctx.createBuffer(1, rainLen, this.ctx.sampleRate);
+    const ch = rainBuf.getChannelData(0);
+    let lastOut = 0;
+    for (let i = 0; i < rainLen; i++) {
+      // Brownian-pink noise smoothed for warm cinematic rain wash
+      const white = (Math.sin(i * 12.9898) * 43758.5453) % 1;
+      lastOut = (lastOut + 0.045 * ((white - 0.5) * 2)) / 1.045;
+      ch[i] = lastOut * 1.4;
+    }
+    const rainFade = Math.floor(this.ctx.sampleRate * 0.08);
+    for (let i = 0; i < rainFade; i++) {
+      const f = i / rainFade;
+      ch[i] *= f;
+      ch[rainLen - 1 - i] *= f;
+    }
+
+    const rainFilter = this.ctx.createBiquadFilter();
+    rainFilter.type = 'lowpass';
+    rainFilter.frequency.value = 720;
+    const rainGain = this.ctx.createGain();
+    rainGain.gain.value = 0.14;
+
+    this.rainSource = this.ctx.createBufferSource();
+    this.rainSource.buffer = rainBuf;
+    this.rainSource.loop = true;
+    this.rainSource.connect(rainFilter);
+    rainFilter.connect(rainGain);
+    rainGain.connect(this.musicGain);
+    this.rainSource.start(now);
+
+    // 2. Smooth Pure-Sine Velvety Ambient Sub-Harmonic Horizon Cloud
+    const padGain = this.ctx.createGain();
+    padGain.gain.value = 0.24;
+    padGain.connect(this.musicFilter);
+
+    this.padSubOsc = this.ctx.createOscillator();
+    this.padSubOsc.type = 'sine';
+    this.padSubOsc.frequency.setValueAtTime(65.41, now); // C2
+    this.padSubOsc.connect(padGain);
+    this.padSubOsc.start(now);
+
+    this.padOscA = this.ctx.createOscillator();
+    this.padOscA.type = 'sine';
+    this.padOscA.frequency.setValueAtTime(130.81, now); // C3
+    this.padOscA.connect(padGain);
+    this.padOscA.start(now);
+
+    this.padOscB = this.ctx.createOscillator();
+    this.padOscB.type = 'sine';
+    this.padOscB.frequency.setValueAtTime(196.00, now); // G3 (calm fifth, zero harsh beats!)
+    this.padOscB.connect(padGain);
+    this.padOscB.start(now);
+
+    // Slow moody ambient chord swell every 6 seconds — zero repetitive notes!
+    const progression = [
+      { sub: 65.41, root: 130.81, fifth: 196.00 }, // Cm (open warm fifth)
+      { sub: 51.91, root: 103.83, fifth: 155.56 }, // Ab
+      { sub: 43.65, root: 87.31,  fifth: 130.81 }, // Fm
+      { sub: 49.00, root: 98.00,  fifth: 146.83 }  // Gm
+    ];
+
+    let step = 0;
+    this.musicInterval = setInterval(() => {
+      if (!this.ctx || this.isMusicMuted) return;
+      const t = this.ctx.currentTime;
+      const c = progression[step % progression.length];
       step++;
-
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(freq, t);
-
-      gain.gain.setValueAtTime(0.3, t);
-      gain.gain.exponentialRampToValueAtTime(0.01, t + stepDuration * 0.9);
-
-      osc.connect(gain);
-      gain.connect(this.musicGain);
-      osc.start(t);
-      osc.stop(t + stepDuration);
-    }, stepDuration * 1000);
+      this.padSubOsc?.frequency.setTargetAtTime(c.sub, t, 1.4);
+      this.padOscA?.frequency.setTargetAtTime(c.root, t, 1.4);
+      this.padOscB?.frequency.setTargetAtTime(c.fifth, t, 1.4);
+    }, 6000);
   }
 
   public dispose(): void {
+    this.stopNarration();
     if (this.musicInterval) {
       clearInterval(this.musicInterval);
       this.musicInterval = null;
     }
+    this.rainSource?.stop();
+    this.padOscA?.stop();
+    this.padOscB?.stop();
+    this.padSubOsc?.stop();
     if (this.ctx) {
       this.ctx.close();
       this.ctx = null;

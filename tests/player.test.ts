@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { Player } from '../src/sim/Player';
+import { World } from '../src/sim/World';
 import { SpatialGrid } from '../src/sim/Grid';
 import { BUTTONS, InputFrame } from '../src/input/InputSampler';
 import { PlayerState } from '../src/sim/PlayerStates';
@@ -361,5 +362,57 @@ describe('Player Physics & Movement', () => {
       if (player.posY > maxY) maxY = player.posY;
     }
     expect(maxY).toBeGreaterThan(1.0);
+  });
+
+  it('grapple pulls smoothly without flinging out of bounds and requires release before re-grabbing', () => {
+    const world = new World();
+    world.grid.clear();
+    // Start ledge (z: -4..4), 16m chasm, landing deck (z: -36..-18) at y = 0
+    world.grid.addCollider({
+      id: 'start_ledge', type: 'box', minX: -6, minY: -1, minZ: -4, maxX: 6, maxY: 0, maxZ: 4, surface: 'floor'
+    });
+    world.grid.addCollider({
+      id: 'landing_deck', type: 'box', minX: -7, minY: -1, minZ: -36, maxX: 7, maxY: 0, maxZ: -18, surface: 'floor'
+    });
+    world.grappleAnchors.push(
+      { id: 'gap_anchor', posX: 0, posY: 5.5, posZ: -12 },
+      { id: 'far_anchor', posX: 0, posY: 5.5, posZ: -32 }
+    );
+    world.sectorSpawns = [{ sectorId: 0, posX: 0, posY: 0.1, posZ: 0, yaw: 0 }];
+    world.respawnAt(0, 0.1, 0, 0);
+
+    const dt = 1 / 60;
+    let peakGrappleSpeed = 0;
+    let peakExitHorizSpeed = 0;
+    let maxHeight = 0;
+    let enteredGrapple = false;
+    let exitedGrapple = false;
+
+    // 1. Tap/hold E while looking at gap_anchor: glides smoothly and lands on landing_deck (does NOT overshoot past -36!)
+    for (let t = 0; t < 150; t++) {
+      world.snapshotPrev();
+      // Keep holding E deliberately across arrival to verify it does NOT auto-chain onto far_anchor
+      world.tick({ tick: t, buttons: BUTTONS.GRAPPLE, yaw: 0, pitch: 0.25, rawYawI16: 0, rawPitchI16: 0 }, dt);
+      const spd3d = Math.hypot(world.player.velX, world.player.velY, world.player.velZ);
+      const spd2d = Math.hypot(world.player.velX, world.player.velZ);
+      if (world.player.state === PlayerState.Grapple) {
+        enteredGrapple = true;
+        if (spd3d > peakGrappleSpeed) peakGrappleSpeed = spd3d;
+      } else if (enteredGrapple) {
+        exitedGrapple = true;
+        if (spd2d > peakExitHorizSpeed) peakExitHorizSpeed = spd2d;
+      }
+      if (world.player.posY > maxHeight) maxHeight = world.player.posY;
+    }
+
+    expect(enteredGrapple).toBe(true);
+    expect(exitedGrapple).toBe(true);
+    expect(peakGrappleSpeed).toBeLessThanOrEqual(22.2);  // Controlled pull, nowhere near 35 m/s
+    expect(peakExitHorizSpeed).toBeLessThanOrEqual(18.1); // Clamped release carry (no 40 m/s map-flinging)
+    expect(maxHeight).toBeLessThan(9.5);                  // Stays well below typical 13m+ arena blast walls
+    expect(world.player.posZ).toBeLessThanOrEqual(-18);
+    expect(world.player.posZ).toBeGreaterThan(-36);
+    expect(world.player.posY).toBeGreaterThanOrEqual(-0.05);
+    expect(world.player.grapplesUsed).toBe(1); // Did not auto-chain onto far_anchor while E remained held!
   });
 });
