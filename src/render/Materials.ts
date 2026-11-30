@@ -1,6 +1,14 @@
 import * as THREE from 'three';
 import { ProceduralTextures } from './Textures';
 
+export interface LevelMaterialTheme {
+  floor: THREE.MeshStandardMaterial;
+  wall: THREE.MeshStandardMaterial;
+  skyscraper: THREE.MeshStandardMaterial;
+  beaconColor: number;
+  holoColor: number;
+}
+
 export class Materials {
   // Wet Cracked Concrete / Rooftop Asphalt with Mirror Puddles
   private static readonly wetPbr = ProceduralTextures.createWetAsphaltTextures();
@@ -459,6 +467,95 @@ export class Materials {
 
   public static readonly ghostRunnerCyan = Materials.createGhostMaterial(0x00f0ff);
   public static readonly ghostRunnerGold = Materials.createGhostMaterial(0xe6ff00);
+
+  private static readonly levelThemeCache: Record<string, LevelMaterialTheme> = {};
+
+  public static getLevelTheme(levelId: string): LevelMaterialTheme {
+    const key = levelId === 'L2' || levelId === 'L3' || levelId === 'L4' ? levelId : 'L1';
+    if (Materials.levelThemeCache[key]) {
+      return Materials.levelThemeCache[key];
+    }
+
+    if (key === 'L1') {
+      const theme: LevelMaterialTheme = {
+        floor: Materials.wetAsphalt,
+        wall: Materials.steelDark,
+        skyscraper: Materials.skyscraper,
+        beaconColor: 0x00e8ff,
+        holoColor: 0x00f0ff
+      };
+      Materials.levelThemeCache[key] = theme;
+      return theme;
+    }
+
+    const specs = {
+      L2: {
+        sky: { seed: 202602, baseHex: '#051924', bandHex: '#0a2a38', primaryGlow: '#2effd2', secondaryGlow: '#52c8ff', bandGlow: '#18f0b8', mode: 'data' as const },
+        floor: { baseHex: '#182b36', plateHex: '#203846', seamHex: '#0a141c', glowHex: '#1ae6c4', mode: 'diamond' as const },
+        wall: { baseHex: '#1c2f3d', ribHex: '#243c4c', seamHex: '#0c1620', glowPrimary: '#20f0c8', glowSecondary: '#44d4ff', mode: 'server' as const },
+        beaconColor: 0x28ffcf,
+        holoColor: 0x28ffcf
+      },
+      L3: {
+        sky: { seed: 303903, baseHex: '#0c0b22', bandHex: '#18143a', primaryGlow: '#b855ff', secondaryGlow: '#ff42b0', bandGlow: '#8e38ff', mode: 'citadel' as const },
+        floor: { baseHex: '#16162c', plateHex: '#1f1e3c', seamHex: '#090916', glowHex: '#a448ff', mode: 'hex' as const },
+        wall: { baseHex: '#1c1936', ribHex: '#28234c', seamHex: '#0a0818', glowPrimary: '#b84aff', glowSecondary: '#ff3898', mode: 'citadel' as const },
+        beaconColor: 0xb448ff,
+        holoColor: 0xd068ff
+      },
+      L4: {
+        sky: { seed: 404904, baseHex: '#16090b', bandHex: '#281012', primaryGlow: '#ff601e', secondaryGlow: '#ff2838', bandGlow: '#ff4414', mode: 'forge' as const },
+        floor: { baseHex: '#1a0c0e', plateHex: '#261a1c', seamHex: '#0a0405', glowHex: '#ff4e1a', mode: 'grate' as const },
+        wall: { baseHex: '#241416', ribHex: '#311a1d', seamHex: '#0d0607', glowPrimary: '#ff5218', glowSecondary: '#ff1e34', mode: 'forge' as const },
+        beaconColor: 0xff5518,
+        holoColor: 0xff401a
+      }
+    }[key];
+
+    const skyTex = ProceduralTextures.createThemedSkyscraperTextures(specs.sky);
+    const flTex = ProceduralTextures.createThemedFloorTextures(specs.floor);
+    const wlTex = ProceduralTextures.createThemedWallTextures(specs.wall);
+
+    const theme: LevelMaterialTheme = {
+      floor: new THREE.MeshStandardMaterial({
+        map: flTex.diffuse,
+        roughnessMap: flTex.roughness,
+        bumpMap: flTex.bump,
+        bumpScale: 0.045,
+        emissive: 0xffffff,
+        emissiveMap: flTex.emissive,
+        emissiveIntensity: 0.72,
+        roughness: 0.72,
+        metalness: 0.42,
+        envMapIntensity: 1.25
+      }),
+      wall: new THREE.MeshStandardMaterial({
+        map: wlTex.diffuse,
+        roughnessMap: wlTex.roughness,
+        bumpMap: wlTex.bump,
+        bumpScale: 0.055,
+        emissive: 0xffffff,
+        emissiveMap: wlTex.emissive,
+        emissiveIntensity: 0.92,
+        roughness: 0.65,
+        metalness: 0.58,
+        envMapIntensity: 1.1
+      }),
+      skyscraper: new THREE.MeshStandardMaterial({
+        map: skyTex.diffuse,
+        emissive: 0xffffff,
+        emissiveMap: skyTex.emissive,
+        emissiveIntensity: 1.18,
+        roughness: 0.52,
+        metalness: 0.44
+      }),
+      beaconColor: specs.beaconColor,
+      holoColor: specs.holoColor
+    };
+
+    Materials.levelThemeCache[key] = theme;
+    return theme;
+  }
 
   // Ghost holographic runner shader
   public static createGhostMaterial(tintHex: number = 0x00f0ff): THREE.ShaderMaterial {

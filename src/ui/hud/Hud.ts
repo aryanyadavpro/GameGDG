@@ -31,6 +31,7 @@ export class Hud {
   private bannerEl!: HTMLElement;
   private bossHudEl!: HTMLElement;
   private bossHpFillEl!: HTMLElement;
+  private bossLivesLabelEl!: HTMLElement;
   private hpLabelEl!: HTMLElement;
   private hpBarEl!: HTMLElement;
 
@@ -47,8 +48,12 @@ export class Hud {
   private prevSlowmoPct = '';
   private prevSector = -1;
   private prevHp = -1;
+  private prevMaxHp = -1;
   private prevBossHp = -1;
+  private prevBossMaxHp = -1;
+  private prevBossLives = -1;
   private prevBossVisible = false;
+  private prevInBossFight = false;
   private prevGrappleVisible = false;
   private prevGrappleDist = '';
   private bannerTimer = 0;
@@ -77,9 +82,14 @@ export class Hud {
       this.showBanner('BLOCKED', '#FFAA20', 0.8);
     });
     EventBus.on('BossAttackTelegraph', (p) => {
-      if (p.kind === 2 || p.kind === 3) {
+      if (p.kind === 2) {
         this.showBanner('UNBLOCKABLE SHOCKWAVE // JUMP [SPACE] OR GRAB [E]!', '#FF1E40', 1.45);
+      } else if (p.kind === 0) {
+        this.showBanner('HALBERD CHARGE // [LMB] TIMED PARRY!', '#FFAA20', 1.15);
       }
+    });
+    EventBus.on('BossEntryImpact', () => {
+      this.showBanner('HEL-WARDEN DESCENDS // KHAZ-09', '#FF5A18', 2.1);
     });
     EventBus.on('BossDamaged', (p) => {
       if (p.hp > 0) {
@@ -137,7 +147,7 @@ export class Hud {
           <div id="boss-hud" class="chamfer" style="display:none;background:rgba(16,8,10,0.86);border:1px solid #FF5520;padding:6px 16px;width:360px;">
             <div style="display:flex;justify-content:space-between;align-items:center;font-family:var(--font-head);font-size:11px;font-weight:700;letter-spacing:0.12em;margin-bottom:4px;">
               <span style="color:#FF7838;">HEL-WARDEN // KHAZ-09</span>
-              <span style="font-family:var(--font-mono);color:#FFAA44;">FURNACE CORES</span>
+              <span id="boss-lives-label" style="font-family:var(--font-mono);color:#FFAA44;">3/3 LIVES</span>
             </div>
             <div id="boss-hp-bar" style="height:8px;background:rgba(60,28,28,0.8);border:1px solid rgba(255,85,32,0.45);width:100%;overflow:hidden;">
               <div id="boss-hp-fill" style="height:100%;width:100%;background:#FF5516;transition:width 0.14s ease-out;"></div>
@@ -282,6 +292,7 @@ export class Hud {
     this.bannerEl = document.getElementById('hud-banner')!;
     this.bossHudEl = document.getElementById('boss-hud')!;
     this.bossHpFillEl = document.getElementById('boss-hp-fill')!;
+    this.bossLivesLabelEl = document.getElementById('boss-lives-label')!;
     this.hpLabelEl = document.getElementById('hud-hp-label')!;
     this.hpBarEl = document.getElementById('hp-bar')!;
     this.cpBarContainerEl = document.getElementById('cp-bar')!;
@@ -380,8 +391,9 @@ export class Hud {
       }
     }
 
-    if (player.hp !== this.prevHp) {
+    if (player.hp !== this.prevHp || player.maxHp !== this.prevMaxHp) {
       this.prevHp = player.hp;
+      this.prevMaxHp = player.maxHp;
       const pct = Math.max(0, Math.min(100, (player.hp / Math.max(1, player.maxHp)) * 100));
       this.hpLabelEl.textContent = `${player.hp} / ${player.maxHp}`;
       const hpColor = pct > 50 ? 'var(--cyan)' : pct > 25 ? '#FFAA20' : '#FF2848';
@@ -392,12 +404,13 @@ export class Hud {
 
     const inBossFight = world.isInBossFight();
     const boss = world.enemies.getActiveBoss();
+    const livesLeft = Math.max(0, 3 - world.bossFightDeaths);
     const subStr = inBossFight
-      ? 'Defeat the Dread Warden • Game Over at 0 HP'
+      ? (livesLeft === 1 ? 'Boss Arena • FINAL LIFE' : `Boss Arena • ${livesLeft}/3 Lives`)
       : (this.prevSector <= 1 ? 'Ascend Dharma Rooftops' : this.prevSector <= 3 ? 'Breach Industrial Shaft' : 'Clear Reactor Summit');
     if (this.objectiveSubEl.textContent !== subStr) {
       this.objectiveSubEl.textContent = subStr;
-      this.objectiveSubEl.style.color = inBossFight ? '#FF7868' : '#8CE8FF';
+      this.objectiveSubEl.style.color = inBossFight ? (livesLeft === 1 ? '#FF2848' : '#FFAA44') : '#8CE8FF';
     }
 
     const showBossHud = boss !== null && boss.hp > 0 && inBossFight;
@@ -405,8 +418,28 @@ export class Hud {
       this.prevBossVisible = showBossHud;
       this.bossHudEl.style.display = showBossHud ? 'block' : 'none';
     }
-    if (boss && boss.hp !== this.prevBossHp) {
+    if (inBossFight) {
+      if (!this.prevInBossFight) {
+        this.prevInBossFight = true;
+        this.prevBossLives = -1;
+      } else if (livesLeft < this.prevBossLives && livesLeft > 0) {
+        this.showBanner(
+          livesLeft === 1 ? 'FINAL BOSS LIFE // 1/3 REMAINING!' : `BOSS LIFE LOST // ${livesLeft}/3 REMAINING`,
+          '#FF2848',
+          2.0
+        );
+      }
+      if (livesLeft !== this.prevBossLives) {
+        this.prevBossLives = livesLeft;
+        this.bossLivesLabelEl.textContent = livesLeft === 1 ? '1/3 FINAL LIFE' : `${livesLeft}/3 LIVES`;
+        this.bossLivesLabelEl.style.color = livesLeft === 1 ? '#FF2848' : '#FFAA44';
+      }
+    } else {
+      this.prevInBossFight = false;
+    }
+    if (boss && (boss.hp !== this.prevBossHp || boss.maxHp !== this.prevBossMaxHp)) {
       this.prevBossHp = boss.hp;
+      this.prevBossMaxHp = boss.maxHp;
       const bossPct = Math.max(0, Math.min(100, (boss.hp / Math.max(1, boss.maxHp)) * 100));
       this.bossHpFillEl.style.width = `${bossPct.toFixed(1)}%`;
     }

@@ -947,4 +947,341 @@ export class ProceduralTextures {
       bump: configureRepeat(new THREE.CanvasTexture(bCanvas), 1, 1, false)
     };
   }
+
+  public static createThemedSkyscraperTextures(opts: {
+    seed: number;
+    baseHex: string;
+    bandHex: string;
+    primaryGlow: string;
+    secondaryGlow: string;
+    bandGlow: string;
+    mode: 'data' | 'citadel' | 'forge';
+  }): {
+    diffuse: THREE.CanvasTexture;
+    emissive: THREE.CanvasTexture;
+  } {
+    const w = 256;
+    const h = 512;
+    const rng = createSeededRng(opts.seed);
+
+    const dCanvas = document.createElement('canvas');
+    dCanvas.width = w;
+    dCanvas.height = h;
+    const dCtx = dCanvas.getContext('2d')!;
+
+    const eCanvas = document.createElement('canvas');
+    eCanvas.width = w;
+    eCanvas.height = h;
+    const eCtx = eCanvas.getContext('2d')!;
+
+    dCtx.fillStyle = opts.baseHex;
+    dCtx.fillRect(0, 0, w, h);
+    eCtx.fillStyle = '#000000';
+    eCtx.fillRect(0, 0, w, h);
+
+    const cols = opts.mode === 'data' ? 12 : opts.mode === 'citadel' ? 10 : 8;
+    const rows = 32;
+    const cw = w / cols;
+    const rh = h / rows;
+
+    for (let r = 0; r < rows; r++) {
+      const bandStride = opts.mode === 'forge' ? 6 : 8;
+      if (r % bandStride === 0) {
+        dCtx.fillStyle = opts.bandHex;
+        dCtx.fillRect(0, r * rh, w, rh);
+        eCtx.fillStyle = opts.bandGlow;
+        eCtx.fillRect(0, r * rh + rh * 0.35, w, opts.mode === 'forge' ? 4 : 3);
+        continue;
+      }
+
+      const rowBias = rng();
+      for (let c = 0; c < cols; c++) {
+        if (opts.mode === 'citadel' && c % 5 === 0) continue;
+        if (opts.mode === 'forge' && c % 4 === 0) continue;
+
+        const litThreshold = opts.mode === 'data' ? 0.52 : opts.mode === 'citadel' ? 0.44 : 0.38;
+        if (rng() < litThreshold + rowBias * 0.25) {
+          const col = rng() < 0.28 ? opts.secondaryGlow : opts.primaryGlow;
+          const padX = opts.mode === 'data' ? 4 : 3;
+          const padY = opts.mode === 'forge' ? 5 : 3;
+          const wx = c * cw + padX;
+          const wy = r * rh + padY;
+          const ww = Math.max(3, cw - padX * 2);
+          const wh = Math.max(3, rh - padY * 2);
+          dCtx.fillStyle = col;
+          dCtx.fillRect(wx, wy, ww, wh);
+          eCtx.fillStyle = col;
+          eCtx.fillRect(wx, wy, ww, wh);
+        }
+      }
+    }
+
+    if (opts.mode === 'data') {
+      // Vertical cascading optical fiber rails down skyscraper facade
+      for (const lx of [Math.floor(w * 0.25), Math.floor(w * 0.75)]) {
+        eCtx.fillStyle = opts.bandGlow;
+        eCtx.fillRect(lx, 0, 3, h);
+        dCtx.fillStyle = opts.primaryGlow;
+        dCtx.fillRect(lx, 0, 3, h);
+      }
+    }
+
+    return {
+      diffuse: configureRepeat(new THREE.CanvasTexture(dCanvas), 1, 1, true),
+      emissive: configureRepeat(new THREE.CanvasTexture(eCanvas), 1, 1, true)
+    };
+  }
+
+  public static createThemedFloorTextures(opts: {
+    baseHex: string;
+    plateHex: string;
+    seamHex: string;
+    glowHex: string;
+    mode: 'diamond' | 'hex' | 'grate';
+  }): {
+    diffuse: THREE.CanvasTexture;
+    roughness: THREE.CanvasTexture;
+    bump: THREE.CanvasTexture;
+    emissive: THREE.CanvasTexture;
+  } {
+    const size = 256;
+    const dCanvas = document.createElement('canvas');
+    dCanvas.width = size;
+    dCanvas.height = size;
+    const dCtx = dCanvas.getContext('2d')!;
+
+    const rCanvas = document.createElement('canvas');
+    rCanvas.width = size;
+    rCanvas.height = size;
+    const rCtx = rCanvas.getContext('2d')!;
+
+    const bCanvas = document.createElement('canvas');
+    bCanvas.width = size;
+    bCanvas.height = size;
+    const bCtx = bCanvas.getContext('2d')!;
+
+    const eCanvas = document.createElement('canvas');
+    eCanvas.width = size;
+    eCanvas.height = size;
+    const eCtx = eCanvas.getContext('2d')!;
+
+    dCtx.fillStyle = opts.baseHex;
+    dCtx.fillRect(0, 0, size, size);
+    rCtx.fillStyle = opts.mode === 'diamond' ? '#5e5e5e' : '#747474';
+    rCtx.fillRect(0, 0, size, size);
+    bCtx.fillStyle = '#808080';
+    bCtx.fillRect(0, 0, size, size);
+    eCtx.fillStyle = '#000000';
+    eCtx.fillRect(0, 0, size, size);
+
+    if (opts.mode === 'diamond') {
+      const step = 64;
+      dCtx.strokeStyle = opts.seamHex;
+      dCtx.lineWidth = 3;
+      bCtx.strokeStyle = '#383838';
+      bCtx.lineWidth = 3;
+      for (let y = 0; y < size; y += step) {
+        for (let x = 0; x < size; x += step) {
+          dCtx.fillStyle = opts.plateHex;
+          dCtx.fillRect(x + 3, y + 3, step - 6, step - 6);
+          dCtx.strokeRect(x + 1, y + 1, step - 2, step - 2);
+          bCtx.strokeRect(x + 1, y + 1, step - 2, step - 2);
+          // Raised diamond studs
+          bCtx.fillStyle = '#c8c8c8';
+          for (let dx = 14; dx < step - 8; dx += 18) {
+            for (let dy = 14; dy < step - 8; dy += 18) {
+              bCtx.fillRect(x + dx, y + dy, 6, 3);
+            }
+          }
+        }
+      }
+      eCtx.fillStyle = opts.glowHex;
+      eCtx.fillRect(0, 126, size, 3);
+    } else if (opts.mode === 'hex') {
+      const rad = 28;
+      const dx = rad * 1.65;
+      const dy = rad * 1.45;
+      dCtx.strokeStyle = opts.seamHex;
+      dCtx.lineWidth = 2.5;
+      bCtx.strokeStyle = '#3c3c3c';
+      bCtx.lineWidth = 3;
+      eCtx.strokeStyle = opts.glowHex;
+      eCtx.lineWidth = 1.5;
+
+      for (let row = 0; row < 8; row++) {
+        for (let col = 0; col < 7; col++) {
+          const cx = col * dx + (row % 2) * (dx * 0.5);
+          const cy = row * dy;
+          dCtx.beginPath();
+          bCtx.beginPath();
+          for (let k = 0; k < 6; k++) {
+            const a = (k * Math.PI) / 3;
+            const px = cx + Math.cos(a) * rad * 0.86;
+            const py = cy + Math.sin(a) * rad * 0.86;
+            if (k === 0) {
+              dCtx.moveTo(px, py);
+              bCtx.moveTo(px, py);
+            } else {
+              dCtx.lineTo(px, py);
+              bCtx.lineTo(px, py);
+            }
+          }
+          dCtx.closePath();
+          bCtx.closePath();
+          dCtx.fillStyle = opts.plateHex;
+          dCtx.fill();
+          dCtx.stroke();
+          bCtx.stroke();
+          if ((row + col) % 4 === 0) {
+            eCtx.fillStyle = opts.glowHex;
+            eCtx.fillRect(cx - 5, cy - 1, 10, 2);
+          }
+        }
+      }
+    } else {
+      // Industrial Forge Iron Grating over glowing molten cracks
+      for (let i = 0; i < size; i += 32) {
+        dCtx.fillStyle = opts.plateHex;
+        dCtx.fillRect(i + 4, 0, 24, size);
+        dCtx.fillRect(0, i + 4, size, 24);
+        bCtx.fillStyle = '#c2c2c2';
+        bCtx.fillRect(i + 4, 0, 24, size);
+        rCtx.fillStyle = '#505050';
+        rCtx.fillRect(i + 4, 0, 24, size);
+      }
+      eCtx.strokeStyle = opts.glowHex;
+      eCtx.lineWidth = 2.5;
+      for (const offset of [48, 176]) {
+        eCtx.beginPath();
+        eCtx.moveTo(0, offset);
+        eCtx.lineTo(96, offset + 18);
+        eCtx.lineTo(180, offset - 14);
+        eCtx.lineTo(size, offset + 6);
+        eCtx.stroke();
+      }
+    }
+
+    return {
+      diffuse: configureRepeat(new THREE.CanvasTexture(dCanvas), 1, 1, true),
+      roughness: configureRepeat(new THREE.CanvasTexture(rCanvas), 1, 1, false),
+      bump: configureRepeat(new THREE.CanvasTexture(bCanvas), 1, 1, false),
+      emissive: configureRepeat(new THREE.CanvasTexture(eCanvas), 1, 1, true)
+    };
+  }
+
+  public static createThemedWallTextures(opts: {
+    baseHex: string;
+    ribHex: string;
+    seamHex: string;
+    glowPrimary: string;
+    glowSecondary: string;
+    mode: 'server' | 'citadel' | 'forge';
+  }): {
+    diffuse: THREE.CanvasTexture;
+    roughness: THREE.CanvasTexture;
+    bump: THREE.CanvasTexture;
+    emissive: THREE.CanvasTexture;
+  } {
+    const size = 256;
+    const dCanvas = document.createElement('canvas');
+    dCanvas.width = size;
+    dCanvas.height = size;
+    const dCtx = dCanvas.getContext('2d')!;
+
+    const rCanvas = document.createElement('canvas');
+    rCanvas.width = size;
+    rCanvas.height = size;
+    const rCtx = rCanvas.getContext('2d')!;
+
+    const bCanvas = document.createElement('canvas');
+    bCanvas.width = size;
+    bCanvas.height = size;
+    const bCtx = bCanvas.getContext('2d')!;
+
+    const eCanvas = document.createElement('canvas');
+    eCanvas.width = size;
+    eCanvas.height = size;
+    const eCtx = eCanvas.getContext('2d')!;
+
+    dCtx.fillStyle = opts.baseHex;
+    dCtx.fillRect(0, 0, size, size);
+    rCtx.fillStyle = '#707070';
+    rCtx.fillRect(0, 0, size, size);
+    bCtx.fillStyle = '#808080';
+    bCtx.fillRect(0, 0, size, size);
+    eCtx.fillStyle = '#000000';
+    eCtx.fillRect(0, 0, size, size);
+
+    if (opts.mode === 'server') {
+      for (let x = 0; x < size; x += 64) {
+        dCtx.fillStyle = opts.ribHex;
+        dCtx.fillRect(x + 6, 8, 52, size - 16);
+        dCtx.strokeStyle = opts.seamHex;
+        dCtx.lineWidth = 3;
+        dCtx.strokeRect(x + 6, 8, 52, size - 16);
+        bCtx.fillStyle = '#b4b4b4';
+        bCtx.fillRect(x + 6, 8, 52, size - 16);
+        for (let y = 24; y < size - 24; y += 22) {
+          dCtx.fillStyle = opts.seamHex;
+          dCtx.fillRect(x + 14, y, 36, 6);
+          if ((y / 22) % 3 === 0) {
+            eCtx.fillStyle = opts.glowPrimary;
+            eCtx.fillRect(x + 16, y + 1, 20, 3);
+          }
+        }
+      }
+      eCtx.fillStyle = opts.glowSecondary;
+      eCtx.fillRect(0, 124, size, 4);
+    } else if (opts.mode === 'citadel') {
+      // Heavy bevel blast walls with diagonal structural gussets
+      for (let y = 0; y < size; y += 64) {
+        dCtx.fillStyle = opts.ribHex;
+        dCtx.fillRect(0, y + 4, size, 24);
+        bCtx.fillStyle = '#c4c4c4';
+        bCtx.fillRect(0, y + 4, size, 24);
+        dCtx.fillStyle = opts.seamHex;
+        dCtx.fillRect(0, y, size, 4);
+      }
+      dCtx.strokeStyle = opts.seamHex;
+      dCtx.lineWidth = 6;
+      for (let x = 0; x < size; x += 128) {
+        dCtx.beginPath();
+        dCtx.moveTo(x + 8, 0);
+        dCtx.lineTo(x + 120, size);
+        dCtx.stroke();
+      }
+      eCtx.fillStyle = opts.glowPrimary;
+      eCtx.fillRect(16, 60, 80, 4);
+      eCtx.fillRect(144, 188, 80, 4);
+      eCtx.fillStyle = opts.glowSecondary;
+      eCtx.fillRect(0, 126, size, 3);
+    } else {
+      // Forge blast furnace plates with ember exhaust slots
+      for (let y = 0; y < size; y += 32) {
+        dCtx.fillStyle = y % 64 === 0 ? opts.ribHex : opts.baseHex;
+        dCtx.fillRect(0, y, size, 28);
+        dCtx.fillStyle = opts.seamHex;
+        dCtx.fillRect(0, y + 28, size, 4);
+        bCtx.fillStyle = '#484848';
+        bCtx.fillRect(0, y + 28, size, 4);
+      }
+      for (const gx of [48, 176]) {
+        dCtx.fillStyle = opts.seamHex;
+        dCtx.fillRect(gx, 24, 34, size - 48);
+        eCtx.fillStyle = opts.glowPrimary;
+        eCtx.fillRect(gx + 6, 40, 22, 6);
+        eCtx.fillRect(gx + 6, 120, 22, 6);
+        eCtx.fillRect(gx + 6, 200, 22, 6);
+      }
+      eCtx.fillStyle = opts.glowSecondary;
+      eCtx.fillRect(0, 192, size, 3);
+    }
+
+    return {
+      diffuse: configureRepeat(new THREE.CanvasTexture(dCanvas), 1, 1, true),
+      roughness: configureRepeat(new THREE.CanvasTexture(rCanvas), 1, 1, false),
+      bump: configureRepeat(new THREE.CanvasTexture(bCanvas), 1, 1, false),
+      emissive: configureRepeat(new THREE.CanvasTexture(eCanvas), 1, 1, true)
+    };
+  }
 }

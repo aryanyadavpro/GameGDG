@@ -4,6 +4,7 @@ import { PointerLook } from '../input/PointerLook';
 import { PlayerState } from '../sim/PlayerStates';
 import { Materials } from './Materials';
 import { EventBus } from '../core/EventBus';
+import { GeometryPart, mergeGeometryParts } from './HeroModel';
 
 /**
  * First-person cyber-katana viewmodel framed horizontally across the lower viewport
@@ -64,7 +65,7 @@ export class CyberKatana {
     const edgeFilament = new THREE.Mesh(this.buildEdgeFilamentGeometry(), this.edgeGlowMat);
     this.swordRoot.add(edgeFilament);
 
-    // 2. Habaki (brass/amber blade collar) & Tsuba (circular guard)
+    // 2. Habaki (brass/amber blade collar) & Sculpted Tsuba Guard + Pommel (merged darkMetalMat)
     const darkMetalMat = new THREE.MeshStandardMaterial({
       color: 0x10151d,
       metalness: 0.88,
@@ -76,32 +77,45 @@ export class CyberKatana {
       roughness: 0.22
     });
 
-    const habaki = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.036, 0.014), habakiMat);
-    habaki.position.set(-0.155, -0.004, 0.0);
-    this.swordRoot.add(habaki);
+    const habakiGeo = mergeGeometryParts([
+      { geo: new THREE.BoxGeometry(0.030, 0.038, 0.015), x: -0.155, y: -0.004, z: 0.0 },
+      { geo: new THREE.CylinderGeometry(0.017, 0.017, 0.010, 20), x: -0.141, y: 0.0, z: 0.0, rz: Math.PI * 0.5 }
+    ]);
+    this.swordRoot.add(new THREE.Mesh(habakiGeo, habakiMat));
 
-    const tsuba = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.044, 0.008, 20), darkMetalMat);
-    tsuba.rotation.z = Math.PI * 0.5;
-    tsuba.position.set(-0.135, 0.0, 0.0);
-    this.swordRoot.add(tsuba);
+    const darkMetalParts: GeometryPart[] = [
+      // Smooth 36-segment tsuba disc + raised rim torus + radial spokes
+      { geo: new THREE.CylinderGeometry(0.046, 0.046, 0.008, 36), x: -0.135, y: 0.0, z: 0.0, rz: Math.PI * 0.5 },
+      { geo: new THREE.TorusGeometry(0.045, 0.0032, 12, 40), x: -0.135, y: 0.0, z: 0.0, ry: Math.PI * 0.5 },
+      { geo: new THREE.TorusGeometry(0.026, 0.0022, 8, 28), x: -0.135, y: 0.0, z: 0.0, ry: Math.PI * 0.5 },
+      // Kashira pommel cap + pommel ring
+      { geo: new THREE.CylinderGeometry(0.019, 0.017, 0.024, 24), x: 0.135, y: 0.0, z: 0.0, rz: Math.PI * 0.5 },
+      { geo: new THREE.TorusGeometry(0.0175, 0.003, 10, 24), x: 0.123, y: 0.0, z: 0.0, ry: Math.PI * 0.5 }
+    ];
+    for (let sp = 0; sp < 4; sp++) {
+      darkMetalParts.push({
+        geo: new THREE.BoxGeometry(0.010, 0.084, 0.005),
+        x: -0.135, y: 0.0, z: 0.0,
+        rx: (sp * Math.PI) / 4
+      });
+    }
+    this.swordRoot.add(new THREE.Mesh(mergeGeometryParts(darkMetalParts), darkMetalMat));
 
-    const tsubaRim = new THREE.Mesh(new THREE.TorusGeometry(0.043, 0.0022, 6, 24), darkMetalMat);
-    tsubaRim.rotation.y = Math.PI * 0.5;
-    tsubaRim.position.set(-0.135, 0.0, 0.0);
-    this.swordRoot.add(tsubaRim);
+    // 3. Tsuka (24-segment hilt + 11 diamond tsuka-ito cord wrap ridges, merged 1 draw call)
+    const hiltParts: GeometryPart[] = [
+      { geo: new THREE.CylinderGeometry(0.0175, 0.0155, 0.255, 24), x: 0.0, y: 0.0, z: 0.0, rz: Math.PI * 0.5 }
+    ];
+    for (let w = 0; w < 11; w++) {
+      const wx = -0.11 + w * 0.021;
+      hiltParts.push({
+        geo: new THREE.TorusGeometry(0.0168 - w * 0.00018, 0.0036, 8, 20),
+        x: wx, y: 0.0, z: 0.0,
+        ry: Math.PI * 0.5
+      });
+    }
+    this.swordRoot.add(new THREE.Mesh(mergeGeometryParts(hiltParts), Materials.tsukaWrap));
 
-    // 3. Tsuka (Diamond-wrapped hilt extending along +X inside hand)
-    const hilt = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.015, 0.25, 10), Materials.tsukaWrap);
-    hilt.rotation.z = Math.PI * 0.5;
-    hilt.position.set(0.0, 0.0, 0.0);
-    this.swordRoot.add(hilt);
-
-    const kashira = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.016, 0.022, 10), darkMetalMat);
-    kashira.rotation.z = Math.PI * 0.5;
-    kashira.position.set(0.135, 0.0, 0.0);
-    this.swordRoot.add(kashira);
-
-    // 4. Black Armored Cybernetic Right Gauntlet & Articulated Fingers (Screenshot 2)
+    // 4. High-Detail Cybernetic Right Gauntlet & Articulated Phalanges (merged by material)
     const gauntletMat = new THREE.MeshStandardMaterial({
       color: 0x161b22,
       roughness: 0.36,
@@ -114,50 +128,48 @@ export class CyberKatana {
     });
     const wristAccentMat = new THREE.MeshBasicMaterial({ color: 0xff9a1a });
 
-    // Forearm bracer extending toward viewer's bottom-right
-    const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.054, 0.28, 10), gauntletMat);
-    forearm.rotation.set(0.15, 0.25, -Math.PI * 0.42);
-    forearm.position.set(0.14, -0.055, 0.11);
-    this.handRoot.add(forearm);
+    const gauntletParts: GeometryPart[] = [
+      // Contoured 24-seg forearm bracer core + outer dorsal armor plate + thumb armor
+      { geo: new THREE.CylinderGeometry(0.043, 0.056, 0.29, 24), x: 0.145, y: -0.058, z: 0.115, rx: 0.15, ry: 0.25, rz: -Math.PI * 0.42 },
+      { geo: new THREE.CapsuleGeometry(0.036, 0.15, 8, 18), x: 0.125, y: -0.038, z: 0.122, rx: 0.18, ry: 0.24, rz: -Math.PI * 0.42 },
+      // Dorsal armored hand shell + thumb plates
+      { geo: new THREE.CapsuleGeometry(0.024, 0.068, 6, 16), x: -0.012, y: 0.008, z: 0.015, rz: Math.PI * 0.5 },
+      { geo: new THREE.BoxGeometry(0.098, 0.036, 0.062), x: -0.01, y: 0.006, z: 0.014 },
+      { geo: new THREE.CapsuleGeometry(0.011, 0.026, 6, 12), x: -0.072, y: 0.020, z: 0.019, ry: 0.35, rz: Math.PI * 0.45 }
+    ];
 
-    const wristCuff = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.068, 0.085), jointMat);
-    wristCuff.position.set(0.055, -0.025, 0.045);
-    wristCuff.rotation.y = -0.35;
-    this.handRoot.add(wristCuff);
-
-    // Subtle amber wrist LED seam (matching Screenshot 2 gauntlet detail!)
-    const wristLed = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.006, 0.008), wristAccentMat);
-    wristLed.position.set(0.045, 0.01, 0.055);
-    this.handRoot.add(wristLed);
-
-    // Main armored palm & dorsal plate
-    const palm = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.042, 0.064), gauntletMat);
-    palm.position.set(-0.01, 0.006, 0.014);
-    this.handRoot.add(palm);
-
-    // 4 segmented armored fingers wrapping over top of hilt
-    for (let f = 0; f < 4; f++) {
-      const fx = -0.062 + f * 0.025;
-      const knuckle = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.016, 0.018), jointMat);
-      knuckle.position.set(fx, 0.026, 0.006);
-      this.handRoot.add(knuckle);
-
-      const finger = new THREE.Mesh(new THREE.BoxGeometry(0.019, 0.024, 0.028), gauntletMat);
-      finger.position.set(fx, 0.016, -0.014);
-      finger.rotation.x = 0.55;
-      this.handRoot.add(finger);
-
-      const tip = new THREE.Mesh(new THREE.BoxGeometry(0.017, 0.02, 0.016), jointMat);
-      tip.position.set(fx, -0.004, -0.024);
-      tip.rotation.x = 1.25;
-      this.handRoot.add(tip);
+    const jointParts: GeometryPart[] = [
+      // Contoured wrist servo cuff + cooling vent louver ribs + hydraulic forearm tendon piston
+      { geo: new THREE.TorusGeometry(0.044, 0.011, 10, 24), x: 0.056, y: -0.025, z: 0.046, ry: Math.PI * 0.36 },
+      { geo: new THREE.BoxGeometry(0.078, 0.062, 0.082), x: 0.055, y: -0.025, z: 0.045, ry: -0.35 },
+      { geo: new THREE.CylinderGeometry(0.009, 0.009, 0.21, 14), x: 0.132, y: -0.028, z: 0.072, rx: 0.15, ry: 0.25, rz: -Math.PI * 0.42 },
+      // Thumb knuckle drum
+      { geo: new THREE.CylinderGeometry(0.011, 0.011, 0.018, 14), x: -0.054, y: 0.018, z: 0.026, rx: Math.PI * 0.5 }
+    ];
+    for (let v = 0; v < 4; v++) {
+      jointParts.push({
+        geo: new THREE.BoxGeometry(0.014, 0.012, 0.044),
+        x: 0.105 + v * 0.022, y: -0.014 - v * 0.007, z: 0.098 + v * 0.016,
+        ry: -0.22
+      });
     }
 
-    // Thumb braced toward tsuba
-    const thumb = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.016, 0.018), gauntletMat);
-    thumb.position.set(-0.072, 0.02, 0.018);
-    thumb.rotation.y = 0.35;
-    this.handRoot.add(thumb);
+    // 4 sculpted articulated fingers (14-seg knuckle drums + proximal + intermediate + tip phalanges)
+    for (let f = 0; f < 4; f++) {
+      const fx = -0.062 + f * 0.025;
+      jointParts.push({ geo: new THREE.CylinderGeometry(0.011, 0.011, 0.022, 14), x: fx, y: 0.025, z: 0.007, rz: Math.PI * 0.5 });
+      gauntletParts.push({ geo: new THREE.CapsuleGeometry(0.0095, 0.016, 6, 12), x: fx, y: 0.018, z: -0.012, rx: 0.55 });
+      jointParts.push({ geo: new THREE.CylinderGeometry(0.009, 0.009, 0.018, 12), x: fx, y: 0.008, z: -0.022, rz: Math.PI * 0.5 });
+      gauntletParts.push({ geo: new THREE.CapsuleGeometry(0.0085, 0.014, 6, 12), x: fx, y: -0.005, z: -0.025, rx: 1.32 });
+    }
+
+    this.handRoot.add(new THREE.Mesh(mergeGeometryParts(gauntletParts), gauntletMat));
+    this.handRoot.add(new THREE.Mesh(mergeGeometryParts(jointParts), jointMat));
+
+    // Amber wrist diagnostic LED seam & bezel
+    const wristLed = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.007, 0.009), wristAccentMat);
+    wristLed.position.set(0.045, 0.011, 0.056);
+    this.handRoot.add(wristLed);
 
     // 5. Slash Crescent Trail Arc (camera-space)
     const trailGeo = new THREE.RingGeometry(0.36, 0.66, 28, 1, -0.3, Math.PI * 0.9);
@@ -196,9 +208,9 @@ export class CyberKatana {
   }
 
   private buildCurvedBladeGeometry(): THREE.BufferGeometry {
-    // Build smooth 24-station curved shinogi-zukuri blade from x=-0.16 to x=-0.98
+    // Build smooth 48-station curved shinogi-zukuri blade from x=-0.16 to x=-0.98
     // Broad flat bevel faces +Z (toward viewer) with spine at top (+Y) and razor cutting edge at bottom (-Y)
-    const stations = 24;
+    const stations = 48;
     const len = 0.82;
     const positions: number[] = [];
     const uvs: number[] = [];
@@ -254,7 +266,7 @@ export class CyberKatana {
   }
 
   private buildEdgeFilamentGeometry(): THREE.BufferGeometry {
-    const stations = 24;
+    const stations = 48;
     const len = 0.82;
     const positions: number[] = [];
     const indices: number[] = [];

@@ -110,6 +110,7 @@ export class AudioEngine {
     EventBus.on('BlockClashed', () => this.playBlockClash());
     EventBus.on('BossAttackTelegraph', () => this.playBossTelegraph());
     EventBus.on('BossShockwaveSlam', () => this.playBossShockwaveSlam());
+    EventBus.on('BossEntryImpact', () => this.playBossShockwaveSlam());
     EventBus.on('BossDamaged', () => this.playBossDamaged());
     EventBus.on('BossDefeated', () => this.playBossDefeated());
     EventBus.on('GlassBroken', () => this.playGlass());
@@ -666,18 +667,17 @@ export class AudioEngine {
     this.isMusicPlaying = true;
     const now = this.ctx.currentTime;
 
-    // 1. Soft Midnight Rain & Rooftop Wind Bed (zero repetitive pings/buzzing!)
-    const rainLen = Math.floor(this.ctx.sampleRate * 3.0);
+    // 1. Subtle Whisper-Soft Nocturnal Air Bed (minimal static wash)
+    const rainLen = Math.floor(this.ctx.sampleRate * 2.5);
     const rainBuf = this.ctx.createBuffer(1, rainLen, this.ctx.sampleRate);
     const ch = rainBuf.getChannelData(0);
     let lastOut = 0;
     for (let i = 0; i < rainLen; i++) {
-      // Brownian-pink noise smoothed for warm cinematic rain wash
       const white = (Math.sin(i * 12.9898) * 43758.5453) % 1;
-      lastOut = (lastOut + 0.045 * ((white - 0.5) * 2)) / 1.045;
-      ch[i] = lastOut * 1.4;
+      lastOut = (lastOut + 0.028 * ((white - 0.5) * 2)) / 1.028;
+      ch[i] = lastOut;
     }
-    const rainFade = Math.floor(this.ctx.sampleRate * 0.08);
+    const rainFade = Math.floor(this.ctx.sampleRate * 0.1);
     for (let i = 0; i < rainFade; i++) {
       const f = i / rainFade;
       ch[i] *= f;
@@ -686,9 +686,9 @@ export class AudioEngine {
 
     const rainFilter = this.ctx.createBiquadFilter();
     rainFilter.type = 'lowpass';
-    rainFilter.frequency.value = 720;
+    rainFilter.frequency.value = 520;
     const rainGain = this.ctx.createGain();
-    rainGain.gain.value = 0.14;
+    rainGain.gain.value = 0.05;
 
     this.rainSource = this.ctx.createBufferSource();
     this.rainSource.buffer = rainBuf;
@@ -698,47 +698,67 @@ export class AudioEngine {
     rainGain.connect(this.musicGain);
     this.rainSource.start(now);
 
-    // 2. Smooth Pure-Sine Velvety Ambient Sub-Harmonic Horizon Cloud
+    // 2. Warm Melodic Lo-Fi Synthwave Pad Bed (Am9 -> Fmaj7 -> Dm9 -> Em7)
     const padGain = this.ctx.createGain();
-    padGain.gain.value = 0.24;
+    padGain.gain.value = 0.18;
     padGain.connect(this.musicFilter);
 
     this.padSubOsc = this.ctx.createOscillator();
     this.padSubOsc.type = 'sine';
-    this.padSubOsc.frequency.setValueAtTime(65.41, now); // C2
+    this.padSubOsc.frequency.setValueAtTime(55.0, now); // A1 deep warm bass root
     this.padSubOsc.connect(padGain);
     this.padSubOsc.start(now);
 
     this.padOscA = this.ctx.createOscillator();
-    this.padOscA.type = 'sine';
-    this.padOscA.frequency.setValueAtTime(130.81, now); // C3
+    this.padOscA.type = 'triangle';
+    this.padOscA.frequency.setValueAtTime(110.0, now); // A2
     this.padOscA.connect(padGain);
     this.padOscA.start(now);
 
     this.padOscB = this.ctx.createOscillator();
     this.padOscB.type = 'sine';
-    this.padOscB.frequency.setValueAtTime(196.00, now); // G3 (calm fifth, zero harsh beats!)
+    this.padOscB.frequency.setValueAtTime(164.81, now); // E3 fifth
     this.padOscB.connect(padGain);
     this.padOscB.start(now);
 
-    // Slow moody ambient chord swell every 6 seconds — zero repetitive notes!
-    const progression = [
-      { sub: 65.41, root: 130.81, fifth: 196.00 }, // Cm (open warm fifth)
-      { sub: 51.91, root: 103.83, fifth: 155.56 }, // Ab
-      { sub: 43.65, root: 87.31,  fifth: 130.81 }, // Fm
-      { sub: 49.00, root: 98.00,  fifth: 146.83 }  // Gm
+    // Gentle filtered synthwave bass-pluck arpeggio (rounded sine+triangle notes, zero buzz)
+    const chords = [
+      { sub: 55.00, root: 110.00, fifth: 164.81, arp: [220.00, 261.63, 329.63, 392.00] }, // Am7/9
+      { sub: 43.65, root: 87.31,  fifth: 130.81, arp: [174.61, 220.00, 261.63, 329.63] }, // Fmaj7
+      { sub: 73.42, root: 146.83, fifth: 220.00, arp: [196.00, 220.00, 293.66, 349.23] }, // Dm9
+      { sub: 41.20, root: 82.41,  fifth: 123.47, arp: [164.81, 196.00, 246.94, 293.66] }  // Em7
     ];
 
-    let step = 0;
+    let beat = 0;
     this.musicInterval = setInterval(() => {
-      if (!this.ctx || this.isMusicMuted) return;
+      if (!this.ctx || !this.musicFilter || this.isMusicMuted) return;
       const t = this.ctx.currentTime;
-      const c = progression[step % progression.length];
-      step++;
-      this.padSubOsc?.frequency.setTargetAtTime(c.sub, t, 1.4);
-      this.padOscA?.frequency.setTargetAtTime(c.root, t, 1.4);
-      this.padOscB?.frequency.setTargetAtTime(c.fifth, t, 1.4);
-    }, 6000);
+      const barIdx = Math.floor(beat / 8) % chords.length;
+      const c = chords[barIdx];
+
+      if (beat % 8 === 0) {
+        this.padSubOsc?.frequency.setTargetAtTime(c.sub, t, 0.45);
+        this.padOscA?.frequency.setTargetAtTime(c.root, t, 0.45);
+        this.padOscB?.frequency.setTargetAtTime(c.fifth, t, 0.45);
+      }
+
+      // Soft melodic pluck on quarter beats + subtle offbeat bass pulse
+      if (beat % 2 === 0 || beat % 8 === 5) {
+        const noteHz = beat % 4 === 0 ? c.root : c.arp[(beat >> 1) % c.arp.length];
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = beat % 4 === 0 ? 'sine' : 'triangle';
+        osc.frequency.setValueAtTime(noteHz, t);
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(beat % 4 === 0 ? 0.14 : 0.08, t + 0.025);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.34);
+        osc.connect(g);
+        g.connect(this.musicFilter);
+        osc.start(t);
+        osc.stop(t + 0.36);
+      }
+      beat++;
+    }, 312);
   }
 
   public dispose(): void {

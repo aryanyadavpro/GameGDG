@@ -306,7 +306,7 @@ describe('Enemies & Katana Combat', () => {
     expect(shockWorld.player.hp).toBe(90);
     expect(shockWorld.player.deaths).toBe(0);
 
-    // Follow-up unblocked shockwave when at <= 60 HP depletes remaining Health & kills cleanly (triggering BossGameOver)!
+    // Follow-up unblocked shockwave when at <= 60 HP depletes remaining Health & costs 1 of 3 Boss Lives!
     let shockDiedCount = 0;
     let shockGameOverCount = 0;
     EventBus.on('PlayerDied', () => { shockDiedCount++; });
@@ -324,7 +324,8 @@ describe('Enemies & Katana Combat', () => {
       if (shockDiedCount > 0) break;
     }
     expect(shockDiedCount).toBe(1);
-    expect(shockGameOverCount).toBe(1);
+    expect(shockWorld.bossFightDeaths).toBe(1);
+    expect(shockGameOverCount).toBe(0); // 2 Boss lives remain until 3rd death triggers Game Over
 
     // Jumping high above shockY + 1.35 clears the expanding shockwave ring safely!
     const jumpWorld = setupBossArena();
@@ -484,9 +485,13 @@ describe('Enemies & Katana Combat', () => {
     expect(hpWorld.player.hp).toBe(150); // Respawn restores full health
     expect(gameOverCount).toBe(0);
 
-    // Enter Boss Fight (sector 1): absorbs Blade + Plasma + Slam (150 -> 116 -> 91 -> 31 HP) without Game Over,
-    // then next Slam (60 dmg -> 0 HP) triggers BossGameOver and restarts Boss level cleanly at sector 0!
+    // Enter Boss Fight (sector 1): absorbs Blade + Plasma + Slam (150 -> 116 -> 91 -> 31 HP) without dying.
+    // Inside Boss Fight, 3-Life Spawn Rule applies:
+    // Death #1 -> respawns at Boss Arena (sector 1, posZ 4) with 150 HP (2/3 lives left, no Game Over)
+    // Death #2 -> respawns at Boss Arena (sector 1, posZ 4) with 150 HP (1/3 final life, no Game Over)
+    // Death #3 -> triggers BossGameOver and restarts Boss level cleanly at sector 0 (posZ 10)!
     hpWorld.currentSector = 1;
+    hpWorld.bossFightDeaths = 0;
     hpWorld.player.takeDamage(34, 'ENFORCER BLADE');
     hpWorld.player.hurtInvulnTicks = 0;
     hpWorld.player.takeDamage(25, 'PLASMA BOLT');
@@ -495,11 +500,39 @@ describe('Enemies & Katana Combat', () => {
     expect(hpWorld.player.hp).toBe(31);
     expect(gameOverCount).toBe(0);
 
+    // Boss Fight Death #1 (still has 2 lives remaining)
     hpWorld.player.hurtInvulnTicks = 0;
     hpWorld.player.takeDamage(60, 'SHOCKWAVE SLAM — JUMP OR GRAB!');
     hpWorld.snapshotPrev();
     hpWorld.tick(makeFrame(BUTTONS.NONE, 20), dt);
+    expect(gameOverCount).toBe(0);
+    expect(hpWorld.bossFightDeaths).toBe(1);
+    expect(hpWorld.currentSector).toBe(1);
+    expect(hpWorld.player.posZ).toBe(4);
+    expect(hpWorld.player.hp).toBe(150);
+
+    // Boss Fight Death #2 (still has 1 final life remaining)
+    for (let s = 0; s < 3; s++) {
+      hpWorld.player.hurtInvulnTicks = 0;
+      hpWorld.player.takeDamage(60, 'CRUSH SLAM — JUMP OR GRAB!');
+    }
+    hpWorld.snapshotPrev();
+    hpWorld.tick(makeFrame(BUTTONS.NONE, 21), dt);
+    expect(gameOverCount).toBe(0);
+    expect(hpWorld.bossFightDeaths).toBe(2);
+    expect(hpWorld.currentSector).toBe(1);
+    expect(hpWorld.player.posZ).toBe(4);
+    expect(hpWorld.player.hp).toBe(150);
+
+    // Boss Fight Death #3 -> Game Over + full restart at sector 0
+    for (let s = 0; s < 3; s++) {
+      hpWorld.player.hurtInvulnTicks = 0;
+      hpWorld.player.takeDamage(60, 'SHOCKWAVE SLAM — JUMP OR GRAB!');
+    }
+    hpWorld.snapshotPrev();
+    hpWorld.tick(makeFrame(BUTTONS.NONE, 22), dt);
     expect(gameOverCount).toBe(1);
+    expect(hpWorld.bossFightDeaths).toBe(0);
     expect(hpWorld.currentSector).toBe(0);
     expect(hpWorld.checkpoints[0].isReached).toBe(false);
     expect(hpWorld.player.posZ).toBe(10);
@@ -607,5 +640,174 @@ describe('Enemies & Katana Combat', () => {
     bossWorld.tick(makeFrame(BUTTONS.SLASH, 325), dt);
     expect(riposted).toBe(true);
     expect(boss.hp).toBe(5); // 7 -> 5 (-2 Core damage from Riposte x2!)
+  });
+
+  it('supports Easy/Normal/Hard difficulty scaling and Boss sky-drop arena entrance', async () => {
+    const dt = 1 / 60;
+    const { buildLevel } = await import('../src/levels/levels');
+
+    const easyWorld = new World();
+    buildLevel(easyWorld, 3, 'easy');
+    expect(easyWorld.player.maxHp).toBe(200);
+    expect(easyWorld.player.hp).toBe(200);
+    expect(easyWorld.enemies.getActiveBoss()?.maxHp).toBe(6);
+    expect(easyWorld.healthPickups.some((h) => h.amount === 50 && h.respawnTicks === 420)).toBe(true);
+
+    const hardWorld = new World();
+    buildLevel(hardWorld, 3, 'hard');
+    expect(hardWorld.player.maxHp).toBe(100);
+    expect(hardWorld.player.hp).toBe(100);
+    expect(hardWorld.enemies.getActiveBoss()?.maxHp).toBe(10);
+    expect(hardWorld.healthPickups.some((h) => h.amount === 25 && h.respawnTicks === 840)).toBe(true);
+
+    // Boss sky-drop entrance in Sector 4 stays perched above floor until entering Sector 4, then plunges & slams!
+    const arenaBoss = hardWorld.enemies.getActiveBoss()!;
+    expect(arenaBoss.dropEntry).toBe(true);
+    expect(arenaBoss.posY).toBeCloseTo(arenaBoss.spawnY + 26.0, 2);
+
+    const sp3 = hardWorld.getSectorSpawn(3);
+    hardWorld.currentSector = 3;
+    hardWorld.respawnAt(sp3.posX, sp3.posY, sp3.posZ, sp3.yaw);
+    hardWorld.snapshotPrev();
+    hardWorld.tick(makeFrame(BUTTONS.NONE, 1), dt);
+    expect(arenaBoss.entryTicks).toBe(0);
+    expect(arenaBoss.posY).toBeCloseTo(arenaBoss.spawnY + 26.0, 2);
+
+    let entryImpacts = 0;
+    EventBus.on('BossEntryImpact', () => { entryImpacts++; });
+
+    const sp4 = hardWorld.getSectorSpawn(4);
+    hardWorld.currentSector = 4;
+    hardWorld.respawnAt(sp4.posX, sp4.posY, sp4.posZ, sp4.yaw);
+    for (let t = 1; t <= 44; t++) {
+      hardWorld.snapshotPrev();
+      hardWorld.tick(makeFrame(BUTTONS.NONE, t), dt);
+    }
+    expect(entryImpacts).toBe(1);
+    expect(arenaBoss.posY).toBeCloseTo(arenaBoss.spawnY, 3);
+    expect(hardWorld.player.hp).toBe(100); // Non-damaging cinematic entrance!
+
+    for (let t = 45; t <= 96; t++) {
+      hardWorld.snapshotPrev();
+      hardWorld.tick(makeFrame(BUTTONS.NONE, t), dt);
+    }
+    expect(arenaBoss.state).toBe(EnemyState.Alert);
+  });
+
+  it('cycles Hel-Warden through all 4 distinct attacks without looping shockwaves and supports deferred Death Screen', () => {
+    const dt = 1 / 60;
+    const world = setupArenaWorld();
+    world.sectorSpawns = [
+      { sectorId: 0, posX: 0, posY: 0.1, posZ: 14, yaw: 0 },
+      { sectorId: 1, posX: 0, posY: 0.1, posZ: 14, yaw: 0 }
+    ];
+    world.enemies.addEnemy({
+      id: 'boss_rot',
+      type: 'boss',
+      posX: 0,
+      posY: 0,
+      posZ: -2, // 16m away (> 10.5m) to prove Boss does NOT overwrite 0 -> 2 and lock into shockwave loops!
+      yaw: Math.PI,
+      sectorId: 1,
+      fireOffset: 0
+    });
+
+    const boss = world.enemies.enemies[0];
+    const observedKinds: number[] = [];
+    EventBus.on('BossAttackTelegraph', (p) => {
+      observedKinds.push(p.kind);
+    });
+
+    world.currentSector = 1;
+    world.sectorTick = 60;
+    world.player.maxHp = 9999;
+    world.player.hp = 9999;
+
+    for (let t = 61; t < 680; t++) {
+      // Keep test player healthy and reset dist periodically > 12m to stress mid-range behavior
+      world.player.hp = 9999;
+      world.player.hurtInvulnTicks = 0;
+      if (observedKinds.length >= 4 && boss.state === EnemyState.Alert) break;
+      world.snapshotPrev();
+      world.tick(makeFrame(BUTTONS.NONE, t), dt);
+    }
+
+    // Strict rotation: 1 (Siege Cannon) -> 2 (Unblockable Shockwave) -> 3 (Plasma Lance) -> 0 (Halberd Lunge)
+    expect(observedKinds.slice(0, 4)).toEqual([1, 2, 3, 0]);
+
+    // Verify Deferred Death Screen pause & respawn flow (Boss Fight Deaths #1, #2 -> DeathScreen, #3 -> GameOver)
+    const dWorld = setupArenaWorld();
+    dWorld.deferRespawnOnDeath = true;
+    dWorld.sectorSpawns = [
+      { sectorId: 0, posX: 0, posY: 0.1, posZ: 20, yaw: 0 },
+      { sectorId: 1, posX: 0, posY: 0.1, posZ: 12, yaw: 0 }
+    ];
+    dWorld.enemies.addEnemy({
+      id: 'boss_death_screen',
+      type: 'boss',
+      posX: 0,
+      posY: 0,
+      posZ: -4,
+      yaw: Math.PI,
+      sectorId: 1,
+      fireOffset: 0
+    });
+
+    const deathScreens: Array<{ cause: string; isBossFight: boolean; bossLivesLeft: number }> = [];
+    let gameOverCount = 0;
+    EventBus.on('PlayerDeathScreen', (p) => {
+      deathScreens.push({ cause: p.cause, isBossFight: p.isBossFight, bossLivesLeft: p.bossLivesLeft });
+    });
+    EventBus.on('BossGameOver', () => {
+      gameOverCount++;
+    });
+
+    // Death #1 in Boss Fight holds in awaitingRespawn with 0 HP and 2 lives left until confirmRespawn()
+    dWorld.currentSector = 1;
+    dWorld.player.hurtInvulnTicks = 0;
+    dWorld.player.takeDamage(150, 'WARDEN HALBERD');
+    dWorld.snapshotPrev();
+    dWorld.tick(makeFrame(BUTTONS.NONE, 1), dt);
+    expect(dWorld.awaitingRespawn).toBe(true);
+    expect(dWorld.player.state).toBe(PlayerState.Dead);
+    expect(dWorld.player.hp).toBe(0);
+    expect(deathScreens).toHaveLength(1);
+    expect(deathScreens[0]).toEqual({ cause: 'WARDEN HALBERD', isBossFight: true, bossLivesLeft: 2 });
+    expect(gameOverCount).toBe(0);
+
+    // Extra ticks while Death Screen is showing do not mutate state
+    const stuckTick = dWorld.tickCount;
+    dWorld.tick(makeFrame(BUTTONS.FWD, 2), dt);
+    expect(dWorld.tickCount).toBe(stuckTick);
+    expect(dWorld.awaitingRespawn).toBe(true);
+
+    // Confirm respawn restores full HP cleanly
+    dWorld.confirmRespawn();
+    expect(dWorld.awaitingRespawn).toBe(false);
+    expect(dWorld.player.state).not.toBe(PlayerState.Dead);
+    expect(dWorld.player.hp).toBe(150);
+
+    // Death #2 in Boss Fight -> shows Death Screen with 1/3 Final Life remaining
+    dWorld.player.hurtInvulnTicks = 0;
+    dWorld.player.takeDamage(150, 'SHOCKWAVE SLAM — JUMP OR GRAB!');
+    dWorld.snapshotPrev();
+    dWorld.tick(makeFrame(BUTTONS.NONE, 3), dt);
+    expect(dWorld.awaitingRespawn).toBe(true);
+    expect(deathScreens).toHaveLength(2);
+    expect(deathScreens[1].bossLivesLeft).toBe(1);
+    expect(gameOverCount).toBe(0);
+
+    dWorld.confirmRespawn();
+    expect(dWorld.player.hp).toBe(150);
+
+    // Death #3 in Boss Fight -> triggers BossGameOver immediately (does not hang on Death Screen)
+    dWorld.player.hurtInvulnTicks = 0;
+    dWorld.player.takeDamage(150, 'PLASMA BOLT');
+    dWorld.snapshotPrev();
+    dWorld.tick(makeFrame(BUTTONS.NONE, 4), dt);
+    expect(dWorld.awaitingRespawn).toBe(false);
+    expect(gameOverCount).toBe(1);
+    expect(dWorld.currentSector).toBe(0);
+    expect(dWorld.player.hp).toBe(150);
   });
 });

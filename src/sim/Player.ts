@@ -80,6 +80,7 @@ export class Player {
   public maxHp = 150;
   public hp = 150;
   public hurtInvulnTicks = 0;
+  public lastDeathCause = '';
 
   // Statistics
   public deaths = 0;
@@ -1018,6 +1019,7 @@ export class Player {
   public die(cause: string): void {
     if (this.state === PlayerState.Dead) return;
     this.hp = 0;
+    this.lastDeathCause = cause;
     this.state = PlayerState.Dead;
     this.deaths++;
     if (!this.isGhost) {

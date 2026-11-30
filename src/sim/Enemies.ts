@@ -1,4 +1,4 @@
-import { Config } from '../core/Config';
+import { Config, DIFFICULTY_PROFILES, DifficultyMode } from '../core/Config';
 import { EventBus } from '../core/EventBus';
 import { MathUtil } from '../core/MathUtil';
 import { SpatialGrid } from './Grid';
@@ -25,6 +25,7 @@ export interface EnemySpec {
   yaw: number;
   sectorId: number;
   fireOffset: number;
+  dropEntry?: boolean;
 }
 
 export interface EnemyEntity {
@@ -37,6 +38,8 @@ export interface EnemyEntity {
   spawnZ: number;
   spawnYaw: number;
   fireOffset: number;
+  dropEntry: boolean;
+  entryTicks: number;
 
   posX: number;
   posY: number;
@@ -54,7 +57,7 @@ export interface EnemyEntity {
   hp: number;
   maxHp: number;
   hurtCooldownTicks: number;
-  attackKind: number; // 0 = cleave, 1 = cannon fan, 2 = unblockable jump shockwave, 3 = crush leap slam
+  attackKind: number; // 0 = cleave, 1 = cannon twin-fan, 2 = unblockable jump shockwave, 3 = plasma lance barrage
   shockActive: boolean;
   shockX: number;
   shockY: number;
@@ -86,6 +89,7 @@ const BOSS_FAN_ANGLES = [-0.28, 0, 0.28];
 const BOSS_WAVE_ANGLES = [-0.46, -0.23, 0, 0.23, 0.46];
 
 export class EnemyManager {
+  public difficulty: DifficultyMode = 'normal';
   public readonly enemies: EnemyEntity[] = [];
   public readonly projectiles: Projectile[] = [];
 
@@ -104,6 +108,7 @@ export class EnemyManager {
   private readonly bossDefeatPayload = { id: '', posX: 0, posY: 0, posZ: 0 };
   private readonly bossTelPayload = { kind: 0 };
   private readonly shockSlamPayload = { posX: 0, posY: 0, posZ: 0 };
+  private readonly entryImpactPayload = { posX: 0, posY: 0, posZ: 0 };
   private readonly ripostePayload = { dmg: 2 };
 
   constructor() {
@@ -136,9 +141,16 @@ export class EnemyManager {
     }
   }
 
+  private hitPlayer(player: Player, baseDmg: number, cause: string): void {
+    const scale = DIFFICULTY_PROFILES[this.difficulty].damageScale;
+    player.takeDamage(Math.max(1, Math.round(baseDmg * scale)), cause);
+  }
+
   public addEnemy(spec: EnemySpec): void {
     const idx = this.enemies.length;
-    const maxHp = spec.type === 'boss' ? 8 : 1;
+    const maxHp = spec.type === 'boss' ? DIFFICULTY_PROFILES[this.difficulty].bossMaxHp : 1;
+    const dropEntry = spec.type === 'boss' && spec.dropEntry === true;
+    const startY = dropEntry ? spec.posY + 26.0 : spec.posY;
     this.enemies.push({
       index: idx,
       id: spec.id,
@@ -149,11 +161,13 @@ export class EnemyManager {
       spawnZ: spec.posZ,
       spawnYaw: spec.yaw,
       fireOffset: spec.fireOffset,
+      dropEntry,
+      entryTicks: 0,
       posX: spec.posX,
-      posY: spec.posY,
+      posY: startY,
       posZ: spec.posZ,
       prevPosX: spec.posX,
-      prevPosY: spec.posY,
+      prevPosY: startY,
       prevPosZ: spec.posZ,
       yaw: spec.yaw,
       state: EnemyState.Idle,
@@ -181,15 +195,17 @@ export class EnemyManager {
     for (let i = 0; i < this.enemies.length; i++) {
       const e = this.enemies[i];
       if (e.sectorId >= sectorId) {
+        const startY = e.dropEntry ? e.spawnY + 26.0 : e.spawnY;
         e.posX = e.spawnX;
-        e.posY = e.spawnY;
+        e.posY = startY;
         e.posZ = e.spawnZ;
         e.prevPosX = e.spawnX;
-        e.prevPosY = e.spawnY;
+        e.prevPosY = startY;
         e.prevPosZ = e.spawnZ;
         e.yaw = e.spawnYaw;
         e.state = EnemyState.Idle;
         e.stateTicks = 0;
+        e.entryTicks = 0;
         e.lungeDirX = 0;
         e.lungeDirZ = -1;
         e.aimY = 0;
@@ -251,7 +267,8 @@ export class EnemyManager {
     player: Player,
     lookYaw: number,
     lookPitch: number,
-    grid: SpatialGrid
+    grid: SpatialGrid,
+    currentSector: number = 0
   ): void {
     if (player.state === PlayerState.Dead) return;
 
@@ -284,6 +301,37 @@ export class EnemyManager {
       const dist2D = MathUtil.len2D(dx, dz);
       const dist3D = MathUtil.len3D(dx, dy, dz);
       const isBoss = e.type === 'boss';
+
+      // Dramatic Boss Sky-Drop Intro when entering Boss Fight Arena (non-damaging entrance slam!)
+      if (isBoss && e.dropEntry && e.entryTicks < 96) {
+        if (currentSector < e.sectorId) {
+          e.posY = e.spawnY + 26.0;
+          e.prevPosY = e.posY;
+          continue;
+        }
+        e.entryTicks++;
+        if (e.entryTicks === 1 && dist2D > 0.05) {
+          e.yaw = MathUtil.atan2(-dx, -dz);
+        }
+        if (e.entryTicks <= 44) {
+          const u = e.entryTicks / 44.0;
+          e.posY = e.spawnY + 26.0 * (1.0 - u * u);
+          if (e.entryTicks === 44) {
+            e.posY = e.spawnY;
+            this.entryImpactPayload.posX = e.posX;
+            this.entryImpactPayload.posY = e.spawnY + 0.35;
+            this.entryImpactPayload.posZ = e.posZ;
+            EventBus.emit('BossEntryImpact', this.entryImpactPayload);
+          }
+        } else {
+          e.posY = e.spawnY;
+        }
+        if (e.entryTicks >= 96) {
+          e.state = EnemyState.Alert;
+          e.stateTicks = 0;
+        }
+        continue;
+      }
 
       // A. Check Dash-Slash (player dashing directly through enemy)
       const dashReach = isBoss ? 2.2 : 1.55;
@@ -393,7 +441,7 @@ export class EnemyManager {
         if (MathUtil.len2D(pdx, pdz) < Config.capsuleRadius + boltRadius &&
             p.posY >= player.posY + 0.1 && p.posY <= player.posY + player.currentHeight) {
           p.active = false;
-          player.takeDamage(25, 'PLASMA BOLT');
+          this.hitPlayer(player, 25, 'PLASMA BOLT');
           return;
         }
       } else {
@@ -522,7 +570,7 @@ export class EnemyManager {
               EventBus.emit('BlockClashed', this.clashPayload);
               return;
             }
-            player.takeDamage(34, 'ENFORCER BLADE');
+            this.hitPlayer(player, 34, 'ENFORCER BLADE');
             return;
           }
         }
@@ -588,7 +636,7 @@ export class EnemyManager {
           e.state = EnemyState.Attack;
           e.stateTicks = 0;
           if (dist3D > 0.1 && dist3D <= 19.0) {
-            const boltSpeed = 11.5;
+            const boltSpeed = 11.5 * DIFFICULTY_PROFILES[this.difficulty].projSpeedScale;
             const ty = (player.posY + 1.15) - e.posY;
             const len = MathUtil.len3D(dx, ty, dz);
             this.spawnProjectile(
@@ -672,7 +720,7 @@ export class EnemyManager {
         if (e.stateTicks >= 48) {
           e.state = EnemyState.Attack;
           e.stateTicks = 0;
-          const speed = 22.5;
+          const speed = 22.5 * DIFFICULTY_PROFILES[this.difficulty].projSpeedScale;
           this.spawnProjectile(
             e.posX + e.lungeDirX * 0.9,
             muzzleY + e.aimY * 0.9,
@@ -751,7 +799,7 @@ export class EnemyManager {
       case EnemyState.Attack: {
         e.yaw = MathUtil.atan2(-dx, -dz);
         if ((e.stateTicks === 1 || e.stateTicks === 9 || e.stateTicks === 17) && dist3D > 0.1 && dist3D <= 27.0) {
-          const boltSpeed = 13.5;
+          const boltSpeed = 13.5 * DIFFICULTY_PROFILES[this.difficulty].projSpeedScale;
           const ty = (player.posY + 1.1) - muzzleY;
           const len = MathUtil.len3D(dx, ty, dz);
           this.spawnProjectile(
@@ -836,7 +884,7 @@ export class EnemyManager {
       if (!e.didHitShockThisAttack && Math.abs(sr - e.shockRadius) <= 1.25 && !isDodgedByJumpOrGrab) {
         e.didHitShockThisAttack = true;
         e.shockActive = false;
-        player.takeDamage(60, 'SHOCKWAVE SLAM — JUMP OR GRAB!');
+        this.hitPlayer(player, 60, 'SHOCKWAVE SLAM — JUMP OR GRAB!');
         return;
       }
       if (e.shockRadius >= e.shockMaxRadius) {
@@ -845,7 +893,7 @@ export class EnemyManager {
     }
 
     const canSee = dist3D <= 40.0 && Math.abs(dy) <= 14.0;
-    const enraged = e.hp <= 4;
+    const enraged = e.hp <= Math.ceil(e.maxHp * 0.5);
 
     switch (e.state) {
       case EnemyState.Idle: {
@@ -862,9 +910,9 @@ export class EnemyManager {
           e.yaw = MathUtil.atan2(-dx, -dz);
         }
 
-        // Advance relentlessly (faster in Phase 2 Overdrive <= 4 HP)
-        if (dist2D > 4.2 && dist2D < 36.0) {
-          const moveSpeed = enraged ? 5.9 : 4.6;
+        // Advance relentlessly (faster in Phase 2 Overdrive <= 50% HP)
+        if (dist2D > 3.6 && dist2D < 38.0) {
+          const moveSpeed = enraged ? 6.6 : 5.2;
           const nx = e.posX + (dx / dist2D) * moveSpeed * dt;
           const nz = e.posZ + (dz / dist2D) * moveSpeed * dt;
           if (this.canStandAt(nx, e.spawnY, nz, grid) && !grid.isLineBlocked(e.posX, e.spawnY + 1.5, e.posZ, nx, e.spawnY + 1.5, nz)) {
@@ -873,12 +921,10 @@ export class EnemyManager {
           }
         }
 
-        const alertWindow = enraged ? 22 : 32;
+        const alertWindow = enraged ? 20 : 28;
         if (e.stateTicks >= alertWindow) {
+          // Strict 4-move boss rotation: 1 (Cannon Twin-Volley) -> 2 (Shockwave Slam) -> 3 (Plasma Lance) -> 0 (Halberd Cleave)
           e.attackKind = (e.attackKind + 1) % 4;
-          if (e.attackKind === 0 && dist2D > 10.5) {
-            e.attackKind = 2; // Out of melee range -> Unblockable Leap Shockwave!
-          }
           e.state = EnemyState.Telegraph;
           e.stateTicks = 0;
           e.didHitPlayerThisAttack = false;
@@ -894,39 +940,21 @@ export class EnemyManager {
       }
 
       case EnemyState.Telegraph: {
-        const trackLimit = e.attackKind === 0 ? 18 : 26;
+        const trackLimit = e.attackKind === 0 || e.attackKind === 3 ? 24 : 26;
         if (e.stateTicks < trackLimit && dist2D > 0.05) {
           e.lungeDirX = dx / dist2D;
           e.lungeDirZ = dz / dist2D;
           e.yaw = MathUtil.atan2(-dx, -dz);
         }
 
-        const telDuration = e.attackKind === 0 ? (enraged ? 28 : 34) : (enraged ? 34 : 40);
+        const telDuration = e.attackKind === 0 || e.attackKind === 3 ? (enraged ? 28 : 34) : (enraged ? 34 : 40);
         if (e.stateTicks >= telDuration) {
           e.state = EnemyState.Attack;
           e.stateTicks = 0;
           e.didHitPlayerThisAttack = false;
 
           if (e.attackKind === 1 && dist2D > 0.1) {
-            // Forearm Siege Cannon Spread (3 bolts Phase 1, 5 bolts Phase 2 Enrage)
-            const angles = enraged ? BOSS_WAVE_ANGLES : BOSS_FAN_ANGLES;
-            const speed = enraged ? 14.5 : 12.5;
-            const ty = (player.posY + 1.15) - (e.spawnY + 2.1);
-            const len = MathUtil.len3D(dx, ty, dz);
-            const vy = (ty / len) * speed;
-            const horizLen = Math.max(0.05, dist2D);
-            const baseX = dx / horizLen;
-            const baseZ = dz / horizLen;
-            const horizSpeed = (horizLen / len) * speed;
-
-            for (let a = 0; a < angles.length; a++) {
-              const ang = angles[a];
-              const s = MathUtil.sin(ang);
-              const c = MathUtil.cos(ang);
-              const vx = (baseX * c - baseZ * s) * horizSpeed;
-              const vz = (baseX * s + baseZ * c) * horizSpeed;
-              this.spawnProjectile(e.posX + baseX * 1.4, e.spawnY + 2.1, e.posZ + baseZ * 1.4, vx, vy, vz);
-            }
+            this.fireBossCannonFan(e, player, dx, dz, dist2D, enraged);
           }
         }
         break;
@@ -934,9 +962,9 @@ export class EnemyManager {
 
       case EnemyState.Attack: {
         if (e.attackKind === 0) {
-          // Heavy Thermal Halberd Forward Cleave (Parryable!)
-          if (e.stateTicks <= 12) {
-            const lungeSpeed = dist2D > 2.6 ? 16.0 : 5.5;
+          // Move 0: Thermal Halberd Rocket-Lunge Cleave (closes from mid-range & is Parryable!)
+          if (e.stateTicks <= 16) {
+            const lungeSpeed = dist2D > 8.0 ? (enraged ? 27.0 : 23.0) : dist2D > 2.6 ? 16.5 : 5.5;
             const nx = e.posX + e.lungeDirX * lungeSpeed * dt;
             const nz = e.posZ + e.lungeDirZ * lungeSpeed * dt;
             if (this.canStandAt(nx, e.spawnY, nz, grid) && !grid.isLineBlocked(e.posX, e.spawnY + 1.5, e.posZ, nx, e.spawnY + 1.5, nz)) {
@@ -945,11 +973,11 @@ export class EnemyManager {
             }
           }
 
-          if (!e.didHitPlayerThisAttack && e.stateTicks >= 4 && e.stateTicks <= 13) {
+          if (!e.didHitPlayerThisAttack && e.stateTicks >= 4 && e.stateTicks <= 16) {
             const curDx = player.posX - e.posX;
             const curDz = player.posZ - e.posZ;
             const curDist = MathUtil.len2D(curDx, curDz);
-            if (curDist <= 3.25 && Math.abs(player.posY - e.spawnY) <= 2.4) {
+            if (curDist <= 3.45 && Math.abs(player.posY - e.spawnY) <= 2.4) {
               e.didHitPlayerThisAttack = true;
               if (player.isBlocking) {
                 if (player.blockHeldTicks <= 18) {
@@ -965,20 +993,29 @@ export class EnemyManager {
                 EventBus.emit('BlockClashed', this.clashPayload);
                 return;
               }
-              player.takeDamage(34, 'WARDEN HALBERD');
+              this.hitPlayer(player, 34, 'WARDEN HALBERD');
               return;
             }
           }
 
-          if (e.stateTicks >= 18) {
+          if (e.stateTicks >= 20) {
             e.state = EnemyState.Recover;
             e.stateTicks = 0;
           }
-        } else if (e.attackKind === 2 || e.attackKind === 3) {
-          // UNBLOCKABLE JUMP AREA SLAM: Leaps into sky, then slams an expanding floor shockwave!
-          const airTicks = e.attackKind === 3 ? 28 : 24;
-          const maxJumpHeight = e.attackKind === 3 ? 5.8 : 4.5;
-          const leapFwdSpeed = e.attackKind === 3 ? (enraged ? 18.0 : 14.5) : 9.0;
+        } else if (e.attackKind === 1) {
+          // Move 1: Siege Cannon Twin-Volley (second fanned volley mid-attack)
+          if (e.stateTicks === 14 && dist2D > 0.1) {
+            this.fireBossCannonFan(e, player, dx, dz, dist2D, enraged);
+          }
+          if (e.stateTicks >= 24) {
+            e.state = EnemyState.Recover;
+            e.stateTicks = 0;
+          }
+        } else if (e.attackKind === 2) {
+          // Move 2: UNBLOCKABLE JUMP AREA SLAM (1 in 4 moves — leaps then emits ground shockwave!)
+          const airTicks = 24;
+          const maxJumpHeight = 4.8;
+          const leapFwdSpeed = enraged ? 13.5 : 10.5;
 
           if (e.stateTicks < airTicks) {
             const u = e.stateTicks / airTicks;
@@ -997,7 +1034,7 @@ export class EnemyManager {
             e.shockY = e.spawnY;
             e.shockZ = e.posZ;
             e.shockRadius = 1.6;
-            e.shockMaxRadius = e.attackKind === 3 ? 19.5 : 17.5;
+            e.shockMaxRadius = enraged ? 19.5 : 17.5;
             e.didHitShockThisAttack = false;
 
             this.shockSlamPayload.posX = e.posX;
@@ -1009,7 +1046,7 @@ export class EnemyManager {
             const stompDist = MathUtil.len2D(player.posX - e.posX, player.posZ - e.posZ);
             if (stompDist <= 3.6 && player.state !== PlayerState.Grapple && player.posY <= e.spawnY + 1.15) {
               e.didHitShockThisAttack = true;
-              player.takeDamage(60, 'CRUSH SLAM — JUMP OR GRAB!');
+              this.hitPlayer(player, 60, 'CRUSH SLAM — JUMP OR GRAB!');
               return;
             }
           } else {
@@ -1020,7 +1057,24 @@ export class EnemyManager {
             }
           }
         } else {
-          if (e.stateTicks >= 12) {
+          // Move 3: Crimson Plasma Lance Barrage (3 rapid aimed high-speed shots, deflectable!)
+          if (dist2D > 0.05) {
+            e.yaw = MathUtil.atan2(-dx, -dz);
+          }
+          if ((e.stateTicks === 1 || e.stateTicks === 11 || e.stateTicks === 21) && dist2D > 0.1) {
+            const speed = (enraged ? 21.5 : 18.5) * DIFFICULTY_PROFILES[this.difficulty].projSpeedScale;
+            const ty = (player.posY + 1.15) - (e.spawnY + 2.15);
+            const len = Math.max(0.1, MathUtil.len3D(dx, ty, dz));
+            this.spawnProjectile(
+              e.posX + (dx / Math.max(0.05, dist2D)) * 1.4,
+              e.spawnY + 2.15,
+              e.posZ + (dz / Math.max(0.05, dist2D)) * 1.4,
+              (dx / len) * speed,
+              (ty / len) * speed,
+              (dz / len) * speed
+            );
+          }
+          if (e.stateTicks >= 28) {
             e.state = EnemyState.Recover;
             e.stateTicks = 0;
           }
@@ -1037,6 +1091,34 @@ export class EnemyManager {
         }
         break;
       }
+    }
+  }
+
+  private fireBossCannonFan(
+    e: EnemyEntity,
+    player: Player,
+    dx: number,
+    dz: number,
+    dist2D: number,
+    enraged: boolean
+  ): void {
+    const angles = enraged ? BOSS_WAVE_ANGLES : BOSS_FAN_ANGLES;
+    const speed = (enraged ? 14.5 : 12.5) * DIFFICULTY_PROFILES[this.difficulty].projSpeedScale;
+    const ty = (player.posY + 1.15) - (e.spawnY + 2.1);
+    const len = Math.max(0.1, MathUtil.len3D(dx, ty, dz));
+    const vy = (ty / len) * speed;
+    const horizLen = Math.max(0.05, dist2D);
+    const baseX = dx / horizLen;
+    const baseZ = dz / horizLen;
+    const horizSpeed = (horizLen / len) * speed;
+
+    for (let a = 0; a < angles.length; a++) {
+      const ang = angles[a];
+      const s = MathUtil.sin(ang);
+      const c = MathUtil.cos(ang);
+      const vx = (baseX * c - baseZ * s) * horizSpeed;
+      const vz = (baseX * s + baseZ * c) * horizSpeed;
+      this.spawnProjectile(e.posX + baseX * 1.4, e.spawnY + 2.1, e.posZ + baseZ * 1.4, vx, vy, vz);
     }
   }
 

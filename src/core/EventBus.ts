@@ -6,6 +6,7 @@ export type EventCallback<T = any> = (payload: T) => void;
 
 export interface GameEvents {
   PlayerDied: { cause: string; deathCount: number };
+  PlayerDeathScreen: { cause: string; isBossFight: boolean; bossLivesLeft: number; sector: number; deaths: number };
   PlayerDamaged: { hp: number; maxHp: number; cause: string };
   PlayerSpawned: { sectorId: number; yaw: number };
   CheckpointReached: { sectorId: number; splitTime: number };
@@ -30,6 +31,7 @@ export interface GameEvents {
   BossDefeated: { id: string; posX: number; posY: number; posZ: number };
   BossAttackTelegraph: { kind: number };
   BossShockwaveSlam: { posX: number; posY: number; posZ: number };
+  BossEntryImpact: { posX: number; posY: number; posZ: number };
   BossGameOver: { deaths: number };
   NarrationCue: { text: string };
   NarrationStop: Record<string, never>;

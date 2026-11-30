@@ -6,7 +6,7 @@ import { Hash } from '../core/Hash';
 import { EventBus } from '../core/EventBus';
 import { BUTTONS, InputFrame } from '../input/InputSampler';
 import { PlayerState } from './PlayerStates';
-import { Config } from '../core/Config';
+import { Config, DIFFICULTY_PROFILES, DifficultyMode } from '../core/Config';
 import { MathUtil } from '../core/MathUtil';
 import { EnemyManager, EnemyState } from './Enemies';
 
@@ -205,13 +205,18 @@ export class World {
   public sectorTick = 0;
   public currentSector = 0;
   public levelDeaths = 0;
+  public bossFightDeaths = 0;
+  public difficulty: DifficultyMode = 'normal';
   public highFlowTicks = 0;
   public parTimeSec = 90;
   public timeScale = 1.0;
   public isSlowmoActive = false;
   private grappleNeedsRelease = false;
+  public levelId = 'L1';
   public levelHash = 0x1337c0de;
   public isLevelComplete = false;
+  public deferRespawnOnDeath = false;
+  public awaitingRespawn = false;
 
   // Sector spawns
   public sectorSpawns: SectorSpawn[] = [];
@@ -251,8 +256,32 @@ export class World {
   private readonly ghostPayload = { ghostId: 0, duration: 0 };
   private readonly spawnPayload = { sectorId: 0, yaw: 0 };
   private readonly bossGameOverPayload = { deaths: 0 };
+  private readonly deathScreenPayload = { cause: '', isBossFight: false, bossLivesLeft: 0, sector: 0, deaths: 0 };
 
   constructor() {
+  }
+
+  public applyDifficulty(mode: DifficultyMode): void {
+    this.difficulty = mode;
+    this.enemies.difficulty = mode;
+    const prof = DIFFICULTY_PROFILES[mode];
+    const wasFullHp = this.player.hp === this.player.maxHp;
+    this.player.maxHp = prof.playerMaxHp;
+    this.player.hp = wasFullHp || this.tickCount === 0 ? prof.playerMaxHp : Math.min(this.player.hp, prof.playerMaxHp);
+
+    for (let i = 0; i < this.healthPickups.length; i++) {
+      this.healthPickups[i].amount = prof.healAmount;
+      if (this.healthPickups[i].respawnTicks && this.healthPickups[i].respawnTicks! > 0) {
+        this.healthPickups[i].respawnTicks = prof.healRespawnTicks;
+      }
+    }
+
+    const boss = this.enemies.getActiveBoss();
+    if (boss) {
+      const wasBossFullHp = boss.hp === boss.maxHp;
+      boss.maxHp = prof.bossMaxHp;
+      boss.hp = wasBossFullHp || this.tickCount === 0 ? prof.bossMaxHp : Math.min(boss.hp, boss.maxHp);
+    }
   }
 
   public snapshotPrev(): void {
@@ -266,7 +295,7 @@ export class World {
   }
 
   public tick(frame: InputFrame, dt: number): void {
-    if (this.isLevelComplete) return;
+    if (this.isLevelComplete || this.awaitingRespawn) return;
 
     // 1. Record live input
     this.recorder.push(frame);
@@ -298,7 +327,7 @@ export class World {
     }
 
     // 6. Tick Enemies & Projectiles
-    this.enemies.tick(this.sectorTick, dt, this.player, frame.yaw, frame.pitch, this.grid);
+    this.enemies.tick(this.sectorTick, dt, this.player, frame.yaw, frame.pitch, this.grid, this.currentSector);
     if ((this.player.state as PlayerState) === PlayerState.Dead) {
       this.handleDeath();
       return;
@@ -582,9 +611,13 @@ export class World {
         for (let k = 0; k < i; k++) {
           this.checkpoints[k].isReached = true;
         }
+        const wasInBoss = this.isInBossFight();
         const nextSector = cp.sectorId + 1;
         if (nextSector > this.currentSector) {
           this.currentSector = nextSector;
+        }
+        if (!wasInBoss && this.isInBossFight()) {
+          this.bossFightDeaths = 0;
         }
         this.player.hp = this.player.maxHp;
         this.player.hurtInvulnTicks = 0;
@@ -628,24 +661,47 @@ export class World {
     this.levelDeaths++;
     this.bankSectorGhost(false);
 
-    // Losing all 3 Suit HP (or fatal void/laser fall) during an active Boss Fight triggers Game Over & full Boss Level restart;
-    // everywhere else players respawn freely at checkpoints with full 3/3 Suit HP
+    // 3-Life Spawn Rule ONLY inside an active Boss Fight; outside Boss Fight player respawns freely at checkpoints
     if (this.isInBossFight()) {
-      this.bossGameOverPayload.deaths = this.levelDeaths;
-      this.currentSector = 0;
-      this.tickCount = 0;
-      this.highFlowTicks = 0;
-      this.levelDeaths = 0;
-      this.player.deaths = 0;
-      for (let i = 0; i < this.checkpoints.length; i++) {
-        this.checkpoints[i].isReached = false;
+      this.bossFightDeaths++;
+      if (this.bossFightDeaths >= 3) {
+        this.awaitingRespawn = false;
+        this.bossGameOverPayload.deaths = this.bossFightDeaths;
+        this.currentSector = 0;
+        this.tickCount = 0;
+        this.highFlowTicks = 0;
+        this.levelDeaths = 0;
+        this.bossFightDeaths = 0;
+        this.player.deaths = 0;
+        for (let i = 0; i < this.checkpoints.length; i++) {
+          this.checkpoints[i].isReached = false;
+        }
+        const sp0 = this.getSectorSpawn(0);
+        this.respawnAt(sp0.posX, sp0.posY, sp0.posZ, sp0.yaw);
+        EventBus.emit('BossGameOver', this.bossGameOverPayload);
+        return;
       }
-      const sp0 = this.getSectorSpawn(0);
-      this.respawnAt(sp0.posX, sp0.posY, sp0.posZ, sp0.yaw);
-      EventBus.emit('BossGameOver', this.bossGameOverPayload);
+    }
+
+    if (this.deferRespawnOnDeath) {
+      this.awaitingRespawn = true;
+      const inBoss = this.isInBossFight();
+      this.deathScreenPayload.cause = this.player.lastDeathCause || 'FLATLINED';
+      this.deathScreenPayload.isBossFight = inBoss;
+      this.deathScreenPayload.bossLivesLeft = inBoss ? Math.max(0, 3 - this.bossFightDeaths) : 0;
+      this.deathScreenPayload.sector = this.currentSector;
+      this.deathScreenPayload.deaths = this.levelDeaths;
+      EventBus.emit('PlayerDeathScreen', this.deathScreenPayload);
       return;
     }
 
+    const spawn = this.getSectorSpawn(this.currentSector);
+    this.respawnAt(spawn.posX, spawn.posY, spawn.posZ, spawn.yaw);
+  }
+
+  public confirmRespawn(): void {
+    if (!this.awaitingRespawn) return;
+    this.awaitingRespawn = false;
     const spawn = this.getSectorSpawn(this.currentSector);
     this.respawnAt(spawn.posX, spawn.posY, spawn.posZ, spawn.yaw);
   }
@@ -669,6 +725,7 @@ export class World {
   }
 
   public respawnAt(x: number, y: number, z: number, yaw: number = 0): void {
+    this.awaitingRespawn = false;
     this.player.reset(x, y, z);
     this.sectorTick = 0;
     this.isSlowmoActive = false;

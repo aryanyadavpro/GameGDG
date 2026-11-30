@@ -29,7 +29,7 @@ Player sprints, wall-runs along striped walls, kicks off with wall-jump, dashes 
 | Restart | R | Back to last checkpoint |
 
 ## 5. Combat
-Player has a **150 HP (`HEALTH 150 / 150`)** single healthbar, absorbing enemy shots/strikes (`PLASMA BOLT` = 25 HP, `ENFORCER BLADE` = 34 HP, `WARDEN HALBERD` = 34 HP, Unblockable Boss `SHOCKWAVE SLAM` / `CRUSH SLAM` = 60 HP) with a `0.67s` invulnerability grace period. Reaching any checkpoint or respawning restores `150 / 150` HP, and regenerative `+35 HP` Suit Repair Cells (`10 s` cooldown) spawn around the Boss Arena. Losing all 150 HP (or hitting a lethal hazard/void) triggers a checkpoint respawn outside Boss Fights, or triggers **Game Over** + Level 04 Sector 01 restart inside an active Boss Fight.
+Player has a scaled single healthbar (`200 HP` Easy / `150 HP` Normal / `100 HP` Hard), absorbing enemy shots/strikes (`PLASMA BOLT` = 25 HP, `ENFORCER BLADE` = 34 HP, `WARDEN HALBERD` = 34 HP, Unblockable Boss `SHOCKWAVE SLAM` / `CRUSH SLAM` = 60 HP, scaled by `0.70x` / `1.00x` / `1.40x`) with a `0.67s` invulnerability grace period. Reaching any checkpoint or respawning restores full HP, and regenerative Suit Repair Cells spawn around the Boss Arena. Whenever killed (except on the 3rd Boss Fight Game Over), the **Death Screen (`YOU DIED // ELIMINATED BY ...`)** pauses with a death-collapse camera until `[SPACE / R]` or clicking `RESPAWN`. Outside Boss Fights, dying respawns indefinitely at the current checkpoint; **inside an active Boss Fight**, the player has **3 Lives** (Deaths #1 and #2 show the Death Screen with remaining Boss Lives and respawn at the Boss Arena gate with full HP; Death #3 triggers **Game Over** cutscene + Level 04 Sector 01 restart).
 All standard enemies die in 1 hit (`2.2 m` reach, `100-degree` arc, dash-slash, or deflected bolts). Hit-stop 60 ms on kill.
 
 ## 6. Ghost system rules (summary; see doc 05)
@@ -70,7 +70,7 @@ All standard enemies die in 1 hit (`2.2 m` reach, `100-degree` arc, dash-slash, 
 | Sniper | Static perched unit, locks crimson sight beam then fires 22.5 m/s shot | 0.8 s laser sight | Dash kill, grapple in, deflect |
 | Blade | Dashes at player when within 12 m | 0.5 s crouch | Deflect his strike (150 ms), slash |
 | Turret | Fixed armored pedestal, 3-shot plasma burst | 0.6 s spin-up | Slash, dash, deflect |
-| Hel-Warden Boss (`boss`) | Triple-skull armored colossus; cycles Thermal Halberd Cleave, Cannon Spread (3 -> 5 bolts), Unblockable Jump Shockwave Slam & Crush Leap | 0.50 s – 0.70 s | 8 Furnace Core HP (Phase 2 Enrage <= 4 HP); LMB Timed Parry staggers open for **x2 Riposte** (`RMB`); Jump (`Space`) or Grapple Grab (`E`) required to dodge Unblockable Crimson Shockwave Rings (60 HP); 0 HP inside Boss Fight triggers Game Over restart (unlimited respawns elsewhere); defeating Boss activates Extraction Portal |
+| Hel-Warden Boss (`boss`) | Triple-skull armored colossus; enters Arena via dramatic sky-drop slam (`BossEntryImpact`), then strictly cycles 4 attacks: Twin-Volley Siege Cannon Spread (3 -> 5 bolts), Unblockable Jump Shockwave Slam (1 in 4 moves), 3-Shot Aimed Crimson Plasma Lance Barrage, and Rocket-Lunge Thermal Halberd Cleave | 0.46 s – 0.67 s | `6 / 8 / 10` Furnace Cores (Easy/Normal/Hard; Phase 2 Enrage at `<= 50%` HP); LMB Timed Parry on Halberd/bolts staggers open for **x2 Riposte** (`RMB`); Jump (`Space`) or Grapple Grab (`E`) required to dodge Unblockable Crimson Shockwave Rings; **3-Life Spawn Rule** (3rd Boss Fight death triggers Game Over restart; unlimited respawns outside Boss Fight); defeating Boss activates Extraction Portal |
 
 AI state machine for all: `Idle > Alert > Telegraph > Attack > Recover > (Dead)`. Detection by line-of-sight and range; no pathfinding needed (Blade uses straight dash plus waypoints).
 
@@ -112,8 +112,13 @@ flow         = ticksAtSpeed>=12 / totalTicks
 Rank: S >= 8500, A >= 7000, B >= 5000, C >= 3000, D otherwise
 ```
 
-## 12. Difficulty curve
-L1 par 90 s (deaths 3 to 8 typical), L2 par 150 s, L3 par 200 s. No difficulty setting; the AI generator maps Difficulty slider to hazard density.
+## 12. Difficulty curve & Modes
+Players can select **EASY**, **NORMAL**, or **HARD** on the Main Menu or Pause/Settings menu (`ghostloop_settings_v1`):
+- **EASY**: `200 HP`, `6` Boss Furnace Cores, `+50 HP` repair cells (`7s` respawn), `0.70x` enemy damage, `0.82x` projectile speed.
+- **NORMAL**: `150 HP`, `8` Boss Furnace Cores, `+35 HP` repair cells (`10s` respawn), `1.00x` enemy damage, `1.00x` projectile speed.
+- **HARD**: `100 HP`, `10` Boss Furnace Cores, `+25 HP` repair cells (`14s` respawn), `1.40x` enemy damage, `1.18x` projectile speed.
+
+L1 par 90 s, L2 par 150 s, L3/L4 par 90–200 s.
 
 ## 13. Tutorial plan
 Contextual prompts shown on first encounter (never blocking): wall-run, wall-jump, dash, grapple, ghost switch, deflect, hazard warning. Prompts auto-dismiss on success, tracked in save data.

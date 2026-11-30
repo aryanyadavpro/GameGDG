@@ -139,4 +139,22 @@ export class ConfigManager {
   }
 }
 
+export type DifficultyMode = 'easy' | 'normal' | 'hard';
+
+export interface DifficultyProfile {
+  label: string;
+  playerMaxHp: number;
+  healAmount: number;
+  healRespawnTicks: number;
+  bossMaxHp: number;
+  damageScale: number;
+  projSpeedScale: number;
+}
+
+export const DIFFICULTY_PROFILES: Record<DifficultyMode, DifficultyProfile> = Object.freeze({
+  easy:   { label: 'EASY',   playerMaxHp: 200, healAmount: 50, healRespawnTicks: 420, bossMaxHp: 6,  damageScale: 0.70, projSpeedScale: 0.82 },
+  normal: { label: 'NORMAL', playerMaxHp: 150, healAmount: 35, healRespawnTicks: 600, bossMaxHp: 8,  damageScale: 1.00, projSpeedScale: 1.00 },
+  hard:   { label: 'HARD',   playerMaxHp: 100, healAmount: 25, healRespawnTicks: 840, bossMaxHp: 10, damageScale: 1.40, projSpeedScale: 1.18 }
+});
+
 export const Config = ConfigManager.instance.values;

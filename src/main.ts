@@ -11,6 +11,7 @@ import { Hud } from './ui/hud/Hud';
 import { TutorialSystem } from './ui/tutorial/Tutorial';
 import { GameLoop } from './core/Loop';
 import { EventBus } from './core/EventBus';
+import { DIFFICULTY_PROFILES, DifficultyMode } from './core/Config';
 import { LEVELS, CampaignProgress, buildLevel, isLevelUnlocked, markLevelCleared } from './levels/levels';
 import { StoryCinematic, StoryMode } from './render/StoryCinematic';
 import { GameOverlays, GameSettings, loadGameSettings } from './ui/overlays/Overlays';
@@ -60,6 +61,7 @@ function main() {
   renderer.attachCamera(camera.camera);
 
   const world = new World();
+  world.deferRespawnOnDeath = true;
   const levelBuilder = new LevelBuilder(renderer.scene);
   const look = new PointerLook();
   const input = new InputSampler();
@@ -76,6 +78,31 @@ function main() {
     audio.setVolumes(s.musicVol, s.sfxVol);
     audio.setNarrationEnabled(s.narrationEnabled);
     renderer.bloomEnabled = s.bloomEnabled;
+    world.applyDifficulty(s.difficulty);
+    if (overlays) {
+      overlays.setDifficulty(s.difficulty);
+    }
+    syncMenuDifficulty();
+  };
+
+  let overlays!: GameOverlays;
+  let menuDiffRowEl: HTMLElement | null = null;
+  let menuDiffDescEl: HTMLElement | null = null;
+
+  const syncMenuDifficulty = () => {
+    if (!menuDiffRowEl || !menuDiffDescEl) return;
+    const prof = DIFFICULTY_PROFILES[settings.difficulty];
+    menuDiffDescEl.textContent = `MODE: ${prof.label} • ${prof.playerMaxHp} HP • ${prof.bossMaxHp} BOSS CORES • +${prof.healAmount} HEAL • 3 BOSS LIVES`;
+    const btns = menuDiffRowEl.querySelectorAll('.menu-diff-btn');
+    btns.forEach((b) => {
+      const el = b as HTMLElement;
+      const d = el.dataset.diff as DifficultyMode;
+      const active = d === settings.difficulty;
+      const accent = d === 'easy' ? '#22FF9A' : d === 'hard' ? '#FF2848' : '#00F0FF';
+      el.style.borderColor = active ? accent : 'rgba(124,141,168,0.4)';
+      el.style.color = active ? accent : '#8A9BB8';
+      el.style.background = active ? (d === 'easy' ? 'rgba(34,255,154,0.16)' : d === 'hard' ? 'rgba(255,40,72,0.18)' : 'rgba(0,240,255,0.16)') : 'rgba(10,18,30,0.82)';
+    });
   };
   applySettings(settings);
 
@@ -88,7 +115,11 @@ function main() {
 
   const switchLevel = (idx: number, triggerIntro: boolean = false) => {
     currentLevelIdx = Math.max(0, Math.min(LEVELS.length - 1, idx));
-    buildLevel(world, currentLevelIdx);
+    if (overlays) {
+      overlays.hideDeath();
+    }
+    hud.setVisible(true);
+    buildLevel(world, currentLevelIdx, settings.difficulty);
     renderer.setAtmospherePreset(LEVELS[currentLevelIdx].id);
     levelBuilder.build(world);
     const sp = world.getSectorSpawn(0);
@@ -162,8 +193,21 @@ function main() {
     }
   });
 
-  // Trigger dramatic Game Over sequence on Boss Fight 0 HP & restart Boss level from Sector 01
+  // Trigger dramatic Death Screen whenever killed (before checkpoint respawn)
+  EventBus.on('PlayerDeathScreen', (p) => {
+    if (story.isActive) return;
+    hud.setVisible(false);
+    overlays.hidePause();
+    overlays.hideResults();
+    overlays.showDeath(p);
+    loop.isPaused = true;
+    look.exitLock();
+  });
+
+  // Trigger dramatic Game Over sequence on 3rd Boss Fight Death & restart Boss level from Sector 01
   EventBus.on('BossGameOver', () => {
+    overlays.hideDeath();
+    hud.setVisible(true);
     const sp0 = world.getSectorSpawn(0);
     story.startGameOver(sp0.posX, sp0.posY - 0.1, sp0.posZ, sp0.yaw);
   });
@@ -189,7 +233,13 @@ function main() {
   clickOverlay.innerHTML = `
     <h1 style="font-size: 56px; font-weight: 700; color: #E8F1FF; letter-spacing: 0.15em; text-shadow: -2px 0 #00F0FF, 2px 0 #FF2E88, 0 0 18px rgba(0,240,255,0.6);">GHOSTLOOP</h1>
     <p id="overlay-sub" style="font-family: var(--font-mono); font-size: 13px; color: #00F0FF; letter-spacing: 0.16em; margin-top: 6px;">DHARMA ASCENT // CYBERPUNK PARKOUR-SLASHER</p>
-    <div id="level-cards" style="display:flex;gap:12px;margin-top:24px;flex-wrap:wrap;justify-content:center;max-width:920px;"></div>
+    <div id="menu-diff-row" style="display:flex;gap:8px;margin-top:16px;align-items:center;">
+      <button class="menu-diff-btn" data-diff="easy" style="border:1px solid;padding:6px 14px;cursor:pointer;font-family:var(--font-mono);font-size:11px;font-weight:700;letter-spacing:0.12em;">EASY</button>
+      <button class="menu-diff-btn" data-diff="normal" style="border:1px solid;padding:6px 14px;cursor:pointer;font-family:var(--font-mono);font-size:11px;font-weight:700;letter-spacing:0.12em;">NORMAL</button>
+      <button class="menu-diff-btn" data-diff="hard" style="border:1px solid;padding:6px 14px;cursor:pointer;font-family:var(--font-mono);font-size:11px;font-weight:700;letter-spacing:0.12em;">HARD</button>
+    </div>
+    <div id="menu-diff-desc" style="font-family:var(--font-mono);font-size:10px;color:#8CE8FF;letter-spacing:0.08em;margin-top:6px;">MODE: NORMAL</div>
+    <div id="level-cards" style="display:flex;gap:12px;margin-top:18px;flex-wrap:wrap;justify-content:center;max-width:920px;"></div>
     <button id="engage-btn" class="chamfer" style="margin-top: 24px; border: 1px solid #00F0FF; background: rgba(0,240,255,0.18); padding: 14px 36px; color: #00F0FF; box-shadow: 0 0 16px rgba(0,240,255,0.5); cursor:pointer; font-family:var(--font-head); font-size:18px; font-weight:700; letter-spacing:0.15em;">
       ENGAGE // PLAY SECTOR
     </button>
@@ -208,19 +258,44 @@ function main() {
   `;
   document.body.appendChild(clickOverlay);
 
+  menuDiffRowEl = document.getElementById('menu-diff-row')!;
+  menuDiffDescEl = document.getElementById('menu-diff-desc')!;
+  menuDiffRowEl.querySelectorAll('.menu-diff-btn').forEach((btn) => {
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const d = (btn as HTMLElement).dataset.diff as DifficultyMode;
+      settings.difficulty = d;
+      applySettings(settings);
+    });
+  });
+  syncMenuDifficulty();
+
   const levelCardsEl = document.getElementById('level-cards')!;
   const engageBtn = document.getElementById('engage-btn')!;
   const unlockBtn = document.getElementById('unlock-btn')!;
   const openSettingsBtn = document.getElementById('open-settings-btn')!;
 
-  const overlays = new GameOverlays(settings, {
-    onSettingsChanged: (nextSettings) => applySettings(nextSettings),
+  overlays = new GameOverlays(settings, {
+    onSettingsChanged: (nextSettings) => {
+      Object.assign(settings, nextSettings);
+      applySettings(settings);
+    },
     onResume: () => {
       hasStartedRun = true;
       loop.isPaused = false;
       audio.unlock();
       look.requestLock();
       clickOverlay.style.display = 'none';
+    },
+    onRespawn: () => {
+      hasStartedRun = true;
+      overlays.hideDeath();
+      world.confirmRespawn();
+      hud.setVisible(true);
+      clickOverlay.style.display = 'none';
+      loop.isPaused = false;
+      audio.unlock();
+      look.requestLock();
     },
     onRestart: () => {
       hasStartedRun = true;
@@ -229,6 +304,7 @@ function main() {
       world.tickCount = 0;
       world.highFlowTicks = 0;
       world.levelDeaths = 0;
+      world.bossFightDeaths = 0;
       for (const cp of world.checkpoints) cp.isReached = false;
       const sp = world.getSectorSpawn(0);
       world.respawnAt(sp.posX, sp.posY, sp.posZ, sp.yaw);
@@ -239,6 +315,10 @@ function main() {
     },
     onMainMenu: () => {
       hasStartedRun = false;
+      if (world.awaitingRespawn) {
+        world.confirmRespawn();
+      }
+      hud.setVisible(true);
       loop.isPaused = true;
       renderLevelButtons();
       clickOverlay.style.display = 'flex';
@@ -334,6 +414,8 @@ function main() {
     }
     overlays.hideResults();
     overlays.hidePause();
+    overlays.hideDeath();
+    hud.setVisible(true);
     audio.unlock();
     look.requestLock();
     clickOverlay.style.display = 'none';
@@ -370,7 +452,7 @@ function main() {
       }
       return;
     }
-    if (overlays.isResultsOpen || clickOverlay.style.display === 'flex') {
+    if (overlays.isResultsOpen || overlays.isDeathOpen || clickOverlay.style.display === 'flex') {
       return;
     }
     if (hasStartedRun) {
@@ -391,6 +473,27 @@ function main() {
       return;
     }
 
+    if (overlays.isDeathOpen) {
+      if ((e.code === 'Space' || e.code === 'KeyR' || e.code === 'Enter') && !e.repeat && overlays.isDeathConfirmReady) {
+        e.preventDefault();
+        overlays.hideDeath();
+        world.confirmRespawn();
+        hud.setVisible(true);
+        loop.isPaused = false;
+        audio.unlock();
+        look.requestLock();
+      } else if (e.code === 'Escape') {
+        overlays.hideDeath();
+        hasStartedRun = false;
+        world.confirmRespawn();
+        hud.setVisible(true);
+        loop.isPaused = true;
+        renderLevelButtons();
+        clickOverlay.style.display = 'flex';
+      }
+      return;
+    }
+
     if (e.code === 'KeyR') {
       if (overlays.isResultsOpen) overlays.hideResults();
       if (overlays.isPauseOpen) overlays.hidePause();
@@ -400,6 +503,7 @@ function main() {
         world.tickCount = 0;
         world.highFlowTicks = 0;
         world.levelDeaths = 0;
+        world.bossFightDeaths = 0;
         for (const cp of world.checkpoints) cp.isReached = false;
       }
       const sp = world.getSectorSpawn(world.currentSector);

@@ -158,7 +158,7 @@ export class StoryCinematic {
         </div>
       </div>
       <div id="story-gameover-card" class="chamfer" style="position:fixed;inset:0;margin:auto;width:480px;height:fit-content;background:rgba(20,4,8,0.92);border:1px solid #FF1E40;padding:26px;display:none;flex-direction:column;align-items:center;gap:10px;pointer-events:none;text-align:center;">
-        <div style="font-family:var(--font-mono);font-size:11px;color:#FF7088;letter-spacing:0.22em;">SUIT INTEGRITY 0% // BOSS ARENA OVERLOAD</div>
+        <div style="font-family:var(--font-mono);font-size:11px;color:#FF7088;letter-spacing:0.22em;">3 BOSS LIVES LOST // SYSTEM OVERLOAD</div>
         <h2 style="margin:0;font-family:var(--font-head);font-size:38px;color:#FF2848;letter-spacing:0.16em;">GAME OVER</h2>
         <div style="font-family:var(--font-mono);font-size:12px;color:#FFD0D8;">RESTARTING HEL'S CRUCIBLE FROM SECTOR 01...</div>
       </div>

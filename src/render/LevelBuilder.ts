@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { World } from '../sim/World';
 import { PlayerState } from '../sim/PlayerStates';
-import { Materials } from './Materials';
+import { Materials, LevelMaterialTheme } from './Materials';
 import { EnemyRenderer } from './EnemyRenderer';
+import { createGhostSilhouetteGeo, mergeGeometryParts } from './HeroModel';
 import { MathUtil } from '../core/MathUtil';
 
 /**
@@ -38,6 +39,63 @@ function createWorldUVBox(
 
   geo.translate(cx, cy, cz);
   return geo;
+}
+
+function createWorldScaledTowerBox(
+  cx: number,
+  cy: number,
+  cz: number,
+  w: number,
+  h: number,
+  d: number,
+  uRepeat: number,
+  vRepeat: number
+): THREE.BufferGeometry {
+  const geo = new THREE.BoxGeometry(w, h, d);
+  const uv = geo.attributes.uv as THREE.BufferAttribute;
+  for (let i = 0; i < uv.count; i++) {
+    uv.setXY(i, uv.getX(i) * uRepeat, uv.getY(i) * vRepeat);
+  }
+  if (cx !== 0 || cy !== 0 || cz !== 0) {
+    geo.translate(cx, cy, cz);
+  }
+  return geo;
+}
+
+function createSkyscraperArchetypes(): THREE.BufferGeometry[] {
+  // 0: Stepped 3-Tier Corporate Megatower (unit bounds [-0.5..+0.5])
+  const megatower = mergeGeometryParts([
+    { geo: createWorldScaledTowerBox(0, -0.28, 0, 1.0, 0.44, 1.0, 2.2, 3.2) },
+    { geo: createWorldScaledTowerBox(0, 0.14, 0, 0.78, 0.42, 0.78, 1.8, 3.0) },
+    { geo: createWorldScaledTowerBox(0, 0.41, 0, 0.54, 0.18, 0.54, 1.4, 1.5) }
+  ]);
+
+  // 1: Slotted Twin-Fin Skyscraper with Side Structural Buttresses
+  const twinFin = mergeGeometryParts([
+    { geo: createWorldScaledTowerBox(0, -0.02, 0, 0.76, 0.96, 0.76, 1.8, 6.8) },
+    { geo: createWorldScaledTowerBox(-0.41, -0.04, 0, 0.16, 0.90, 0.34, 0.6, 6.2) },
+    { geo: createWorldScaledTowerBox(0.41, -0.04, 0, 0.16, 0.90, 0.34, 0.6, 6.2) },
+    { geo: createWorldScaledTowerBox(0, 0.44, 0, 0.52, 0.12, 0.92, 1.2, 1.0) }
+  ]);
+
+  // 2: Industrial Octagonal Coolant Silo / Bastion Pylon
+  const cylBase = new THREE.CylinderGeometry(0.48, 0.56, 0.24, 10);
+  const cylMid = new THREE.CylinderGeometry(0.39, 0.42, 0.62, 10);
+  const cylTop = new THREE.CylinderGeometry(0.46, 0.36, 0.14, 10);
+  const scaleCylinderUV = (g: THREE.BufferGeometry, uMul: number, vMul: number) => {
+    const uv = g.attributes.uv as THREE.BufferAttribute;
+    for (let i = 0; i < uv.count; i++) {
+      uv.setXY(i, uv.getX(i) * uMul, uv.getY(i) * vMul);
+    }
+    return g;
+  };
+  const silo = mergeGeometryParts([
+    { geo: scaleCylinderUV(cylBase, 3.0, 1.8), y: -0.38 },
+    { geo: scaleCylinderUV(cylMid, 2.6, 4.5), y: 0.05 },
+    { geo: scaleCylinderUV(cylTop, 2.8, 1.1), y: 0.43 }
+  ]);
+
+  return [megatower, twinFin, silo];
 }
 
 export class LevelBuilder {
@@ -75,6 +133,10 @@ export class LevelBuilder {
 
   private readonly scratchVecA = new THREE.Vector3();
   private readonly scratchVecB = new THREE.Vector3();
+  private readonly buildingArchetypes: THREE.BufferGeometry[];
+  private readonly ghostSilhouetteGeo: THREE.BufferGeometry;
+  private readonly disposableGeos: THREE.BufferGeometry[] = [];
+  private readonly disposableMats: THREE.Material[] = [];
   private elapsed = 0;
 
   constructor(scene: THREE.Scene) {
@@ -82,6 +144,8 @@ export class LevelBuilder {
     this.levelGroup = new THREE.Group();
     this.scene.add(this.levelGroup);
     this.enemyRenderer = new EnemyRenderer(scene);
+    this.buildingArchetypes = createSkyscraperArchetypes();
+    this.ghostSilhouetteGeo = createGhostSilhouetteGeo();
   }
 
   public clear(): void {
@@ -89,6 +153,14 @@ export class LevelBuilder {
       const child = this.levelGroup.children[i];
       this.levelGroup.remove(child);
     }
+    for (let i = 0; i < this.disposableGeos.length; i++) {
+      this.disposableGeos[i].dispose();
+    }
+    this.disposableGeos.length = 0;
+    for (let i = 0; i < this.disposableMats.length; i++) {
+      this.disposableMats[i].dispose();
+    }
+    this.disposableMats.length = 0;
     this.doorMeshes.clear();
     this.padMeshes.clear();
     this.crumbMeshes.clear();
@@ -109,12 +181,15 @@ export class LevelBuilder {
     const merged = mergeGeometries(geos, false);
     for (let i = 0; i < geos.length; i++) geos[i].dispose();
     if (!merged) return;
+    this.disposableGeos.push(merged);
     const mesh = new THREE.Mesh(merged, mat);
     this.levelGroup.add(mesh);
 
     if (castBorder) {
       const edges = new THREE.EdgesGeometry(merged, 40);
       const lineMat = new THREE.LineBasicMaterial({ color: 0x00f0ff, transparent: true, opacity: 0.45 });
+      this.disposableGeos.push(edges);
+      this.disposableMats.push(lineMat);
       this.levelGroup.add(new THREE.LineSegments(edges, lineMat));
     }
   }
@@ -194,8 +269,9 @@ export class LevelBuilder {
       }
     }
 
-    this.mergeAndAdd(floorGeos, Materials.wetAsphalt);
-    this.mergeAndAdd(wallGeos, Materials.steelDark);
+    const theme = Materials.getLevelTheme(world.levelId);
+    this.mergeAndAdd(floorGeos, theme.floor);
+    this.mergeAndAdd(wallGeos, theme.wall);
     this.mergeAndAdd(wallrunGeos, Materials.cyanWallRun, true);
     this.mergeAndAdd(killGeos, Materials.laserMagenta);
     this.mergeAndAdd(curbGeos, Materials.hazardStripes);
@@ -360,13 +436,13 @@ export class LevelBuilder {
     this.portalLockBarrier.visible = !isClear;
     this.levelGroup.add(this.portalLockBarrier);
 
-    // 4. Build Dense Dharma Mega-City Skyline, Neon Signs, Industrial Props & Volumetric Shafts
-    this.buildDharmaSkyline(world);
+    // 4. Build Per-Level Skyline Silhouettes, Neon Signs, Industrial Props & Volumetric Shafts
+    this.buildDharmaSkyline(world, theme);
     this.buildDecorProps(world);
     this.buildWindTunnels(world);
     this.buildHealthPickups(world);
     this.buildGhostRunners();
-    this.buildVolumetricLightShafts();
+    this.buildVolumetricLightShafts(theme.holoColor);
     this.buildCatenaryCables(world);
     this.buildRainSystem();
     this.buildSteamSystem(world);
@@ -375,11 +451,14 @@ export class LevelBuilder {
     this.enemyRenderer.build(world);
   }
 
-  private buildDharmaSkyline(world: World): void {
-    // 110 towering skyscrapers placed deterministically outside gameplay corridors (3 InstancedMeshes!)
-    const towerPlacements: { x: number; y: number; z: number; w: number; h: number; d: number }[] = [];
+  private buildDharmaSkyline(world: World, theme: LevelMaterialTheme): void {
+    const levelId = world.levelId;
+    const isL2 = levelId === 'L2';
+    const isL3 = levelId === 'L3';
+    const isL4 = levelId === 'L4';
 
-    let seed = 987654321;
+    // Distinct per-level procedural skyline layout, tower proportions, archetype mix & mega-landmarks
+    let seed = isL2 ? 20260291 : isL3 ? 30390377 : isL4 ? 40490453 : 10190137;
     const rand = () => {
       seed ^= seed << 13;
       seed ^= seed >>> 17;
@@ -387,85 +466,132 @@ export class LevelBuilder {
       return ((seed >>> 0) % 10000) / 10000;
     };
 
-    // Place dramatic towers along flanking skyline corridors & distant horizon
-    for (let i = 0; i < 120; i++) {
+    const placementsByArch: { x: number; y: number; z: number; w: number; h: number; d: number; yaw: number }[][] = [[], [], []];
+    const allPlacements: { x: number; y: number; z: number; w: number; h: number; d: number; yaw: number }[] = [];
+
+    for (let i = 0; i < 114; i++) {
       const side = (i % 2 === 0 ? 1 : -1);
       const ring = i % 3;
-      const distOut = 28 + ring * 34 + rand() * 24;
-      const x = (i > 95 ? (rand() - 0.5) * 180 : side * distOut - 10);
-      const z = i > 95 ? -295 - rand() * 80 : 30 - (i / 95) * 340 + (rand() - 0.5) * 18;
-      const w = 14 + rand() * 22;
-      const d = 14 + rand() * 22;
-      const h = 75 + rand() * 145;
+      const distBase = isL2 ? 32 : isL4 ? 34 : 28;
+      const distOut = distBase + ring * 34 + rand() * 24;
+      const xShift = isL2 ? -6 : isL3 ? 8 : 0;
+      const x = (i > 90 ? (rand() - 0.5) * 200 : side * distOut + xShift - 8);
+      const z = i > 90 ? -290 - rand() * 90 : 30 - (i / 90) * 335 + (rand() - 0.5) * 20;
+
+      const widthMul = isL2 ? 0.84 : isL3 ? 1.18 : isL4 ? 1.12 : 1.0;
+      const heightMul = isL2 ? 1.20 : isL4 ? 1.14 : 1.0;
+      const w = (13 + rand() * 20) * widthMul;
+      const d = (13 + rand() * 20) * widthMul;
+      const h = (72 + rand() * 145) * heightMul;
       const baseBottom = -65;
 
-      // Ensure tower never clips near any playable collider
       let overlapsPlay = false;
       for (let c = 0; c < world.grid.count; c++) {
         const col = world.grid.getCollider(c);
         if (col.id === 'kill_void') continue;
-        if (x + w * 0.5 + 8 > col.minX && x - w * 0.5 - 8 < col.maxX &&
-            z + d * 0.5 + 8 > col.minZ && z - d * 0.5 - 8 < col.maxZ) {
+        if (x + w * 0.5 + 9 > col.minX && x - w * 0.5 - 9 < col.maxX &&
+            z + d * 0.5 + 9 > col.minZ && z - d * 0.5 - 9 < col.maxZ) {
           overlapsPlay = true;
           break;
         }
       }
       if (!overlapsPlay) {
-        towerPlacements.push({ x, y: baseBottom + h * 0.5, z, w, h, d });
+        const rArch = rand();
+        let archIdx = 0;
+        if (isL2) {
+          archIdx = rArch < 0.56 ? 1 : rArch < 0.88 ? 0 : 2;
+        } else if (isL3) {
+          archIdx = rArch < 0.54 ? 2 : rArch < 0.84 ? 0 : 1;
+        } else if (isL4) {
+          archIdx = rArch < 0.48 ? 2 : rArch < 0.80 ? 1 : 0;
+        } else {
+          archIdx = rArch < 0.50 ? 0 : rArch < 0.84 ? 1 : 2;
+        }
+        const yaw = archIdx === 1 ? (i % 4) * (Math.PI * 0.25) : 0;
+        const item = { x, y: baseBottom + h * 0.5, z, w, h, d, yaw };
+        placementsByArch[archIdx].push(item);
+        allPlacements.push(item);
       }
     }
 
-    if (towerPlacements.length === 0) return;
-
-    const towerGeo = new THREE.BoxGeometry(1, 1, 1);
-    const towerUv = towerGeo.attributes.uv as THREE.BufferAttribute;
-    for (let i = 0; i < towerUv.count; i++) {
-      towerUv.setXY(i, towerUv.getX(i) * 2.0, towerUv.getY(i) * 7.0);
-    }
-    const towerInst = new THREE.InstancedMesh(towerGeo, Materials.skyscraper, towerPlacements.length);
-    const spireGeo = new THREE.CylinderGeometry(0.15, 0.35, 1, 6);
-    const spireInst = new THREE.InstancedMesh(spireGeo, Materials.darkMetalPipe, towerPlacements.length);
-    const beaconGeo = new THREE.BoxGeometry(1.1, 0.08, 1.1);
-    const beaconMat = new THREE.MeshBasicMaterial({ color: 0x00e8ff });
-    const beaconInst = new THREE.InstancedMesh(beaconGeo, beaconMat, towerPlacements.length);
+    if (allPlacements.length === 0) return;
 
     const dummy = new THREE.Object3D();
-    for (let i = 0; i < towerPlacements.length; i++) {
-      const t = towerPlacements[i];
-      dummy.position.set(t.x, t.y, t.z);
-      dummy.scale.set(t.w, t.h, t.d);
-      dummy.rotation.set(0, 0, 0);
-      dummy.updateMatrix();
-      towerInst.setMatrixAt(i, dummy.matrix);
+    for (let arch = 0; arch < 3; arch++) {
+      const list = placementsByArch[arch];
+      if (list.length === 0) continue;
+      const inst = new THREE.InstancedMesh(this.buildingArchetypes[arch], theme.skyscraper, list.length);
+      for (let i = 0; i < list.length; i++) {
+        const t = list[i];
+        dummy.position.set(t.x, t.y, t.z);
+        dummy.scale.set(t.w, t.h, t.d);
+        dummy.rotation.set(0, t.yaw, 0);
+        dummy.updateMatrix();
+        inst.setMatrixAt(i, dummy.matrix);
+      }
+      inst.instanceMatrix.needsUpdate = true;
+      inst.frustumCulled = false;
+      this.levelGroup.add(inst);
+    }
 
-      // Rooftop antenna spire
-      const spireH = 12 + (i % 5) * 4;
+    const spireGeo = isL4 ? new THREE.ConeGeometry(0.42, 1, 6) : new THREE.CylinderGeometry(0.14, 0.36, 1, 6);
+    const beaconGeo = isL3 || isL4 ? new THREE.CylinderGeometry(0.46, 0.46, 0.10, 10) : new THREE.BoxGeometry(0.78, 0.08, 0.78);
+    const beaconMat = new THREE.MeshBasicMaterial({ color: theme.beaconColor });
+    this.disposableGeos.push(spireGeo, beaconGeo);
+    this.disposableMats.push(beaconMat);
+
+    const spireInst = new THREE.InstancedMesh(spireGeo, Materials.darkMetalPipe, allPlacements.length);
+    const beaconInst = new THREE.InstancedMesh(beaconGeo, beaconMat, allPlacements.length);
+
+    for (let i = 0; i < allPlacements.length; i++) {
+      const t = allPlacements[i];
+      const spireH = 11 + (i % 5) * 4;
       dummy.position.set(t.x, t.y + t.h * 0.5 + spireH * 0.5, t.z);
       dummy.scale.set(1, spireH, 1);
+      dummy.rotation.set(0, t.yaw, 0);
       dummy.updateMatrix();
       spireInst.setMatrixAt(i, dummy.matrix);
 
-      // Glowing rooftop neon crown band
-      dummy.position.set(t.x, t.y + t.h * 0.5 - 1.5, t.z);
-      dummy.scale.set(t.w, 6, t.d);
+      dummy.position.set(t.x, t.y + t.h * 0.5 - 2.0, t.z);
+      dummy.scale.set(t.w * 0.82, 5.5, t.d * 0.82);
+      dummy.rotation.set(0, t.yaw, 0);
       dummy.updateMatrix();
       beaconInst.setMatrixAt(i, dummy.matrix);
     }
 
-    this.levelGroup.add(towerInst);
+    spireInst.instanceMatrix.needsUpdate = true;
+    spireInst.frustumCulled = false;
+    beaconInst.instanceMatrix.needsUpdate = true;
+    beaconInst.frustumCulled = false;
     this.levelGroup.add(spireInst);
     this.levelGroup.add(beaconInst);
 
-    // Floating holographic Dharma polyhedron in distant skyline
-    const holoGeo = new THREE.OctahedronGeometry(4.5, 1);
+    // Per-level signature floating holographic mega-structure
+    const holoGeo = isL2
+      ? new THREE.TorusKnotGeometry(3.8, 0.65, 48, 8)
+      : isL3
+        ? new THREE.DodecahedronGeometry(4.8, 1)
+        : isL4
+          ? new THREE.IcosahedronGeometry(5.2, 1)
+          : new THREE.OctahedronGeometry(4.5, 1);
     const holoMat = new THREE.MeshBasicMaterial({
-      color: 0x00f0ff,
+      color: theme.holoColor,
       wireframe: true,
       transparent: true,
-      opacity: 0.5
+      opacity: 0.52
     });
+    this.disposableGeos.push(holoGeo);
+    this.disposableMats.push(holoMat);
     this.holoPolyhedron = new THREE.Mesh(holoGeo, holoMat);
-    this.holoPolyhedron.position.set(-42, 28, -90);
+    if (isL2) {
+      this.holoPolyhedron.position.set(46, 36, -125);
+    } else if (isL3) {
+      this.holoPolyhedron.position.set(-40, 40, -160);
+    } else if (isL4) {
+      this.holoPolyhedron.position.set(0, 48, -225);
+    } else {
+      this.holoPolyhedron.position.set(-42, 28, -90);
+    }
     this.levelGroup.add(this.holoPolyhedron);
   }
 
@@ -517,7 +643,7 @@ export class LevelBuilder {
     }
   }
 
-  private buildVolumetricLightShafts(): void {
+  private buildVolumetricLightShafts(holoColor: number): void {
     // Place atmospheric light beams strictly in exterior skyline abyss so corridors stay crystal clear
     const shaftGeos: THREE.BufferGeometry[] = [];
     const positions = [
@@ -532,7 +658,20 @@ export class LevelBuilder {
       g.translate(p.x, p.y, p.z);
       shaftGeos.push(g);
     }
-    this.mergeAndAdd(shaftGeos, Materials.lightShaftCyan);
+    if (holoColor === 0x00f0ff) {
+      this.mergeAndAdd(shaftGeos, Materials.lightShaftCyan);
+      return;
+    }
+    const shaftMat = new THREE.MeshBasicMaterial({
+      color: holoColor,
+      transparent: true,
+      opacity: 0.065,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+    this.disposableMats.push(shaftMat);
+    this.mergeAndAdd(shaftGeos, shaftMat);
   }
 
   private buildCatenaryCables(world: World): void {
@@ -572,6 +711,8 @@ export class LevelBuilder {
 
     this.rainParticles = new THREE.Points(rainGeo, rainMat);
     this.rainParticles.frustumCulled = false;
+    this.disposableGeos.push(rainGeo);
+    this.disposableMats.push(rainMat);
     this.levelGroup.add(this.rainParticles);
   }
 
@@ -623,16 +764,11 @@ export class LevelBuilder {
   }
 
   private buildGhostRunners(): void {
-    // Pool 5 translucent holographic silhouettes matching World.ghosts slots (zero per-frame alloc)
-    const torsoGeo = new THREE.CylinderGeometry(0.24, 0.20, 0.92, 8);
-    const headGeo = new THREE.DodecahedronGeometry(0.18, 0);
+    // Pool 5 translucent high-detail hooded holographic runners (1 merged mesh / 1 draw call per ghost)
     for (let i = 0; i < 5; i++) {
       const g = new THREE.Group();
-      const body = new THREE.Mesh(torsoGeo, Materials.ghostRunnerCyan);
-      body.position.y = 0.85;
-      const head = new THREE.Mesh(headGeo, Materials.ghostRunnerCyan);
-      head.position.y = 1.54;
-      g.add(body, head);
+      const body = new THREE.Mesh(this.ghostSilhouetteGeo, Materials.ghostRunnerCyan);
+      g.add(body);
       g.visible = false;
       this.levelGroup.add(g);
       this.ghostMeshes.push(g);

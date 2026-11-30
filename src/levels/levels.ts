@@ -1,5 +1,6 @@
 import { World } from '../sim/World';
 import { SurfaceType } from '../sim/Collision';
+import { DifficultyMode } from '../core/Config';
 
 export interface LevelDescriptor {
   id: string;
@@ -61,7 +62,10 @@ function resetWorldForLevel(world: World): void {
   world.tickCount = 0;
   world.highFlowTicks = 0;
   world.parTimeSec = 90;
+  world.levelId = 'L1';
   world.levelDeaths = 0;
+  world.bossFightDeaths = 0;
+  world.awaitingRespawn = false;
   world.player.deaths = 0;
   world.isLevelComplete = false;
 }
@@ -723,6 +727,7 @@ function addCrumbling(
  */
 export function buildNeonSpine(world: World): void {
   resetWorldForLevel(world);
+  world.levelId = 'L2';
   world.parTimeSec = 150;
 
   world.sectorSpawns = [
@@ -810,6 +815,7 @@ export function buildNeonSpine(world: World): void {
  */
 export function buildCoreCitadel(world: World): void {
   resetWorldForLevel(world);
+  world.levelId = 'L3';
   world.parTimeSec = 200;
 
   world.sectorSpawns = [
@@ -880,6 +886,7 @@ export function buildCoreCitadel(world: World): void {
  */
 export function buildHelsCrucible(world: World): void {
   resetWorldForLevel(world);
+  world.levelId = 'L4';
   world.parTimeSec = 240;
 
   world.sectorSpawns = [
@@ -974,7 +981,7 @@ export function buildHelsCrucible(world: World): void {
     { x: 17.5, y: 10.2, z: -174 }
   );
 
-  // FINAL BOSS: HEL-WARDEN COLOSSUS (4 Armor Core HP)
+  // FINAL BOSS: HEL-WARDEN COLOSSUS (Dramatic sky-drop impact upon Arena Entry)
   world.enemies.addEnemy({
     id: 'boss_hel_warden',
     type: 'boss',
@@ -983,7 +990,8 @@ export function buildHelsCrucible(world: World): void {
     posZ: -168.5,
     yaw: Math.PI,
     sectorId: 4,
-    fireOffset: 0
+    fireOffset: 0,
+    dropEntry: true
   });
 
   // Extraction Goal Portal (Sealed until Warden Boss falls!)
@@ -1000,8 +1008,10 @@ export const LEVELS: readonly LevelDescriptor[] = [
   { id: 'L4', name: "04 // HEL'S CRUCIBLE", subtitle: 'Final Gauntlet & Dread Warden Boss', build: buildHelsCrucible }
 ];
 
-export function buildLevel(world: World, levelIndex: number): void {
+export function buildLevel(world: World, levelIndex: number, difficulty: DifficultyMode = 'normal'): void {
   const safeIdx = Math.max(0, Math.min(LEVELS.length - 1, levelIndex));
   LEVELS[safeIdx].build(world);
+  world.levelId = LEVELS[safeIdx].id;
+  world.applyDifficulty(difficulty);
 }
 

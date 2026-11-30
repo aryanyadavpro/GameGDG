@@ -1,4 +1,7 @@
+import { DifficultyMode } from '../../core/Config';
+
 export interface GameSettings {
+  difficulty: DifficultyMode;
   sensitivityScale: number;
   fov: number;
   musicVol: number;
@@ -21,6 +24,14 @@ export interface ClearStatsPayload {
   hasNextLevel: boolean;
 }
 
+export interface DeathScreenPayload {
+  cause: string;
+  isBossFight: boolean;
+  bossLivesLeft: number;
+  sector: number;
+  deaths: number;
+}
+
 const SETTINGS_KEY = 'ghostloop_settings_v1';
 
 export function loadGameSettings(): GameSettings {
@@ -28,7 +39,9 @@ export function loadGameSettings(): GameSettings {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (raw) {
       const p = JSON.parse(raw) as Partial<GameSettings>;
+      const diff: DifficultyMode = p.difficulty === 'easy' || p.difficulty === 'hard' ? p.difficulty : 'normal';
       return {
+        difficulty: diff,
         sensitivityScale: typeof p.sensitivityScale === 'number' ? Math.max(0.3, Math.min(2.5, p.sensitivityScale)) : 1.0,
         fov: typeof p.fov === 'number' ? Math.max(85, Math.min(115, p.fov)) : 95,
         musicVol: typeof p.musicVol === 'number' ? Math.max(0, Math.min(1, p.musicVol)) : 0.85,
@@ -41,6 +54,7 @@ export function loadGameSettings(): GameSettings {
     // Ignore storage errors
   }
   return {
+    difficulty: 'normal',
     sensitivityScale: 1.0,
     fov: 95,
     musicVol: 0.85,
@@ -61,15 +75,18 @@ export function saveGameSettings(s: GameSettings): void {
 export class GameOverlays {
   public readonly resultsRoot: HTMLElement;
   public readonly pauseRoot: HTMLElement;
+  public readonly deathRoot: HTMLElement;
 
   private readonly settings: GameSettings;
   private readonly onSettingsChanged: (s: GameSettings) => void;
+  private deathOpenedAt = 0;
 
   constructor(
     initialSettings: GameSettings,
     handlers: {
       onSettingsChanged: (s: GameSettings) => void;
       onResume: () => void;
+      onRespawn: () => void;
       onRestart: () => void;
       onMainMenu: () => void;
       onNextLevel: () => void;
@@ -155,6 +172,14 @@ export class GameOverlays {
         </div>
 
         <div style="display:flex;flex-direction:column;gap:10px;font-family:var(--font-mono);font-size:12px;">
+          <div>
+            <div style="margin-bottom:5px;">DIFFICULTY MODE</div>
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;">
+              <button type="button" class="diff-opt chamfer" data-diff="easy" style="padding:7px 4px;border:1px solid rgba(124,141,168,0.45);background:rgba(16,26,44,0.85);color:#E8F1FF;font-family:var(--font-head);font-weight:700;cursor:pointer;">EASY</button>
+              <button type="button" class="diff-opt chamfer" data-diff="normal" style="padding:7px 4px;border:1px solid rgba(124,141,168,0.45);background:rgba(16,26,44,0.85);color:#E8F1FF;font-family:var(--font-head);font-weight:700;cursor:pointer;">NORMAL</button>
+              <button type="button" class="diff-opt chamfer" data-diff="hard" style="padding:7px 4px;border:1px solid rgba(124,141,168,0.45);background:rgba(16,26,44,0.85);color:#E8F1FF;font-family:var(--font-head);font-weight:700;cursor:pointer;">HARD</button>
+            </div>
+          </div>
           <label style="display:flex;flex-direction:column;gap:4px;">
             <span style="display:flex;justify-content:space-between;"><span>MOUSE SENSITIVITY</span><span id="set-sens-val" style="color:#00F0FF;">1.0x</span></span>
             <input id="set-sens" type="range" min="0.3" max="2.5" step="0.1" value="${this.settings.sensitivityScale}" />
@@ -191,6 +216,45 @@ export class GameOverlays {
     `;
     document.body.appendChild(this.pauseRoot);
 
+    // 3. Killed / Flatlined Death Screen Modal (never use backdrop-filter)
+    this.deathRoot = document.createElement('div');
+    this.deathRoot.id = 'death-overlay';
+    this.deathRoot.style.cssText = 'position:fixed;inset:0;z-index:118;display:none;align-items:center;justify-content:center;background:rgba(16,4,9,0.84);background-image:repeating-linear-gradient(0deg,rgba(255,34,64,0.06) 0px,rgba(255,34,64,0.06) 1px,transparent 1px,transparent 4px);font-family:var(--font-head);color:#E8F1FF;';
+    this.deathRoot.innerHTML = `
+      <div class="chamfer" style="width:480px;background:rgba(12,6,14,0.96);border:1px solid #FF2848;box-shadow:0 0 28px rgba(255,40,72,0.35);padding:26px 28px;display:flex;flex-direction:column;gap:14px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid rgba(255,40,72,0.3);padding-bottom:10px;">
+          <span style="font-family:var(--font-mono);font-size:11px;font-weight:700;color:#FF5A72;letter-spacing:0.18em;">CRITICAL SIGNAL LOSS // FLATLINED</span>
+          <span id="death-sector-tag" style="font-family:var(--font-mono);font-size:11px;color:#00F0FF;letter-spacing:0.12em;">SECTOR 01</span>
+        </div>
+        <div style="text-align:center;padding:6px 0;">
+          <div style="font-size:34px;font-weight:700;color:#FF2848;letter-spacing:0.14em;text-shadow:-2px 0 #00F0FF,2px 0 #FF2E88;">YOU DIED</div>
+          <div style="font-family:var(--font-mono);font-size:12px;color:#FFD0D8;margin-top:6px;">
+            ELIMINATED BY: <span id="death-cause-val" style="color:#FFAA20;font-weight:700;">HAZARD</span>
+          </div>
+        </div>
+        <div id="death-status-box" style="background:rgba(28,12,20,0.88);border-left:3px solid #FF2848;padding:10px 12px;font-family:var(--font-mono);">
+          <div id="death-lives-title" style="font-size:13px;font-weight:700;color:#FFAA20;letter-spacing:0.10em;">CHECKPOINT READY</div>
+          <div id="death-lives-sub" style="font-size:11px;color:#9BB0CE;margin-top:3px;">RESPAWN AT LAST SAVED CHECKPOINT</div>
+        </div>
+        <div style="display:flex;gap:10px;margin-top:6px;">
+          <button id="death-respawn-btn" class="chamfer" style="flex:1;padding:12px 16px;border:1px solid #FF2848;background:rgba(255,40,72,0.22);color:#FFE8EE;font-family:var(--font-head);font-size:15px;font-weight:700;letter-spacing:0.14em;cursor:pointer;">RESPAWN [SPACE / R]</button>
+          <button id="death-menu-btn" class="chamfer" style="padding:12px 16px;border:1px solid rgba(124,141,168,0.55);background:rgba(14,22,36,0.9);color:#9BB0CE;font-family:var(--font-head);font-size:13px;font-weight:700;letter-spacing:0.1em;cursor:pointer;">MAIN MENU</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(this.deathRoot);
+
+    document.getElementById('death-respawn-btn')!.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.hideDeath();
+      handlers.onRespawn();
+    });
+    document.getElementById('death-menu-btn')!.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.hideDeath();
+      handlers.onMainMenu();
+    });
+
     this.bindSettingsControls(handlers);
     this.syncLabels();
   }
@@ -202,6 +266,18 @@ export class GameOverlays {
     const sfxEl = document.getElementById('set-sfx') as HTMLInputElement;
     const narrEl = document.getElementById('set-narr') as HTMLInputElement;
     const bloomEl = document.getElementById('set-bloom') as HTMLInputElement;
+    const diffBtns = Array.from(this.pauseRoot.querySelectorAll('.diff-opt')) as HTMLButtonElement[];
+
+    for (let i = 0; i < diffBtns.length; i++) {
+      diffBtns[i].addEventListener('click', (e) => {
+        e.stopPropagation();
+        const mode = (diffBtns[i].dataset.diff || 'normal') as DifficultyMode;
+        this.settings.difficulty = mode;
+        saveGameSettings(this.settings);
+        this.syncLabels();
+        this.onSettingsChanged({ ...this.settings });
+      });
+    }
 
     const emitChange = () => {
       this.settings.sensitivityScale = parseFloat(sensEl.value);
@@ -239,11 +315,28 @@ export class GameOverlays {
     });
   }
 
+  public setDifficulty(mode: DifficultyMode): void {
+    this.settings.difficulty = mode;
+    saveGameSettings(this.settings);
+    this.syncLabels();
+  }
+
   private syncLabels(): void {
     document.getElementById('set-sens-val')!.textContent = `${this.settings.sensitivityScale.toFixed(1)}x`;
     document.getElementById('set-fov-val')!.textContent = `${this.settings.fov}°`;
     document.getElementById('set-mus-val')!.textContent = `${Math.round(this.settings.musicVol * 100)}%`;
     document.getElementById('set-sfx-val')!.textContent = `${Math.round(this.settings.sfxVol * 100)}%`;
+
+    const diffBtns = this.pauseRoot.querySelectorAll('.diff-opt');
+    diffBtns.forEach((btn) => {
+      const el = btn as HTMLElement;
+      const d = el.dataset.diff as DifficultyMode;
+      const active = d === this.settings.difficulty;
+      const accent = d === 'easy' ? '#22FF9A' : d === 'hard' ? '#FF2848' : '#00F0FF';
+      el.style.borderColor = active ? accent : 'rgba(124,141,168,0.45)';
+      el.style.color = active ? accent : '#9BB0CE';
+      el.style.background = active ? (d === 'easy' ? 'rgba(34,255,154,0.16)' : d === 'hard' ? 'rgba(255,40,72,0.18)' : 'rgba(0,240,255,0.16)') : 'rgba(16,26,44,0.85)';
+    });
   }
 
   public showResults(stats: ClearStatsPayload): void {
@@ -277,5 +370,46 @@ export class GameOverlays {
 
   public get isResultsOpen(): boolean {
     return this.resultsRoot.style.display === 'flex';
+  }
+
+  public showDeath(info: DeathScreenPayload): void {
+    this.deathOpenedAt = performance.now();
+    document.getElementById('death-sector-tag')!.textContent = `SECTOR 0${info.sector + 1}`;
+    document.getElementById('death-cause-val')!.textContent = info.cause;
+
+    const statusBox = document.getElementById('death-status-box')!;
+    const titleEl = document.getElementById('death-lives-title')!;
+    const subEl = document.getElementById('death-lives-sub')!;
+
+    if (info.isBossFight) {
+      const isLast = info.bossLivesLeft <= 1;
+      statusBox.style.borderLeftColor = isLast ? '#FF2848' : '#FFAA20';
+      titleEl.style.color = isLast ? '#FF2848' : '#FFAA20';
+      titleEl.textContent = isLast
+        ? 'FINAL BOSS LIFE // 1 OF 3 REMAINING'
+        : `BOSS ARENA // ${info.bossLivesLeft} OF 3 LIVES REMAINING`;
+      subEl.textContent = isLast
+        ? 'ONE MORE DEATH RESTARTS HEL\'S CRUCIBLE FROM SECTOR 01'
+        : 'DODGE SHOCKWAVES WITH [SPACE] OR [E] • HEAL CELLS ACTIVE IN ARENA';
+    } else {
+      statusBox.style.borderLeftColor = '#00F0FF';
+      titleEl.style.color = '#00F0FF';
+      titleEl.textContent = 'CHECKPOINT LOCKED // FREE RESPAWN';
+      subEl.textContent = `SECTOR ${info.sector + 1} READY • RUN DEATHS: ${info.deaths}`;
+    }
+
+    this.deathRoot.style.display = 'flex';
+  }
+
+  public hideDeath(): void {
+    this.deathRoot.style.display = 'none';
+  }
+
+  public get isDeathOpen(): boolean {
+    return this.deathRoot.style.display === 'flex';
+  }
+
+  public get isDeathConfirmReady(): boolean {
+    return performance.now() - this.deathOpenedAt >= 320;
   }
 }

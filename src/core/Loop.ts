@@ -97,6 +97,9 @@ export class GameLoop {
 
     if (this.isPaused) {
       this.accumulator = 0;
+      if (this.world.awaitingRespawn) {
+        this.camera.update(this.world.player, 1.0, this.look, frameTime);
+      }
       this.renderer.setSpeedFactor(0);
       this.renderer.render(this.camera.camera, frameTime);
       return;
@@ -119,7 +122,7 @@ export class GameLoop {
     const alpha = this.accumulator / GameLoop.DT;
     const playerSpeed = Math.hypot(this.world.player.velX, this.world.player.velY, this.world.player.velZ);
     const activeBoss = this.world.enemies.getActiveBoss();
-    const isBossPhase2 = activeBoss !== null && activeBoss.hp > 0 && activeBoss.hp <= 4 && this.world.isInBossFight();
+    const isBossPhase2 = activeBoss !== null && activeBoss.hp > 0 && activeBoss.hp <= Math.ceil(activeBoss.maxHp * 0.5) && this.world.isInBossFight();
 
     this.camera.update(this.world.player, alpha, this.look, frameTime);
     if (!this.camera.isInHitStop) {

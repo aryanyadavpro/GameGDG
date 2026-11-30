@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Player } from '../sim/Player';
+import { PlayerState } from '../sim/PlayerStates';
 import { MathUtil } from '../core/MathUtil';
 import { PointerLook } from '../input/PointerLook';
 import { EventBus } from '../core/EventBus';
@@ -8,6 +9,7 @@ export class FPPCamera {
   public readonly camera: THREE.PerspectiveCamera;
   public baseFov = 95;
   private currentRoll = 0;
+  private currentDeathDrop = 0;
   private currentFov = 95;
   private shakeIntensity = 0;
   private shakeTime = 0;
@@ -39,11 +41,20 @@ export class FPPCamera {
       this.hitStopTimer = 0.085;
       this.shakeIntensity = Math.max(this.shakeIntensity, 0.075);
     });
+    EventBus.on('BossEntryImpact', () => {
+      this.shakeIntensity = Math.max(this.shakeIntensity, 0.16);
+    });
     EventBus.on('DashStarted', () => {
       this.shakeIntensity = Math.max(this.shakeIntensity, 0.025);
     });
     EventBus.on('GlassBroken', () => {
       this.shakeIntensity = Math.max(this.shakeIntensity, 0.035);
+    });
+    EventBus.on('PlayerSpawned', () => {
+      this.currentRoll = 0;
+      this.currentDeathDrop = 0;
+      this.shakeIntensity = 0;
+      this.hitStopTimer = 0;
     });
   }
 
@@ -72,15 +83,20 @@ export class FPPCamera {
       this.shakeIntensity *= Math.exp(-16.0 * dt);
     }
 
-    this.camera.position.set(this.frozenX + shakeX, this.frozenY + shakeY, this.frozenZ);
+    const targetDrop = player.state === PlayerState.Dead ? -0.58 : 0;
+    this.currentDeathDrop = MathUtil.lerp(this.currentDeathDrop, targetDrop, 1.0 - Math.exp(-10.0 * dt));
+
+    this.camera.position.set(this.frozenX + shakeX, this.frozenY + this.currentDeathDrop + shakeY, this.frozenZ);
 
     // Live pointer look orientation
     this.camera.rotation.y = look.yaw;
     this.camera.rotation.x = look.pitch;
 
-    // Wall-run camera roll (±7 degrees = ~0.122 rad)
+    // Wall-run camera roll (±7 degrees = ~0.122 rad) or flatline collapse roll on death
     let targetRoll = 0;
-    if (player.state === 'WALL-RUN') {
+    if (player.state === PlayerState.Dead) {
+      targetRoll = 0.24;
+    } else if (player.state === PlayerState.WallRun) {
       targetRoll = player.wallSide === 'left' ? -0.122 : 0.122;
     }
     const rollLerp = 1.0 - Math.exp(-12.0 * dt);
