@@ -121,7 +121,9 @@ export default async function handler(req, res) {
     sendJson(res, 200, {
       ok: true,
       service: 'ghostloop-vercel-mongo',
-      storage: info.storage
+      storage: info.storage,
+      mongoConfigured: info.mongoConfigured,
+      reason: info.reason || undefined
     });
     return;
   }
@@ -136,7 +138,14 @@ export default async function handler(req, res) {
   const now = Date.now();
 
   if (action === 'ping') {
-    sendJson(res, 200, { ok: true, t: Number(body.t) || 0, serverTime: now, storage: info.storage });
+    sendJson(res, 200, {
+      ok: true,
+      t: Number(body.t) || 0,
+      serverTime: now,
+      storage: info.storage,
+      mongoConfigured: info.mongoConfigured,
+      reason: info.reason || undefined
+    });
     return;
   }
 
@@ -191,9 +200,13 @@ export default async function handler(req, res) {
   const code = String(body.code || '').trim().toUpperCase();
   let room = await loadRoomDoc(code);
   if (!room) {
+    const extra = info.storage !== 'mongodb'
+      ? ` [Vercel fallback: ${info.reason || 'MongoDB inactive'}]`
+      : '';
     sendJson(res, 404, {
-      error: `Room ${code || '-----'} not found or expired.`,
-      code: 'NOT_FOUND'
+      error: `Room ${code || '-----'} not found or expired.${extra}`,
+      code: 'NOT_FOUND',
+      storage: info.storage
     });
     return;
   }

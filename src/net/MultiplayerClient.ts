@@ -63,6 +63,7 @@ export class MultiplayerClient {
   public room: RoomSnapshot | null = null;
   public transport: TransportKind = 'disconnected';
   public cloudStorage: 'unknown' | 'memory' | 'mongodb' = 'unknown';
+  public cloudReason = '';
   public pingMs = 0;
 
   private ws: WebSocket | null = null;
@@ -76,6 +77,7 @@ export class MultiplayerClient {
   private localRooms = new Map<string, RoomSnapshot>();
 
   private customWsUrl = '';
+  private connectPromise: Promise<void> | null = null;
   private cloudLatestState: LocalSyncPayload | null = null;
   private pendingSignalsOut: { toId: string; kind: string; payload: unknown }[] = [];
   private pendingPvpOut: { targetId: string; dmg: number; weapon: HeroClass; slashStyle: number }[] = [];
@@ -133,15 +135,18 @@ export class MultiplayerClient {
     return '';
   }
 
-  public connect(explicitUrl?: string): void {
+  public connect(explicitUrl?: string): Promise<void> {
     if (
       this.ws &&
-      (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)
+      this.ws.readyState === WebSocket.OPEN
     ) {
-      return;
+      return Promise.resolve();
     }
-    if (this.transport === 'cloud-relay' || this.transport === 'cloud-p2p') {
-      return;
+    if (this.transport === 'cloud-relay' || this.transport === 'cloud-p2p' || this.transport === 'broadcast') {
+      return Promise.resolve();
+    }
+    if (this.connectPromise) {
+      return this.connectPromise;
     }
 
     this.clearTimers();
@@ -150,75 +155,92 @@ export class MultiplayerClient {
 
     const wsUrl = this.resolveWsUrl(explicitUrl);
     if (!wsUrl || typeof WebSocket === 'undefined') {
-      void this.probeCloudOrFallback();
-      return;
+      this.connectPromise = this.probeCloudOrFallback().finally(() => {
+        this.connectPromise = null;
+      });
+      return this.connectPromise;
     }
 
-    let opened = false;
-    try {
-      const sock = new WebSocket(wsUrl);
-      this.ws = sock;
-
-      this.connectTimeout = window.setTimeout(() => {
-        if (!opened) {
-          try {
-            sock.close();
-          } catch {
-            // ignore
-          }
-          this.ws = null;
-          void this.probeCloudOrFallback();
+    this.connectPromise = new Promise<void>((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (!settled) {
+          settled = true;
+          this.connectPromise = null;
+          resolve();
         }
-      }, 1100);
-
-      sock.onopen = () => {
-        opened = true;
-        if (this.connectTimeout !== null) {
-          clearTimeout(this.connectTimeout);
-          this.connectTimeout = null;
-        }
-        this.transport = 'websocket';
-        this.onStatusChanged?.(this.transport, this.pingMs);
-        this.sendRaw({ type: 'PING', t: performance.now() });
-        this.pingTimer = window.setInterval(() => {
-          if (this.ws?.readyState === WebSocket.OPEN) {
-            this.sendRaw({ type: 'PING', t: performance.now() });
-          }
-        }, 2500);
       };
 
-      sock.onmessage = (ev) => {
-        this.handleServerMessage(String(ev.data || ''));
-      };
+      let opened = false;
+      try {
+        const sock = new WebSocket(wsUrl);
+        this.ws = sock;
 
-      sock.onclose = () => {
-        if (this.connectTimeout !== null) {
-          clearTimeout(this.connectTimeout);
-          this.connectTimeout = null;
-        }
-        if (this.ws === sock) {
-          this.ws = null;
-        }
-        if (!opened) {
-          void this.probeCloudOrFallback();
-        } else {
-          this.transport = 'disconnected';
+        this.connectTimeout = window.setTimeout(() => {
+          if (!opened) {
+            try {
+              sock.close();
+            } catch {
+              // ignore
+            }
+            this.ws = null;
+            void this.probeCloudOrFallback().finally(done);
+          }
+        }, 1100);
+
+        sock.onopen = () => {
+          opened = true;
+          if (this.connectTimeout !== null) {
+            clearTimeout(this.connectTimeout);
+            this.connectTimeout = null;
+          }
+          this.transport = 'websocket';
           this.onStatusChanged?.(this.transport, this.pingMs);
-        }
-      };
+          this.sendRaw({ type: 'PING', t: performance.now() });
+          this.pingTimer = window.setInterval(() => {
+            if (this.ws?.readyState === WebSocket.OPEN) {
+              this.sendRaw({ type: 'PING', t: performance.now() });
+            }
+          }, 2500);
+          done();
+        };
 
-      sock.onerror = () => {
-        if (!opened) {
-          try {
-            sock.close();
-          } catch {
-            // ignore
+        sock.onmessage = (ev) => {
+          this.handleServerMessage(String(ev.data || ''));
+        };
+
+        sock.onclose = () => {
+          if (this.connectTimeout !== null) {
+            clearTimeout(this.connectTimeout);
+            this.connectTimeout = null;
           }
-        }
-      };
-    } catch {
-      void this.probeCloudOrFallback();
-    }
+          if (this.ws === sock) {
+            this.ws = null;
+          }
+          if (!opened) {
+            void this.probeCloudOrFallback().finally(done);
+          } else {
+            this.transport = 'disconnected';
+            this.onStatusChanged?.(this.transport, this.pingMs);
+            done();
+          }
+        };
+
+        sock.onerror = () => {
+          if (!opened) {
+            try {
+              sock.close();
+            } catch {
+              // ignore
+            }
+          }
+        };
+      } catch {
+        void this.probeCloudOrFallback().finally(done);
+      }
+    });
+
+    return this.connectPromise;
   }
 
   private async probeCloudOrFallback(): Promise<void> {
@@ -238,13 +260,14 @@ export class MultiplayerClient {
         this.enableBroadcastFallback();
         return;
       }
-      const data = (await res.json()) as { ok?: boolean; storage?: string };
+      const data = (await res.json()) as { ok?: boolean; storage?: string; reason?: string };
       if (!data?.ok) {
         this.enableBroadcastFallback();
         return;
       }
       this.pingMs = Math.max(1, Math.round(performance.now() - t0));
       this.cloudStorage = data.storage === 'mongodb' ? 'mongodb' : 'memory';
+      this.cloudReason = String(data.reason || '');
       this.transport = 'cloud-relay';
       if (!this.selfId) {
         this.selfId = this.localPeerId;
@@ -332,33 +355,23 @@ export class MultiplayerClient {
     mode: RoomMode;
     allowIndependentMaps: boolean;
   }): void {
-    this.connect();
-    if (this.isCloudMode()) {
-      void this.cloudPost({ action: 'create', peerId: this.selfId, ...opts, maxPlayers: 6 });
-      return;
-    }
-    window.setTimeout(() => {
+    void this.connect().then(() => {
       if (this.isCloudMode()) {
         void this.cloudPost({ action: 'create', peerId: this.selfId, ...opts, maxPlayers: 6 });
       } else {
         this.sendRaw({ type: 'CREATE_ROOM', ...opts, maxPlayers: 6 });
       }
-    }, this.transport === 'websocket' || this.transport === 'broadcast' ? 0 : 250);
+    });
   }
 
   public joinRoom(opts: { code: string; name: string; heroClass: HeroClass; mapId: string }): void {
-    this.connect();
-    if (this.isCloudMode()) {
-      void this.cloudPost({ action: 'join', peerId: this.selfId, ...opts });
-      return;
-    }
-    window.setTimeout(() => {
+    void this.connect().then(() => {
       if (this.isCloudMode()) {
         void this.cloudPost({ action: 'join', peerId: this.selfId, ...opts });
       } else {
         this.sendRaw({ type: 'JOIN_ROOM', ...opts });
       }
-    }, this.transport === 'websocket' || this.transport === 'broadcast' ? 0 : 250);
+    });
   }
 
   public leaveRoom(): void {

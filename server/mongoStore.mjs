@@ -13,6 +13,7 @@ const memState =
     envLoaded: false,
     indexesEnsured: false,
     lastConnectFailAt: 0,
+    lastErrorMsg: '',
     testDbOverride: null
   });
 
@@ -80,11 +81,13 @@ export async function getMongoDb() {
     globalThis.__ghostloopMongoClientPromise = client.connect().catch((err) => {
       globalThis.__ghostloopMongoClientPromise = null;
       memState.lastConnectFailAt = Date.now();
+      memState.lastErrorMsg = `${err?.name || 'MongoError'}: ${String(err?.message || 'Connection failed').replace(/mongodb\+srv:\/\/[^@]+@/gi, 'mongodb+srv://***@').slice(0, 140)}`;
       throw err;
     });
   }
 
   const connectedClient = await globalThis.__ghostloopMongoClientPromise;
+  memState.lastErrorMsg = '';
   const db = connectedClient.db(dbName);
 
   if (!memState.indexesEnsured) {
@@ -142,15 +145,20 @@ export function pruneStalePlayersFromRoom(room, now = Date.now()) {
 }
 
 export async function getStorageInfo() {
+  loadLocalDotEnvOnce();
+  const configured = Boolean(memState.testDbOverride || (process.env.MONGODB_URI || '').trim());
   try {
     const db = await getMongoDb();
     if (db) {
-      return { storage: 'mongodb', ok: true };
+      return { storage: 'mongodb', ok: true, mongoConfigured: true, reason: '' };
     }
-  } catch {
-    // Fallback to memory below
+  } catch (err) {
+    memState.lastErrorMsg = `${err?.name || 'MongoError'}: ${String(err?.message || 'Connection failed').replace(/mongodb\+srv:\/\/[^@]+@/gi, 'mongodb+srv://***@').slice(0, 140)}`;
   }
-  return { storage: 'memory', ok: true };
+  const reason = !configured
+    ? 'MONGODB_URI not set in environment'
+    : memState.lastErrorMsg || 'MongoDB unreachable (in-memory cooldown)';
+  return { storage: 'memory', ok: true, mongoConfigured: configured, reason };
 }
 
 export async function loadRoomDoc(code) {
