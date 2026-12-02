@@ -130,6 +130,93 @@ export class SpatialGrid {
     return false;
   }
 
+  /**
+   * Deterministic solid raycast distance along normalized (dx, dy, dz) up to maxDist.
+   * Stops cleanly at walls/floors/pylons so Gunner shots never pierce geometry.
+   * Zero allocations.
+   */
+  public raycastSolidDist(
+    ox: number,
+    oy: number,
+    oz: number,
+    dx: number,
+    dy: number,
+    dz: number,
+    maxDist: number
+  ): number {
+    const tx = ox + dx * maxDist;
+    const ty = oy + dy * maxDist;
+    const tz = oz + dz * maxDist;
+    const rMinX = ox < tx ? ox : tx;
+    const rMaxX = ox > tx ? ox : tx;
+    const rMinY = oy < ty ? oy : ty;
+    const rMaxY = oy > ty ? oy : ty;
+    const rMinZ = oz < tz ? oz : tz;
+    const rMaxZ = oz > tz ? oz : tz;
+
+    let bestT = 1.0;
+    const segX = tx - ox;
+    const segY = ty - oy;
+    const segZ = tz - oz;
+
+    for (let i = 0; i < this.colliders.length; i++) {
+      const col = this.colliders[i];
+      if (col.isTrigger || col.isKill || col.surface === 'glass') continue;
+      if (
+        rMaxX < col.minX || rMinX > col.maxX ||
+        rMaxY < col.minY || rMinY > col.maxY ||
+        rMaxZ < col.minZ || rMinZ > col.maxZ
+      ) {
+        continue;
+      }
+
+      let tMin = 0.0;
+      let tMax = bestT;
+
+      if (Math.abs(segX) < 1e-6) {
+        if (ox < col.minX || ox > col.maxX) continue;
+      } else {
+        const inv = 1.0 / segX;
+        let t1 = (col.minX - ox) * inv;
+        let t2 = (col.maxX - ox) * inv;
+        if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+        if (t1 > tMin) tMin = t1;
+        if (t2 < tMax) tMax = t2;
+        if (tMin > tMax) continue;
+      }
+
+      if (Math.abs(segY) < 1e-6) {
+        if (oy < col.minY || oy > col.maxY) continue;
+      } else {
+        const inv = 1.0 / segY;
+        let t1 = (col.minY - oy) * inv;
+        let t2 = (col.maxY - oy) * inv;
+        if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+        if (t1 > tMin) tMin = t1;
+        if (t2 < tMax) tMax = t2;
+        if (tMin > tMax) continue;
+      }
+
+      if (Math.abs(segZ) < 1e-6) {
+        if (oz < col.minZ || oz > col.maxZ) continue;
+      } else {
+        const inv = 1.0 / segZ;
+        let t1 = (col.minZ - oz) * inv;
+        let t2 = (col.maxZ - oz) * inv;
+        if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+        if (t1 > tMin) tMin = t1;
+        if (t2 < tMax) tMax = t2;
+        if (tMin > tMax) continue;
+      }
+
+      if (tMin >= 0.0 && tMin < bestT) {
+        bestT = tMin;
+      }
+    }
+
+    return bestT * maxDist;
+  }
+
   public getCollider(idx: number): Collider {
     return this.colliders[idx];
   }

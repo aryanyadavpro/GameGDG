@@ -104,16 +104,20 @@ export class AudioEngine {
 
   private setupEvents(): void {
     EventBus.on('JumpStarted', () => this.playJump());
-    EventBus.on('SlashFired', () => this.playSlash());
+    EventBus.on('SlashFired', (p) => this.playSlash(p.style ?? 0));
     EventBus.on('EnemyKilled', () => this.playKill());
     EventBus.on('DeflectTriggered', () => this.playDeflect());
     EventBus.on('BlockClashed', () => this.playBlockClash());
     EventBus.on('BossAttackTelegraph', () => this.playBossTelegraph());
     EventBus.on('BossShockwaveSlam', () => this.playBossShockwaveSlam());
+    EventBus.on('BossEntryStarted', () => this.playBossEntryApproach());
     EventBus.on('BossEntryImpact', () => this.playBossShockwaveSlam());
     EventBus.on('BossDamaged', () => this.playBossDamaged());
+    EventBus.on('BossPhase2', () => this.playBossShockwaveSlam());
+    EventBus.on('BossPostureBroken', () => this.playBossRiposte());
     EventBus.on('BossDefeated', () => this.playBossDefeated());
     EventBus.on('GlassBroken', () => this.playGlass());
+    EventBus.on('PylonDestroyed', () => this.playGlass());
     EventBus.on('SlowmoToggled', (p) => this.setSlowmo(p.active));
     EventBus.on('DashStarted', () => this.playDash());
     EventBus.on('WallRunStarted', () => this.playWallRun());
@@ -121,6 +125,9 @@ export class AudioEngine {
     EventBus.on('GrappleAttached', () => this.playGrapple());
     EventBus.on('PlayerDamaged', () => this.playDamageHit());
     EventBus.on('HealthPickedUp', () => this.playHealthPickup());
+    EventBus.on('GunShotFired', () => this.playGunshot());
+    EventBus.on('GunEmpty', () => this.playDryFire());
+    EventBus.on('AmmoPickedUp', () => this.playAmmoPickup());
     EventBus.on('BossRiposte', () => this.playBossRiposte());
     EventBus.on('PlayerDied', () => this.playDeath());
     EventBus.on('CheckpointReached', () => this.playCheckpoint());
@@ -129,20 +136,78 @@ export class AudioEngine {
     EventBus.on('NarrationStop', () => this.stopNarration());
   }
 
-  public playSlash(): void {
+  public playSlash(style: number = 0): void {
     if (!this.ctx || !this.sfxGain) return;
     const t = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(950, t);
-    osc.frequency.exponentialRampToValueAtTime(220, t + 0.09);
-    gain.gain.setValueAtTime(0.28, t);
-    gain.gain.exponentialRampToValueAtTime(0.01, t + 0.11);
-    osc.connect(gain);
-    gain.connect(this.sfxGain);
-    osc.start(t);
-    osc.stop(t + 0.12);
+    if (style === 2) {
+      // 360° Tsukikage Spin Finisher: deep circular whoosh + metallic ring
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(420, t);
+      osc.frequency.exponentialRampToValueAtTime(115, t + 0.18);
+      gain.gain.setValueAtTime(0.34, t);
+      gain.gain.exponentialRampToValueAtTime(0.01, t + 0.20);
+      osc.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(t);
+      osc.stop(t + 0.21);
+
+      const ring = this.ctx.createOscillator();
+      const rg = this.ctx.createGain();
+      ring.type = 'triangle';
+      ring.frequency.setValueAtTime(1420, t);
+      ring.frequency.exponentialRampToValueAtTime(860, t + 0.15);
+      rg.gain.setValueAtTime(0.18, t);
+      rg.gain.exponentialRampToValueAtTime(0.01, t + 0.16);
+      ring.connect(rg);
+      rg.connect(this.sfxGain);
+      ring.start(t);
+      ring.stop(t + 0.17);
+    } else if (style === 3) {
+      // Lightning Piercing Thrust: sharp high-velocity air snap
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(1680, t);
+      osc.frequency.exponentialRampToValueAtTime(360, t + 0.08);
+      gain.gain.setValueAtTime(0.32, t);
+      gain.gain.exponentialRampToValueAtTime(0.01, t + 0.10);
+      osc.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(t);
+      osc.stop(t + 0.11);
+    } else if (style === 4) {
+      // Plunging Helm-Splitter: heavy vertical overhead cleave
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(490, t);
+      osc.frequency.exponentialRampToValueAtTime(88, t + 0.16);
+      gain.gain.setValueAtTime(0.35, t);
+      gain.gain.exponentialRampToValueAtTime(0.01, t + 0.18);
+      osc.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(t);
+      osc.stop(t + 0.19);
+    } else if (style === 5) {
+      // Rising Crescent Uppercut: ascending bright slash sweep
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(420, t);
+      osc.frequency.exponentialRampToValueAtTime(1240, t + 0.10);
+      gain.gain.setValueAtTime(0.28, t);
+      gain.gain.exponentialRampToValueAtTime(0.01, t + 0.12);
+      osc.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(t);
+      osc.stop(t + 0.13);
+    } else {
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(style === 1 ? 1080 : 950, t);
+      osc.frequency.exponentialRampToValueAtTime(style === 1 ? 260 : 220, t + 0.09);
+      gain.gain.setValueAtTime(0.28, t);
+      gain.gain.exponentialRampToValueAtTime(0.01, t + 0.11);
+      osc.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(t);
+      osc.stop(t + 0.12);
+    }
   }
 
   public playKill(): void {
@@ -209,6 +274,23 @@ export class AudioEngine {
     osc.stop(t + 0.4);
   }
 
+  public playBossEntryApproach(): void {
+    if (!this.ctx || !this.sfxGain) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(260, t);
+    osc.frequency.exponentialRampToValueAtTime(48, t + 0.72);
+    gain.gain.setValueAtTime(0.04, t);
+    gain.gain.linearRampToValueAtTime(0.45, t + 0.65);
+    gain.gain.exponentialRampToValueAtTime(0.01, t + 0.76);
+    osc.connect(gain);
+    gain.connect(this.sfxGain);
+    osc.start(t);
+    osc.stop(t + 0.78);
+  }
+
   public playBossShockwaveSlam(): void {
     if (!this.ctx || !this.sfxGain) return;
     const t = this.ctx.currentTime;
@@ -271,6 +353,66 @@ export class AudioEngine {
     gain.connect(this.sfxGain);
     osc.start(t);
     osc.stop(t + 0.18);
+  }
+
+  public playGunshot(): void {
+    if (!this.ctx || !this.sfxGain) return;
+    const t = this.ctx.currentTime;
+    const sub = this.ctx.createOscillator();
+    const subGain = this.ctx.createGain();
+    sub.type = 'sawtooth';
+    sub.frequency.setValueAtTime(240, t);
+    sub.frequency.exponentialRampToValueAtTime(44, t + 0.11);
+    subGain.gain.setValueAtTime(0.55, t);
+    subGain.gain.exponentialRampToValueAtTime(0.01, t + 0.12);
+    sub.connect(subGain);
+    subGain.connect(this.sfxGain);
+    sub.start(t);
+    sub.stop(t + 0.13);
+
+    const coil = this.ctx.createOscillator();
+    const coilGain = this.ctx.createGain();
+    coil.type = 'triangle';
+    coil.frequency.setValueAtTime(2400, t);
+    coil.frequency.exponentialRampToValueAtTime(560, t + 0.08);
+    coilGain.gain.setValueAtTime(0.32, t);
+    coilGain.gain.exponentialRampToValueAtTime(0.01, t + 0.09);
+    coil.connect(coilGain);
+    coilGain.connect(this.sfxGain);
+    coil.start(t);
+    coil.stop(t + 0.10);
+  }
+
+  public playDryFire(): void {
+    if (!this.ctx || !this.sfxGain) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(920, t);
+    osc.frequency.exponentialRampToValueAtTime(420, t + 0.035);
+    gain.gain.setValueAtTime(0.24, t);
+    gain.gain.exponentialRampToValueAtTime(0.01, t + 0.04);
+    osc.connect(gain);
+    gain.connect(this.sfxGain);
+    osc.start(t);
+    osc.stop(t + 0.045);
+  }
+
+  public playAmmoPickup(): void {
+    if (!this.ctx || !this.sfxGain) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(660, t);
+    osc.frequency.exponentialRampToValueAtTime(1320, t + 0.11);
+    gain.gain.setValueAtTime(0.40, t);
+    gain.gain.exponentialRampToValueAtTime(0.01, t + 0.14);
+    osc.connect(gain);
+    gain.connect(this.sfxGain);
+    osc.start(t);
+    osc.stop(t + 0.15);
   }
 
   public playJump(): void {

@@ -4,11 +4,14 @@ import { PlayerState } from '../sim/PlayerStates';
 import { MathUtil } from '../core/MathUtil';
 import { PointerLook } from '../input/PointerLook';
 import { EventBus } from '../core/EventBus';
+import { SLASH_STYLE } from '../sim/PlayerStates';
 
 export class FPPCamera {
   public readonly camera: THREE.PerspectiveCamera;
   public baseFov = 95;
   private currentRoll = 0;
+  private slashPitchKick = 0;
+  private slashRollKick = 0;
   private currentDeathDrop = 0;
   private currentFov = 95;
   private shakeIntensity = 0;
@@ -41,17 +44,44 @@ export class FPPCamera {
       this.hitStopTimer = 0.085;
       this.shakeIntensity = Math.max(this.shakeIntensity, 0.075);
     });
+    EventBus.on('BossEntryStarted', () => {
+      this.shakeIntensity = Math.max(this.shakeIntensity, 0.055);
+    });
     EventBus.on('BossEntryImpact', () => {
-      this.shakeIntensity = Math.max(this.shakeIntensity, 0.16);
+      this.hitStopTimer = Math.max(this.hitStopTimer, 0.065);
+      this.shakeIntensity = Math.max(this.shakeIntensity, 0.24);
     });
     EventBus.on('DashStarted', () => {
       this.shakeIntensity = Math.max(this.shakeIntensity, 0.025);
     });
+    EventBus.on('GunShotFired', (p) => {
+      this.shakeIntensity = Math.max(this.shakeIntensity, p.hit ? 0.048 : 0.026);
+    });
     EventBus.on('GlassBroken', () => {
       this.shakeIntensity = Math.max(this.shakeIntensity, 0.035);
     });
+    EventBus.on('SlashFired', (p) => {
+      const s = p.style ?? 0;
+      if (s === SLASH_STYLE.SPIN_FINISHER) {
+        this.slashRollKick = -0.10;
+        this.shakeIntensity = Math.max(this.shakeIntensity, 0.045);
+      } else if (s === SLASH_STYLE.THRUST) {
+        this.slashPitchKick = 0.025;
+        this.shakeIntensity = Math.max(this.shakeIntensity, 0.04);
+      } else if (s === SLASH_STYLE.PLUNGE) {
+        this.slashPitchKick = -0.075;
+        this.shakeIntensity = Math.max(this.shakeIntensity, 0.05);
+      } else if (s === SLASH_STYLE.UPPERCUT) {
+        this.slashPitchKick = 0.068;
+        this.slashRollKick = 0.05;
+      } else {
+        this.slashRollKick = p.comboIndex === 0 ? -0.038 : 0.038;
+      }
+    });
     EventBus.on('PlayerSpawned', () => {
       this.currentRoll = 0;
+      this.slashPitchKick = 0;
+      this.slashRollKick = 0;
       this.currentDeathDrop = 0;
       this.shakeIntensity = 0;
       this.hitStopTimer = 0;
@@ -88,9 +118,12 @@ export class FPPCamera {
 
     this.camera.position.set(this.frozenX + shakeX, this.frozenY + this.currentDeathDrop + shakeY, this.frozenZ);
 
-    // Live pointer look orientation
+    // Live pointer look orientation + crisp decaying attack pitch/roll recoil
+    const kickDecay = Math.exp(-16.0 * dt);
+    this.slashPitchKick *= kickDecay;
+    this.slashRollKick *= kickDecay;
     this.camera.rotation.y = look.yaw;
-    this.camera.rotation.x = look.pitch;
+    this.camera.rotation.x = look.pitch + this.slashPitchKick;
 
     // Wall-run camera roll (±7 degrees = ~0.122 rad) or flatline collapse roll on death
     let targetRoll = 0;
@@ -101,7 +134,7 @@ export class FPPCamera {
     }
     const rollLerp = 1.0 - Math.exp(-12.0 * dt);
     this.currentRoll = MathUtil.lerp(this.currentRoll, targetRoll, rollLerp);
-    this.camera.rotation.z = this.currentRoll;
+    this.camera.rotation.z = this.currentRoll + this.slashRollKick;
 
     // FOV kick by speed
     const speed = MathUtil.len3D(player.velX, player.velY, player.velZ);

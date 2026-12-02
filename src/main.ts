@@ -2,6 +2,7 @@ import './ui/styles/tokens.css';
 import { GameRenderer } from './render/Renderer';
 import { FPPCamera } from './render/Camera';
 import { CyberKatana } from './render/Katana';
+import { GunnerWeapon } from './render/GunnerWeapon';
 import { World } from './sim/World';
 import { LevelBuilder } from './render/LevelBuilder';
 import { PointerLook } from './input/PointerLook';
@@ -11,8 +12,22 @@ import { Hud } from './ui/hud/Hud';
 import { TutorialSystem } from './ui/tutorial/Tutorial';
 import { GameLoop } from './core/Loop';
 import { EventBus } from './core/EventBus';
-import { DIFFICULTY_PROFILES, DifficultyMode } from './core/Config';
-import { LEVELS, CampaignProgress, buildLevel, isLevelUnlocked, markLevelCleared } from './levels/levels';
+import { Config, DIFFICULTY_PROFILES, DifficultyMode } from './core/Config';
+import { MathUtil } from './core/MathUtil';
+import { HeroClass } from './sim/PlayerStates';
+import {
+  LEVELS,
+  CampaignProgress,
+  buildLevelById,
+  findLevelById,
+  getAllPlayableLevels,
+  isLevelUnlocked,
+  markLevelCleared
+} from './levels/levels';
+import { MP_LEVELS } from './levels/multiplayerLevels';
+import { MultiplayerClient } from './net/MultiplayerClient';
+import { RemoteRunnerRenderer } from './render/RemoteRunnerRenderer';
+import { MultiplayerOverlay } from './ui/overlays/MultiplayerOverlay';
 import { StoryCinematic, StoryMode } from './render/StoryCinematic';
 import { GameOverlays, GameSettings, loadGameSettings } from './ui/overlays/Overlays';
 
@@ -49,20 +64,30 @@ function main() {
   const progress = loadProgress();
   const settings = loadGameSettings();
   let currentLevelIdx = 0;
+  let currentLevelId = LEVELS[0].id;
+  let selectedHeroClass: HeroClass = 'blade';
   let hasStartedRun = false;
+  let isMultiplayerMatch = false;
 
   // 1. Core Systems Initialization
   const renderer = new GameRenderer();
+  renderer.setGraphicsQuality(settings.graphicsQuality);
   document.body.appendChild(renderer.domElement);
 
   const camera = new FPPCamera();
   const katana = new CyberKatana();
   camera.camera.add(katana.group);
+  const gunnerWeapon = new GunnerWeapon(renderer.scene);
+  camera.camera.add(gunnerWeapon.group);
   renderer.attachCamera(camera.camera);
 
   const world = new World();
   world.deferRespawnOnDeath = true;
+  world.player.heroClass = selectedHeroClass;
   const levelBuilder = new LevelBuilder(renderer.scene);
+  const remoteRunners = new RemoteRunnerRenderer();
+  renderer.scene.add(remoteRunners.group);
+  const mpClient = new MultiplayerClient();
   const look = new PointerLook();
   const input = new InputSampler();
   const audio = new AudioEngine();
@@ -72,12 +97,18 @@ function main() {
   let story: StoryCinematic;
   let loop: GameLoop;
 
+  let lastShotPacketTick = -999;
+  let lastShotEndX = 0;
+  let lastShotEndY = 0;
+  let lastShotEndZ = 0;
+
   const applySettings = (s: GameSettings) => {
     look.sensitivity = 0.0022 * s.sensitivityScale;
     camera.baseFov = s.fov;
     audio.setVolumes(s.musicVol, s.sfxVol);
     audio.setNarrationEnabled(s.narrationEnabled);
     renderer.bloomEnabled = s.bloomEnabled;
+    renderer.setGraphicsQuality(s.graphicsQuality);
     world.applyDifficulty(s.difficulty);
     if (overlays) {
       overlays.setDifficulty(s.difficulty);
@@ -92,7 +123,7 @@ function main() {
   const syncMenuDifficulty = () => {
     if (!menuDiffRowEl || !menuDiffDescEl) return;
     const prof = DIFFICULTY_PROFILES[settings.difficulty];
-    menuDiffDescEl.textContent = `MODE: ${prof.label} • ${prof.playerMaxHp} HP • ${prof.bossMaxHp} BOSS CORES • +${prof.healAmount} HEAL • 3 BOSS LIVES`;
+    menuDiffDescEl.textContent = `MODE: ${prof.label} • ${prof.playerMaxHp} HP • ${prof.bossMaxHp} BOSS CORES • +${prof.healAmount} HEAL • 3 BOSS LIVES${prof.label === 'HARD' ? ' • +REINFORCED GUARDS' : ''}`;
     const btns = menuDiffRowEl.querySelectorAll('.menu-diff-btn');
     btns.forEach((b) => {
       const el = b as HTMLElement;
@@ -106,29 +137,38 @@ function main() {
   };
   applySettings(settings);
 
-  const playIntroForLevel = (idx: number) => {
-    const lvl = LEVELS[idx];
+  const playIntroForLevel = (id: string) => {
     const sp = world.getSectorSpawn(0);
-    seenIntros.add(lvl.id);
-    story.startIntro(lvl.id, sp.posX, sp.posY - 0.1, sp.posZ, sp.yaw);
+    seenIntros.add(id);
+    story.startIntro(id, sp.posX, sp.posY - 0.1, sp.posZ, sp.yaw);
   };
 
-  const switchLevel = (idx: number, triggerIntro: boolean = false) => {
-    currentLevelIdx = Math.max(0, Math.min(LEVELS.length - 1, idx));
+  const switchToLevelId = (id: string, triggerIntro: boolean = false) => {
+    const desc = findLevelById(id) ?? LEVELS[0];
+    currentLevelId = desc.id;
+    const soloIdx = LEVELS.findIndex((l) => l.id === desc.id);
+    if (soloIdx >= 0) currentLevelIdx = soloIdx;
     if (overlays) {
       overlays.hideDeath();
     }
     hud.setVisible(true);
-    buildLevel(world, currentLevelIdx, settings.difficulty);
-    renderer.setAtmospherePreset(LEVELS[currentLevelIdx].id);
+    world.player.heroClass = selectedHeroClass;
+    buildLevelById(world, desc.id, settings.difficulty);
+    renderer.setAtmospherePreset(desc.id);
     levelBuilder.build(world);
     const sp = world.getSectorSpawn(0);
     world.respawnAt(sp.posX, sp.posY, sp.posZ, sp.yaw);
-    hud.setLevelTitle(LEVELS[currentLevelIdx].name);
+    world.player.heroClass = selectedHeroClass;
+    hud.setLevelTitle(desc.name);
     renderer.renderer.compile(renderer.scene, camera.camera);
-    if (triggerIntro && !seenIntros.has(LEVELS[currentLevelIdx].id)) {
-      playIntroForLevel(currentLevelIdx);
+    if (triggerIntro && !isMultiplayerMatch && !desc.id.startsWith('MP') && !seenIntros.has(desc.id)) {
+      playIntroForLevel(desc.id);
     }
+  };
+
+  const switchLevel = (idx: number, triggerIntro: boolean = false) => {
+    currentLevelIdx = Math.max(0, Math.min(LEVELS.length - 1, idx));
+    switchToLevelId(LEVELS[currentLevelIdx].id, triggerIntro);
   };
 
   // 2. Build Initial Level
@@ -146,9 +186,71 @@ function main() {
     look.pitch = 0;
   });
 
-  // Sequential level clear progression (01 -> 02 -> 03 -> 04 Boss), PB records, & Story finale
+  EventBus.on('GunShotFired', (p) => {
+    gunnerWeapon.triggerShot(p.originX, p.originY, p.originZ, p.endX, p.endY, p.endZ, p.hit);
+    lastShotPacketTick = world.tickCount;
+    lastShotEndX = p.endX;
+    lastShotEndY = p.endY;
+    lastShotEndZ = p.endZ;
+    if (mpClient.room?.mode === 'duel') {
+      const sinY = MathUtil.sin(look.yaw);
+      const cosY = MathUtil.cos(look.yaw);
+      const cosP = MathUtil.cos(look.pitch);
+      const sinP = MathUtil.sin(look.pitch);
+      const dx = -sinY * cosP;
+      const dy = sinP;
+      const dz = -cosY * cosP;
+      const hitTarget = remoteRunners.raycastDuelTarget(
+        p.originX,
+        p.originY,
+        p.originZ,
+        dx,
+        dy,
+        dz,
+        Config.gunMaxRange,
+        world.grid,
+        currentLevelId
+      );
+      if (hitTarget) {
+        mpClient.sendPvpHit(hitTarget, 50, 'gunner', 0);
+      }
+    }
+  });
+
+  EventBus.on('GunEmpty', () => {
+    gunnerWeapon.triggerEmpty();
+  });
+
+  EventBus.on('SlashFired', (p) => {
+    if (world.player.heroClass === 'gunner') {
+      gunnerWeapon.triggerBash();
+    }
+    if (mpClient.room?.mode === 'duel') {
+      const fwdX = -MathUtil.sin(look.yaw);
+      const fwdZ = -MathUtil.cos(look.yaw);
+      const targets = remoteRunners.findDuelSlashTargets(
+        world.player.posX,
+        world.player.posY,
+        world.player.posZ,
+        fwdX,
+        fwdZ,
+        currentLevelId
+      );
+      for (let t = 0; t < targets.length; t++) {
+        mpClient.sendPvpHit(targets[t], world.player.heroClass === 'gunner' ? 35 : 55, world.player.heroClass, p.style);
+      }
+    }
+  });
+
+  EventBus.on('BossDamaged', (p) => {
+    if (mpClient.room?.mode === 'coop') {
+      mpClient.sendBossHit(currentLevelId, p.id, p.hp, p.maxHp);
+    }
+  });
+
+  // Sequential level clear progression (01 -> 02 -> 03 -> 04 -> 05 Boss), PB records, & MP Finish
   EventBus.on('SectorCleared', (p) => {
-    const lvl = LEVELS[currentLevelIdx];
+    const lvl = findLevelById(currentLevelId) ?? LEVELS[currentLevelIdx];
     const bestTimes = progress.bestTimes || (progress.bestTimes = {});
     const bestRanks = progress.bestRanks || (progress.bestRanks = {});
     const prevBest = bestTimes[lvl.id];
@@ -158,12 +260,20 @@ function main() {
       bestRanks[lvl.id] = p.rank;
     }
 
-    markLevelCleared(progress, lvl.id);
-    saveProgress(progress);
-    tutorial.setEnabled(false);
+    if (mpClient.room) {
+      mpClient.sendFinished(p.time, world.enemies.getKilledCount(), world.player.deaths, lvl.id);
+    }
+
+    if (!lvl.id.startsWith('MP')) {
+      markLevelCleared(progress, lvl.id);
+      saveProgress(progress);
+      tutorial.setEnabled(false);
+    } else {
+      saveProgress(progress);
+    }
     renderLevelButtons();
 
-    if (currentLevelIdx === LEVELS.length - 1) {
+    if (lvl.id === 'L5' && !isMultiplayerMatch) {
       clickOverlay.style.display = 'none';
       overlays.hidePause();
       overlays.hideResults();
@@ -188,7 +298,7 @@ function main() {
         rank: p.rank,
         isNewBest,
         bestTime: bestTimes[lvl.id],
-        hasNextLevel: isLevelUnlocked(progress, (currentLevelIdx + 1) % LEVELS.length)
+        hasNextLevel: !lvl.id.startsWith('MP') && isLevelUnlocked(progress, (currentLevelIdx + 1) % LEVELS.length)
       });
     }
   });
@@ -239,13 +349,22 @@ function main() {
       <button class="menu-diff-btn" data-diff="hard" style="border:1px solid;padding:6px 14px;cursor:pointer;font-family:var(--font-mono);font-size:11px;font-weight:700;letter-spacing:0.12em;">HARD</button>
     </div>
     <div id="menu-diff-desc" style="font-family:var(--font-mono);font-size:10px;color:#8CE8FF;letter-spacing:0.08em;margin-top:6px;">MODE: NORMAL</div>
-    <div id="level-cards" style="display:flex;gap:12px;margin-top:18px;flex-wrap:wrap;justify-content:center;max-width:920px;"></div>
-    <button id="engage-btn" class="chamfer" style="margin-top: 24px; border: 1px solid #00F0FF; background: rgba(0,240,255,0.18); padding: 14px 36px; color: #00F0FF; box-shadow: 0 0 16px rgba(0,240,255,0.5); cursor:pointer; font-family:var(--font-head); font-size:18px; font-weight:700; letter-spacing:0.15em;">
-      ENGAGE // PLAY SECTOR
-    </button>
+    <div id="menu-hero-row" style="display:flex;gap:10px;margin-top:12px;align-items:center;flex-wrap:wrap;justify-content:center;">
+      <button class="menu-hero-btn chamfer" data-hero="blade" style="border:1px solid #00F0FF;background:rgba(0,240,255,0.18);padding:8px 16px;color:#00F0FF;cursor:pointer;font-family:var(--font-mono);font-size:11px;font-weight:700;letter-spacing:0.10em;">CHARACTER: BLADE (KATANA • INFINITE MELEE)</button>
+      <button class="menu-hero-btn chamfer" data-hero="gunner" style="border:1px solid rgba(124,141,168,0.45);background:rgba(10,18,30,0.82);padding:8px 16px;color:#8A9BB8;cursor:pointer;font-family:var(--font-mono);font-size:11px;font-weight:700;letter-spacing:0.10em;">CHARACTER: GUNNER (RAIL-CARBINE • 28m RANGE • FIND AMMO)</button>
+    </div>
+    <div id="level-cards" style="display:flex;gap:12px;margin-top:16px;flex-wrap:wrap;justify-content:center;max-width:1160px;"></div>
+    <div style="display:flex;gap:14px;margin-top:20px;flex-wrap:wrap;justify-content:center;">
+      <button id="engage-btn" class="chamfer" style="border: 1px solid #00F0FF; background: rgba(0,240,255,0.18); padding: 14px 34px; color: #00F0FF; box-shadow: 0 0 16px rgba(0,240,255,0.5); cursor:pointer; font-family:var(--font-head); font-size:18px; font-weight:700; letter-spacing:0.15em;">
+        ENGAGE // PLAY SECTOR
+      </button>
+      <button id="mp-open-btn" class="chamfer" style="border: 1px solid #22FF9A; background: rgba(34,255,154,0.16); padding: 14px 28px; color: #9EFFD4; box-shadow: 0 0 16px rgba(34,255,154,0.35); cursor:pointer; font-family:var(--font-head); font-size:17px; font-weight:700; letter-spacing:0.13em;">
+        MULTIPLAYER // CUSTOM ROOM
+      </button>
+    </div>
     <div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap;justify-content:center;">
       <button id="unlock-btn" style="border: 1px solid rgba(230,255,0,0.45); background: rgba(230,255,0,0.08); padding: 6px 14px; color: #E6FF00; cursor:pointer; font-family:var(--font-mono); font-size:11px; letter-spacing:0.1em;">
-        UNLOCK 01–03 FREE PLAY (BOSS REQUIRES CLEARING 01–03)
+        UNLOCK 01–04 FREE PLAY (BOSS REQUIRES CLEARING 01–04)
       </button>
       <button id="open-settings-btn" style="border: 1px solid rgba(0,240,255,0.45); background: rgba(0,240,255,0.08); padding: 6px 14px; color: #00F0FF; cursor:pointer; font-family:var(--font-mono); font-size:11px; letter-spacing:0.1em;">
         SETTINGS [ESC]
@@ -272,8 +391,103 @@ function main() {
 
   const levelCardsEl = document.getElementById('level-cards')!;
   const engageBtn = document.getElementById('engage-btn')!;
+  const mpOpenBtn = document.getElementById('mp-open-btn')!;
   const unlockBtn = document.getElementById('unlock-btn')!;
   const openSettingsBtn = document.getElementById('open-settings-btn')!;
+  const menuHeroRowEl = document.getElementById('menu-hero-row')!;
+
+  const mpOverlay = new MultiplayerOverlay(mpClient, getAllPlayableLevels(), selectedHeroClass, 'MP1', {
+    onCloseLobby: () => {
+      clickOverlay.style.display = 'flex';
+    },
+    onClassOrMapChanged: (heroClass, mapId) => {
+      selectedHeroClass = heroClass;
+      world.player.heroClass = heroClass;
+      syncMenuHero();
+      if (!hasStartedRun && mapId) {
+        switchToLevelId(mapId, false);
+        renderLevelButtons();
+      }
+    }
+  });
+
+  const syncMenuHero = () => {
+    menuHeroRowEl.querySelectorAll('.menu-hero-btn').forEach((btn) => {
+      const el = btn as HTMLElement;
+      const cls = el.dataset.hero as HeroClass;
+      const active = cls === selectedHeroClass;
+      const accent = cls === 'gunner' ? '#FFB822' : '#00F0FF';
+      el.style.borderColor = active ? accent : 'rgba(124,141,168,0.4)';
+      el.style.color = active ? accent : '#8A9BB8';
+      el.style.background = active ? (cls === 'gunner' ? 'rgba(255,184,34,0.18)' : 'rgba(0,240,255,0.16)') : 'rgba(10,18,30,0.82)';
+    });
+  };
+  menuHeroRowEl.querySelectorAll('.menu-hero-btn').forEach((btn) => {
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      selectedHeroClass = (btn as HTMLElement).dataset.hero === 'gunner' ? 'gunner' : 'blade';
+      world.player.heroClass = selectedHeroClass;
+      syncMenuHero();
+      mpOverlay.setLocalSelection(selectedHeroClass, currentLevelId.startsWith('MP') ? currentLevelId : 'MP1');
+    });
+  });
+  syncMenuHero();
+
+  mpClient.onStatusChanged = (transport, ping) => mpOverlay.updateTransportStatus(transport, ping);
+  mpClient.onError = (msg) => mpOverlay.showError(msg);
+  mpClient.onRoomChanged = (room) => {
+    mpOverlay.renderRoom(room);
+    if (room) {
+      const activeIds = new Set(room.players.map((p) => p.id));
+      remoteRunners.pruneMissing(activeIds);
+    } else {
+      remoteRunners.clear();
+    }
+  };
+  mpClient.onRemoteState = (pkt) => {
+    remoteRunners.ingestState(pkt);
+  };
+  mpClient.onPvpDamage = (pkt) => {
+    const hurt = world.applyExternalDamage(pkt.dmg, `ELIMINATED BY ${pkt.attackerName}`, pkt.weapon === 'blade');
+    if (hurt) {
+      audio.playDamageHit();
+      hud.showBanner(`HIT BY ${pkt.attackerName} (-${pkt.dmg} HP)`, '#FF3058', 1.2);
+    } else {
+      audio.playBlockClash();
+      hud.showBanner(`PARRIED ${pkt.attackerName}!`, '#E6FF00', 0.9);
+    }
+  };
+  mpClient.onBossSync = (pkt) => {
+    if (pkt.mapId !== currentLevelId) return;
+    const boss = world.enemies.getActiveBoss();
+    if (boss && pkt.hp < boss.hp) {
+      boss.hp = Math.max(0, pkt.hp);
+      if (boss.hp === 0 && boss.hurtCooldownTicks === 0) {
+        boss.hurtCooldownTicks = 1;
+      }
+    }
+  };
+  mpClient.onMatchStart = (room) => {
+    isMultiplayerMatch = true;
+    const me = room.players.find((p) => p.id === mpClient.selfId);
+    if (me) {
+      selectedHeroClass = me.heroClass;
+    }
+    const targetMapId = room.allowIndependentMaps && me?.mapId ? me.mapId : room.mapId;
+    syncMenuHero();
+    mpOverlay.hideLobby();
+    mpOverlay.renderRoom(room);
+    overlays.hidePause();
+    overlays.hideResults();
+    overlays.hideDeath();
+    clickOverlay.style.display = 'none';
+    hasStartedRun = true;
+    switchToLevelId(targetMapId, false);
+    loop.isPaused = false;
+    audio.unlock();
+    look.requestLock();
+    hud.showBanner(`ROOM ${room.code} // ${targetMapId} [${selectedHeroClass.toUpperCase()}]`, '#22FF9A', 2.4);
+  };
 
   overlays = new GameOverlays(settings, {
     onSettingsChanged: (nextSettings) => {
@@ -336,6 +550,7 @@ function main() {
       }
     }
   });
+  applySettings(settings);
 
   function renderLevelButtons() {
     levelCardsEl.innerHTML = '';
@@ -343,9 +558,16 @@ function main() {
       const lvl = LEVELS[i];
       const unlocked = isLevelUnlocked(progress, i);
       const cleared = progress.clearedLevels.includes(lvl.id);
-      const selected = i === currentLevelIdx;
+      const selected = currentLevelId === lvl.id;
       const isBoss = i === LEVELS.length - 1;
-      const lockText = i === 1 ? 'LOCKED (CLEAR 01)' : i === 2 ? 'LOCKED (CLEAR 02)' : 'BOSS LOCKED (CLEAR 01–03)';
+      const lockText =
+        i === 1
+          ? 'LOCKED (CLEAR 01)'
+          : i === 2
+            ? 'LOCKED (CLEAR 02)'
+            : i === 3
+              ? 'LOCKED (CLEAR 03)'
+              : 'BOSS LOCKED (CLEAR 01–04)';
       const badge = unlocked
         ? selected
           ? (cleared ? 'ACTIVE • CLEARED' : 'ACTIVE')
@@ -358,7 +580,7 @@ function main() {
       const card = document.createElement('button');
       card.className = 'chamfer';
       card.style.cssText = `
-        width: 210px; padding: 12px 14px; text-align: left; cursor: ${unlocked ? 'pointer' : 'not-allowed'};
+        width: 210px; padding: 11px 13px; text-align: left; cursor: ${unlocked ? 'pointer' : 'not-allowed'};
         background: ${selected ? (isBoss ? 'rgba(255,80,24,0.18)' : 'rgba(0,240,255,0.16)') : 'rgba(10,18,30,0.85)'};
         border: 1px solid ${selected ? (isBoss ? '#FF5A18' : '#00F0FF') : unlocked ? (isBoss ? 'rgba(255,90,24,0.65)' : 'rgba(124,141,168,0.45)') : 'rgba(124,141,168,0.2)'};
         color: ${unlocked ? '#E8F1FF' : '#58677E'}; font-family: var(--font-head);
@@ -373,12 +595,41 @@ function main() {
       if (unlocked) {
         card.addEventListener('click', (ev) => {
           ev.stopPropagation();
+          isMultiplayerMatch = false;
           switchLevel(i);
           renderLevelButtons();
         });
       }
       levelCardsEl.appendChild(card);
     }
+
+    for (let m = 0; m < MP_LEVELS.length; m++) {
+      const mlvl = MP_LEVELS[m];
+      const selected = currentLevelId === mlvl.id;
+      const card = document.createElement('button');
+      card.className = 'chamfer';
+      card.style.cssText = `
+        width: 265px; padding: 10px 13px; text-align: left; cursor: pointer;
+        background: ${selected ? 'rgba(34,255,154,0.18)' : 'rgba(10,20,28,0.88)'};
+        border: 1px solid ${selected ? '#22FF9A' : 'rgba(34,255,154,0.42)'};
+        color: #E8F1FF; font-family: var(--font-head);
+      `;
+      card.innerHTML = `
+        <div style="font-size:10px;font-weight:700;letter-spacing:0.10em;color:${selected ? '#22FF9A' : '#9EFFD4'};">
+          MEGA-MAP • SOLO OR MULTIPLAYER
+        </div>
+        <div style="font-size:13px;font-weight:700;margin-top:3px;">${mlvl.name}</div>
+        <div style="font-family:var(--font-mono);font-size:10px;color:#8CE8C8;margin-top:3px;">${mlvl.subtitle}</div>
+      `;
+      card.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        isMultiplayerMatch = false;
+        switchToLevelId(mlvl.id);
+        renderLevelButtons();
+      });
+      levelCardsEl.appendChild(card);
+    }
+
     unlockBtn.style.display = progress.unlockedAll ? 'none' : 'inline-block';
   }
 
@@ -409,25 +660,35 @@ function main() {
 
   const engageGame = () => {
     hasStartedRun = true;
+    world.player.heroClass = selectedHeroClass;
     if (world.isLevelComplete) {
-      switchLevel(currentLevelIdx);
+      switchToLevelId(currentLevelId);
     }
     overlays.hideResults();
     overlays.hidePause();
     overlays.hideDeath();
+    mpOverlay.hideLobby();
     hud.setVisible(true);
     audio.unlock();
     look.requestLock();
     clickOverlay.style.display = 'none';
     loop.isPaused = false;
-    if (!seenIntros.has(LEVELS[currentLevelIdx].id)) {
-      playIntroForLevel(currentLevelIdx);
+    if (!isMultiplayerMatch && !currentLevelId.startsWith('MP') && !seenIntros.has(currentLevelId)) {
+      playIntroForLevel(currentLevelId);
     }
   };
 
   engageBtn.addEventListener('click', (ev) => {
     ev.stopPropagation();
+    isMultiplayerMatch = false;
     engageGame();
+  });
+
+  mpOpenBtn.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    clickOverlay.style.display = 'none';
+    mpOverlay.setLocalSelection(selectedHeroClass, currentLevelId.startsWith('MP') ? currentLevelId : 'MP1');
+    mpOverlay.showLobby();
   });
 
   unlockBtn.addEventListener('click', (ev) => {
@@ -452,7 +713,7 @@ function main() {
       }
       return;
     }
-    if (overlays.isResultsOpen || overlays.isDeathOpen || clickOverlay.style.display === 'flex') {
+    if (overlays.isResultsOpen || overlays.isDeathOpen || mpOverlay.isLobbyOpen() || clickOverlay.style.display === 'flex') {
       return;
     }
     if (hasStartedRun) {
@@ -530,6 +791,8 @@ function main() {
       switchLevel(2, look.isLocked);
     } else if (e.code === 'Digit4' && isLevelUnlocked(progress, 3)) {
       switchLevel(3, look.isLocked);
+    } else if (e.code === 'Digit5' && isLevelUnlocked(progress, 4)) {
+      switchLevel(4, look.isLocked);
     } else if (e.code === 'KeyB') {
       renderer.bloomEnabled = !renderer.bloomEnabled;
     } else if (e.code === 'KeyM') {
@@ -571,7 +834,40 @@ function main() {
       }
     },
     story,
-    audio
+    audio,
+    (frameTime) => {
+      gunnerWeapon.update(frameTime * world.timeScale, world.player);
+      remoteRunners.update(frameTime, currentLevelId, world);
+      if (mpClient.room) {
+        const recentShot = world.tickCount - lastShotPacketTick <= 2;
+        const p = world.player;
+        mpClient.sendPlayerState({
+          x: p.posX,
+          y: p.posY,
+          z: p.posZ,
+          vx: p.velX,
+          vy: p.velY,
+          vz: p.velZ,
+          yaw: look.yaw,
+          pitch: look.pitch,
+          pState: p.state,
+          wallSide: p.wallSide,
+          sector: world.currentSector,
+          hp: p.hp,
+          kills: world.enemies.getKilledCount(),
+          deaths: p.deaths,
+          heroClass: p.heroClass,
+          mapId: currentLevelId,
+          slashing: p.slashActiveTicks > 0,
+          slashStyle: p.slashStyle,
+          blocking: p.isBlocking,
+          shooting: recentShot,
+          shotEndX: lastShotEndX,
+          shotEndY: lastShotEndY,
+          shotEndZ: lastShotEndZ
+        });
+      }
+    }
   );
   loop.isPaused = true;
   loop.start();

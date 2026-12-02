@@ -50,6 +50,8 @@ export interface ConfigData {
   slashReach: number;
   slashArc: number;
   slashRecovery: number;
+  gunMaxRange: number;
+  gunRecovery: number;
   deflectWindow: number;
   jumpPadSpeed: number;
   windAccel: number;
@@ -100,6 +102,8 @@ export const CONFIG_DEFAULTS: Readonly<ConfigData> = Object.freeze({
   slashReach: 2.2,
   slashArc: 100,
   slashRecovery: 0.35,
+  gunMaxRange: 28.0,
+  gunRecovery: 0.24,
   deflectWindow: 0.150,
   jumpPadSpeed: 15,
   windAccel: 40,

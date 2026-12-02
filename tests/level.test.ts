@@ -152,38 +152,47 @@ describe('Level Integrity & Determinism (All Unlocked Levels)', () => {
     }
   });
 
-  it('unlocks Level 2, Level 3, and the Final Boss Level 4 strictly after sequential clears', () => {
+  it('unlocks Level 2, Level 3, Level 4 Canyon, and Final Boss Level 5 strictly after sequential clears', () => {
     const progress: CampaignProgress = {
       tutorialDone: false,
       unlockedAll: false,
       clearedLevels: []
     };
 
-    expect(LEVELS.length).toBe(4);
+    expect(LEVELS.length).toBe(5);
     expect(isLevelUnlocked(progress, 0)).toBe(true);
     expect(isLevelUnlocked(progress, 1)).toBe(false);
     expect(isLevelUnlocked(progress, 2)).toBe(false);
     expect(isLevelUnlocked(progress, 3)).toBe(false);
+    expect(isLevelUnlocked(progress, 4)).toBe(false);
 
     // Clear L1 -> unlocks L2 only
     markLevelCleared(progress, 'L1');
     expect(isLevelUnlocked(progress, 1)).toBe(true);
     expect(isLevelUnlocked(progress, 2)).toBe(false);
     expect(isLevelUnlocked(progress, 3)).toBe(false);
+    expect(isLevelUnlocked(progress, 4)).toBe(false);
 
-    // Clear L2 -> unlocks L3, Boss L4 remains locked
+    // Clear L2 -> unlocks L3, L4 & Boss L5 remain locked
     markLevelCleared(progress, 'L2');
     expect(isLevelUnlocked(progress, 2)).toBe(true);
     expect(isLevelUnlocked(progress, 3)).toBe(false);
+    expect(isLevelUnlocked(progress, 4)).toBe(false);
 
-    // Clear L3 -> Boss L4 unlocks!
+    // Clear L3 -> unlocks L4 Canyon, Boss L5 remains locked
     markLevelCleared(progress, 'L3');
     expect(isLevelUnlocked(progress, 3)).toBe(true);
+    expect(isLevelUnlocked(progress, 4)).toBe(false);
 
-    // Even with Free Play enabled on fresh save, Boss L4 stays locked until L1, L2, L3 are cleared
-    const freePlayOnly: CampaignProgress = { tutorialDone: true, unlockedAll: true, clearedLevels: ['L1'] };
+    // Clear L4 -> Boss L5 unlocks!
+    markLevelCleared(progress, 'L4');
+    expect(isLevelUnlocked(progress, 4)).toBe(true);
+
+    // Even with Free Play enabled on fresh save, Boss L5 stays locked until L1..L4 are cleared
+    const freePlayOnly: CampaignProgress = { tutorialDone: true, unlockedAll: true, clearedLevels: ['L1', 'L2'] };
     expect(isLevelUnlocked(freePlayOnly, 1)).toBe(true);
     expect(isLevelUnlocked(freePlayOnly, 2)).toBe(true);
-    expect(isLevelUnlocked(freePlayOnly, 3)).toBe(false);
+    expect(isLevelUnlocked(freePlayOnly, 3)).toBe(true);
+    expect(isLevelUnlocked(freePlayOnly, 4)).toBe(false);
   });
 });

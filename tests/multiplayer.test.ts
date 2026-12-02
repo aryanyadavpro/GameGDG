@@ -1,0 +1,330 @@
+import { describe, it, expect, vi } from 'vitest';
+import * as THREE from 'three';
+import { World } from '../src/sim/World';
+import { Config } from '../src/core/Config';
+import { EventBus } from '../src/core/EventBus';
+import { BUTTONS, InputFrame } from '../src/input/InputSampler';
+import { EnemyState } from '../src/sim/Enemies';
+import { MP_LEVELS } from '../src/levels/multiplayerLevels';
+import { buildLevelById } from '../src/levels/levels';
+// @ts-expect-error ESM JS room hub module
+import { createStandaloneRoomServer, connectRoomWsTestClient } from '../server/roomHub.mjs';
+
+function mockCanvasEnvironment(): void {
+  const grad = { addColorStop: () => {} };
+  const mockCtx = new Proxy(
+    {},
+    {
+      get(_target, prop) {
+        if (prop === 'getImageData') {
+          return (_x: number, _y: number, w: number, h: number) => ({
+            data: new Uint8ClampedArray(Math.max(1, w) * Math.max(1, h) * 4)
+          });
+        }
+        if (prop === 'createLinearGradient' || prop === 'createRadialGradient') {
+          return () => grad;
+        }
+        if (prop === 'measureText') {
+          return () => ({ width: 20 });
+        }
+        return () => {};
+      }
+    }
+  );
+  vi.stubGlobal('document', {
+    createElement: () => ({
+      width: 512,
+      height: 512,
+      getContext: () => mockCtx
+    })
+  });
+}
+
+function makeFrame(tick: number, buttons: number = 0, yaw: number = 0, pitch: number = 0): InputFrame {
+  return { tick, buttons, yaw, pitch, rawYawI16: 0, rawPitchI16: 0 };
+}
+
+function getGeometryStats(root: THREE.Object3D, visibleOnly: boolean = false): { meshes: number; triangles: number } {
+  let meshes = 0;
+  let triangles = 0;
+  const visitor = (obj: THREE.Object3D) => {
+    const m = obj as THREE.Mesh;
+    if (m.isMesh && m.geometry) {
+      meshes++;
+      const g = m.geometry;
+      if (g.index) {
+        triangles += Math.round(g.index.count / 3);
+      } else {
+        const pos = g.getAttribute('position');
+        if (pos) triangles += Math.round(pos.count / 3);
+      }
+    }
+  };
+  if (visibleOnly) {
+    root.traverseVisible(visitor);
+  } else {
+    root.traverse(visitor);
+  }
+  return { meshes, triangles };
+}
+
+describe('Playable Gunner Hero, Limited Range/Ammo, Mega-Maps & Custom Room Multiplayer', () => {
+  it('enforces Gunner 28.0m limited range and wall blocking deterministically', () => {
+    const world = new World();
+    world.grid.addCollider({
+      id: 'floor',
+      type: 'box',
+      minX: -12,
+      minY: -2,
+      minZ: -60,
+      maxX: 12,
+      maxY: 0,
+      maxZ: 12,
+      surface: 'floor'
+    });
+    // Wall blocking right lane
+    world.grid.addCollider({
+      id: 'wall_blk',
+      type: 'box',
+      minX: 2,
+      minY: 0,
+      minZ: -12,
+      maxX: 8,
+      maxY: 5,
+      maxZ: -10,
+      surface: 'wall'
+    });
+
+    world.enemies.addEnemy({ id: 'e_in', type: 'swordsman', posX: 0, posY: 0, posZ: -25.0, yaw: 0, sectorId: 0, fireOffset: 0 });
+    world.enemies.addEnemy({ id: 'e_out', type: 'swordsman', posX: -3, posY: 0, posZ: -31.0, yaw: 0, sectorId: 0, fireOffset: 0 });
+    world.enemies.addEnemy({ id: 'e_wall', type: 'swordsman', posX: 5, posY: 0, posZ: -16.0, yaw: 0, sectorId: 0, fireOffset: 0 });
+
+    world.player.heroClass = 'gunner';
+    world.respawnAt(0, 0.1, 0, 0);
+    expect(world.player.ammo).toBe(8);
+
+    // 1. Enemy at 25.0m (within Config.gunMaxRange = 28m) -> eliminated
+    world.tick(makeFrame(1, BUTTONS.SLASH, 0, -0.02), 1 / 60);
+    expect(world.enemies.enemies[0].state).toBe(EnemyState.Dead);
+    expect(world.player.ammo).toBe(7);
+
+    // Clear recovery window
+    for (let t = 2; t <= 22; t++) {
+      world.tick(makeFrame(t, 0, 0, 0), 1 / 60);
+    }
+
+    // 2. Aim straight ahead at enemy at 31m (> 28m max range) -> must MISS
+    world.respawnAt(-3, 0.1, 0, 0);
+    world.tick(makeFrame(23, BUTTONS.SLASH, 0, -0.01), 1 / 60);
+    expect(world.enemies.enemies[1].state).not.toBe(EnemyState.Dead);
+    expect(Config.gunMaxRange).toBe(28.0);
+
+    // 3. Aim toward enemy behind solid wall (x=5, z=-16, wall at z=-10..-12) -> must MISS
+    for (let t = 24; t <= 45; t++) world.tick(makeFrame(t, 0, 0, 0), 1 / 60);
+    world.respawnAt(5, 0.1, 0, 0);
+    world.tick(makeFrame(46, BUTTONS.SLASH, 0, -0.02), 1 / 60);
+    expect(world.enemies.enemies[2].state).not.toBe(EnemyState.Dead);
+  });
+
+  it('requires finding level AmmoPickups when Gunner reaches 0 ammo while Blade ignores pickups', () => {
+    const world = new World();
+    world.grid.addCollider({
+      id: 'floor',
+      type: 'box',
+      minX: -10,
+      minY: -2,
+      minZ: -30,
+      maxX: 10,
+      maxY: 0,
+      maxZ: 10,
+      surface: 'floor'
+    });
+    world.ammoPickups.push({
+      id: 'am_test',
+      posX: 0,
+      posY: 1.0,
+      posZ: -4.0,
+      amount: 8,
+      collected: false,
+      respawnTicks: 300,
+      cooldownTicks: 0
+    });
+
+    // Blade runs over crate -> does NOT consume it
+    world.player.heroClass = 'blade';
+    world.respawnAt(0, 0.1, -4.0, 0);
+    world.tick(makeFrame(1, 0), 1 / 60);
+    expect(world.ammoPickups[0].collected).toBe(false);
+
+    // Gunner drains all ammo -> dry fire event at 0
+    let dryCount = 0;
+    let ammoEvents = 0;
+    EventBus.on('GunEmpty', () => dryCount++);
+    EventBus.on('AmmoPickedUp', () => ammoEvents++);
+
+    world.player.heroClass = 'gunner';
+    world.respawnAt(0, 0.1, 0, 0);
+    world.player.ammo = 0;
+    world.tick(makeFrame(2, BUTTONS.SLASH), 1 / 60);
+    expect(world.player.shotActiveTicks).toBe(0);
+    expect(dryCount).toBeGreaterThanOrEqual(1);
+
+    // Move Gunner onto the level ammo crate -> refills +8 and allows shooting again
+    world.player.posX = 0;
+    world.player.posY = 0.1;
+    world.player.posZ = -4.0;
+    for (let t = 3; t <= 22; t++) {
+      world.tick(makeFrame(t, 0), 1 / 60);
+    }
+    expect(world.ammoPickups[0].collected).toBe(true);
+    expect(world.player.ammo).toBe(8);
+    expect(ammoEvents).toBeGreaterThanOrEqual(1);
+
+    world.tick(makeFrame(23, BUTTONS.SLASH), 1 / 60);
+    expect(world.player.ammo).toBe(7);
+  });
+
+  it('builds high-poly sculpted Gunner HeroRig and renders MP1-MP3 Mega-Maps + 3 remote runners under <150 draw calls', async () => {
+    mockCanvasEnvironment();
+    const { createGunnerHero, createRemoteRunnerRig } = await import('../src/render/HeroModel');
+    const { LevelBuilder } = await import('../src/render/LevelBuilder');
+
+    const gunnerHero = createGunnerHero();
+    const gStats = getGeometryStats(gunnerHero.root);
+    expect(gStats.triangles).toBeGreaterThanOrEqual(6000);
+    expect(gStats.meshes).toBeLessThanOrEqual(36);
+    expect(gunnerHero.gunGroup).toBeDefined();
+
+    expect(MP_LEVELS.length).toBe(3);
+
+    const world = new World();
+    const scene = new THREE.Scene();
+    const builder = new LevelBuilder(scene);
+
+    for (const mlvl of MP_LEVELS) {
+      buildLevelById(world, mlvl.id, 'normal');
+      expect(world.sectorSpawns.length).toBe(7);
+      expect(world.enemies.enemies.length).toBeGreaterThanOrEqual(32);
+      expect(world.ammoPickups.length).toBeGreaterThanOrEqual(10);
+
+      for (const sp of world.sectorSpawns) {
+        world.grid.query(sp.posX - 0.3, sp.posY - 2.0, sp.posZ - 0.3, sp.posX + 0.3, sp.posY + 0.2, sp.posZ + 0.3);
+        let hasFloor = false;
+        for (let i = 0; i < world.grid.queryCount; i++) {
+          const c = world.grid.getCollider(world.grid.queryResults[i]);
+          if (c && !c.isKill && c.maxY <= sp.posY + 0.05) {
+            hasFloor = true;
+            break;
+          }
+        }
+        expect(hasFloor).toBe(true);
+      }
+
+      if (mlvl.id === 'MP3') {
+        expect(world.enemies.getActiveBoss()).not.toBeNull();
+        expect(world.bossPylons.length).toBe(4);
+      }
+
+      builder.build(world);
+      const r1 = createRemoteRunnerRig('blade', 0x00f0ff);
+      const r2 = createRemoteRunnerRig('gunner', 0xff2e88);
+      const r3 = createRemoteRunnerRig('gunner', 0xe6ff00);
+      scene.add(r1.root, r2.root, r3.root);
+
+      const sceneStats = getGeometryStats(scene, true);
+      expect(sceneStats.meshes).toBeLessThan(150);
+      expect(sceneStats.triangles).toBeLessThan(500000);
+
+      scene.remove(r1.root, r2.root, r3.root);
+    }
+  });
+
+  it('runs real Custom Room WebSocket hub supporting Create/Join, Independent Player Maps, Relay & Host Migration', async () => {
+    const srv = await createStandaloneRoomServer({ port: 0, host: '127.0.0.1', wsPath: '/ws-mp' });
+    try {
+      const host = await connectRoomWsTestClient(srv.port, '/ws-mp');
+      const guest = await connectRoomWsTestClient(srv.port, '/ws-mp');
+
+      await host.nextMsg((m: Record<string, unknown>) => m.type === 'WELCOME');
+      await guest.nextMsg((m: Record<string, unknown>) => m.type === 'WELCOME');
+
+      // Ping/Pong
+      host.send({ type: 'PING', t: 1234 });
+      const pong = await host.nextMsg((m: Record<string, unknown>) => m.type === 'PONG');
+      expect(pong.t).toBe(1234);
+
+      // Host creates Custom Room choosing MP1 + Blade
+      host.send({
+        type: 'CREATE_ROOM',
+        name: 'ALPHA',
+        heroClass: 'blade',
+        mapId: 'MP1',
+        mode: 'race',
+        allowIndependentMaps: true
+      });
+      const joinedHost = await host.nextMsg((m: Record<string, unknown>) => m.type === 'ROOM_JOINED');
+      const roomHost = joinedHost.room as { code: string; players: Array<{ mapId: string; heroClass: string }> };
+      expect(roomHost.code).toHaveLength(5);
+
+      // Guest joins by Room Code choosing Gunner AND independent map MP2
+      guest.send({
+        type: 'JOIN_ROOM',
+        code: roomHost.code,
+        name: 'BETA',
+        heroClass: 'gunner',
+        mapId: 'MP2'
+      });
+      const joinedGuest = await guest.nextMsg((m: Record<string, unknown>) => m.type === 'ROOM_JOINED');
+      const snap = joinedGuest.room as { players: Array<{ name: string; heroClass: string; mapId: string }> };
+      expect(snap.players).toHaveLength(2);
+      expect(snap.players[0].mapId).toBe('MP1');
+      expect(snap.players[1].mapId).toBe('MP2');
+      expect(snap.players[1].heroClass).toBe('gunner');
+
+      // Host starts match -> both receive MATCH_START with their own individual maps preserved
+      host.send({ type: 'START_MATCH' });
+      const startHost = await host.nextMsg((m: Record<string, unknown>) => m.type === 'MATCH_START');
+      const startGuest = await guest.nextMsg((m: Record<string, unknown>) => m.type === 'MATCH_START');
+      expect((startHost.room as { state: string }).state).toBe('playing');
+      expect((startGuest.room as { players: Array<{ mapId: string }> }).players[1].mapId).toBe('MP2');
+
+      // Live state relay from Host to Guest
+      host.send({
+        type: 'STATE_SYNC',
+        x: 3.5,
+        y: 4.1,
+        z: -22.0,
+        vx: 0,
+        vy: 0,
+        vz: -12.0,
+        yaw: 0,
+        pitch: 0,
+        pState: 'GROUNDED',
+        wallSide: null,
+        sector: 1,
+        hp: 150,
+        kills: 4,
+        deaths: 0,
+        heroClass: 'blade',
+        mapId: 'MP1',
+        slashing: false,
+        slashStyle: 0,
+        blocking: false,
+        shooting: false
+      });
+      const relay = await guest.nextMsg((m: Record<string, unknown>) => m.type === 'REMOTE_STATE');
+      expect(relay.x).toBe(3.5);
+      expect(relay.kills).toBe(4);
+      expect(relay.mapId).toBe('MP1');
+
+      // Host disconnects -> Guest automatically becomes new Host
+      await host.close();
+      const migrated = await guest.nextMsg((m: Record<string, unknown>) => m.type === 'HOST_MIGRATED');
+      expect(typeof migrated.hostId).toBe('string');
+
+      await guest.close();
+    } finally {
+      await srv.close();
+    }
+  });
+});

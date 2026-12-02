@@ -1,6 +1,7 @@
 import { World } from '../sim/World';
 import { SurfaceType } from '../sim/Collision';
 import { DifficultyMode } from '../core/Config';
+import { MP_LEVELS } from './multiplayerLevels';
 
 export interface LevelDescriptor {
   id: string;
@@ -21,11 +22,13 @@ export function isLevelUnlocked(progress: CampaignProgress, levelIndex: number):
   if (levelIndex <= 0) return true;
   if (levelIndex === 1) return progress.unlockedAll || progress.clearedLevels.includes('L1');
   if (levelIndex === 2) return progress.unlockedAll || progress.clearedLevels.includes('L2');
-  if (levelIndex === 3) {
+  if (levelIndex === 3) return progress.unlockedAll || progress.clearedLevels.includes('L3');
+  if (levelIndex === 4) {
     return (
       progress.clearedLevels.includes('L1') &&
       progress.clearedLevels.includes('L2') &&
-      progress.clearedLevels.includes('L3')
+      progress.clearedLevels.includes('L3') &&
+      progress.clearedLevels.includes('L4')
     );
   }
   return false;
@@ -38,7 +41,7 @@ export function markLevelCleared(progress: CampaignProgress, levelId: string): v
   progress.tutorialDone = true;
 }
 
-function resetWorldForLevel(world: World): void {
+export function resetWorldForLevel(world: World): void {
   world.grid.clear();
   world.enemies.clear();
   world.switchPads.length = 0;
@@ -46,11 +49,13 @@ function resetWorldForLevel(world: World): void {
   world.checkpoints.length = 0;
   world.crumblingPlatforms.length = 0;
   world.glassPanels.length = 0;
+  world.bossPylons.length = 0;
   world.timedLasers.length = 0;
   world.grappleAnchors.length = 0;
   world.jumpPads.length = 0;
   world.windTunnels.length = 0;
   world.healthPickups.length = 0;
+  world.ammoPickups.length = 0;
   world.decorBoxes.length = 0;
   world.decorBillboards.length = 0;
   world.decorPuddleGlows.length = 0;
@@ -150,6 +155,28 @@ export function buildNeonArcology(world: World): void {
     yaw: Math.PI,
     sectorId: 0,
     fireOffset: 0
+  });
+  world.enemies.addEnemy({
+    id: 'hard_l1_e0',
+    type: 'swordsman',
+    posX: -2.8,
+    posY: 0.6,
+    posZ: -48.0,
+    yaw: Math.PI,
+    sectorId: 0,
+    fireOffset: 10,
+    hardOnly: true
+  });
+  world.enemies.addEnemy({
+    id: 'hard_l1_d0',
+    type: 'drone',
+    posX: 3.2,
+    posY: 3.8,
+    posZ: -46.0,
+    yaw: Math.PI,
+    sectorId: 0,
+    fireOffset: 18,
+    hardOnly: true
   });
 
   // Respawn Point 1 right before 90-deg Wall-Run
@@ -277,6 +304,28 @@ export function buildNeonArcology(world: World): void {
     sectorId: 2,
     fireOffset: 24
   });
+  world.enemies.addEnemy({
+    id: 'hard_l1_e1',
+    type: 'swordsman',
+    posX: 41.0,
+    posY: 1.2,
+    posZ: -91.0,
+    yaw: Math.PI,
+    sectorId: 2,
+    fireOffset: 8,
+    hardOnly: true
+  });
+  world.enemies.addEnemy({
+    id: 'hard_l1_sn1',
+    type: 'sniper',
+    posX: 45.5,
+    posY: 1.2,
+    posZ: -95.0,
+    yaw: Math.PI,
+    sectorId: 2,
+    fireOffset: 20,
+    hardOnly: true
+  });
 
   // Vertical Launch Shaft (+5.8m up!)
   world.jumpPads.push({
@@ -329,6 +378,17 @@ export function buildNeonArcology(world: World): void {
     yaw: -Math.PI * 0.5,
     sectorId: 3,
     fireOffset: 10
+  });
+  world.enemies.addEnemy({
+    id: 'hard_l1_d1',
+    type: 'drone',
+    posX: -13.0,
+    posY: 10.2,
+    posZ: -108.5,
+    yaw: -Math.PI * 0.5,
+    sectorId: 3,
+    fireOffset: 18,
+    hardOnly: true
   });
 
   // 90° RIGHT TURN (-Z) -> 7.5m Dash Chasm + Breakable Cyan Glass Pane
@@ -464,6 +524,17 @@ export function buildNeonArcology(world: World): void {
     sectorId: 5,
     fireOffset: 30
   });
+  world.enemies.addEnemy({
+    id: 'hard_l1_e2',
+    type: 'swordsman',
+    posX: -38.5,
+    posY: 8.0,
+    posZ: -185.0,
+    yaw: -Math.PI * 0.5,
+    sectorId: 5,
+    fireOffset: 16,
+    hardOnly: true
+  });
 
   // 90° RIGHT TURN (-Z): Timed Laser Corridor -> Skyline Launch -> Summit Core
   addTopPlatform(world, 's2_laser_hall', -42, 8.0, -201, 10, 1, 22);
@@ -548,6 +619,35 @@ export function buildNeonArcology(world: World): void {
     sectorId: 6,
     fireOffset: 10
   });
+  world.enemies.addEnemy({
+    id: 'hard_l1_t1',
+    type: 'turret',
+    posX: -36.5,
+    posY: 15.0,
+    posZ: -263.5,
+    yaw: Math.PI,
+    sectorId: 6,
+    fireOffset: 22,
+    hardOnly: true
+  });
+  world.enemies.addEnemy({
+    id: 'hard_l1_d2',
+    type: 'drone',
+    posX: -47.0,
+    posY: 18.4,
+    posZ: -266.0,
+    yaw: Math.PI,
+    sectorId: 6,
+    fireOffset: 30,
+    hardOnly: true
+  });
+
+  world.ammoPickups.push(
+    { id: 'l1_am0', posX: 2.6, posY: 1.35, posZ: -7.5, amount: 8, collected: false, respawnTicks: 540, cooldownTicks: 0 },
+    { id: 'l1_am1', posX: 43.2, posY: 2.35, posZ: -59.5, amount: 8, collected: false, respawnTicks: 540, cooldownTicks: 0 },
+    { id: 'l1_am2', posX: -7.8, posY: 8.35, posZ: -130.0, amount: 8, collected: false, respawnTicks: 540, cooldownTicks: 0 },
+    { id: 'l1_am3', posX: -39.8, posY: 16.35, posZ: -253.0, amount: 8, collected: false, respawnTicks: 540, cooldownTicks: 0 }
+  );
 
   // Goal Portal
   world.goal = {
@@ -572,7 +672,7 @@ export function buildNeonArcology(world: World): void {
   });
 }
 
-function addTopPlatform(
+export function addTopPlatform(
   world: World,
   id: string,
   x: number,
@@ -585,7 +685,7 @@ function addTopPlatform(
   return addBox(world, id, x, topY - h * 0.5, z, w, h, d, 'floor');
 }
 
-function addBox(
+export function addBox(
   world: World,
   id: string,
   x: number,
@@ -609,7 +709,7 @@ function addBox(
   });
 }
 
-function addKillBox(
+export function addKillBox(
   world: World,
   id: string,
   x: number,
@@ -633,7 +733,7 @@ function addKillBox(
   });
 }
 
-function addGlassPanel(
+export function addGlassPanel(
   world: World,
   id: string,
   x: number,
@@ -657,7 +757,32 @@ function addGlassPanel(
   });
 }
 
-function addTimedLaser(
+export function addBossPylon(
+  world: World,
+  id: string,
+  x: number,
+  floorY: number,
+  z: number,
+  w: number = 2.0,
+  h: number = 3.6,
+  d: number = 2.0
+): void {
+  const cy = floorY + h * 0.5;
+  const idx = addBox(world, id, x, cy, z, w, h, d, 'wall');
+  world.bossPylons.push({
+    id,
+    colliderIndex: idx,
+    posX: x,
+    posY: cy,
+    posZ: z,
+    sizeX: w,
+    sizeY: h,
+    sizeZ: d,
+    isDestroyed: false
+  });
+}
+
+export function addTimedLaser(
   world: World,
   id: string,
   x: number,
@@ -699,7 +824,7 @@ function addTimedLaser(
   });
 }
 
-function addCrumbling(
+export function addCrumbling(
   world: World,
   id: string,
   x: number,
@@ -756,6 +881,7 @@ export function buildNeonSpine(world: World): void {
   addTopPlatform(world, 'l2_s0_duel', 0, 0.4, -33, 12, 1, 16);
   world.enemies.addEnemy({ id: 'l2_e1', type: 'swordsman', posX: -2, posY: 0.4, posZ: -32, yaw: Math.PI, sectorId: 0, fireOffset: 0 });
   world.enemies.addEnemy({ id: 'l2_e2', type: 'swordsman', posX: 2.5, posY: 0.4, posZ: -36, yaw: Math.PI, sectorId: 0, fireOffset: 15 });
+  world.enemies.addEnemy({ id: 'hard_l2_d1', type: 'drone', posX: 0.0, posY: 3.8, posZ: -37.5, yaw: Math.PI, sectorId: 0, fireOffset: 22, hardOnly: true });
 
   // 90° LEFT TURN (-X) through twin parallel wall-runs
   addBox(world, 'l2_wr1', -12.5, 3.0, -39.0, 14, 8, 1, 'wallrun');
@@ -773,6 +899,7 @@ export function buildNeonSpine(world: World): void {
   addTimedLaser(world, 'tlaser_l2_1', -28, 5.8, -73, 12, 3.6, 0.25, 100, 38, 0);
   addKillBox(world, 'laser_l2_slide', -28, 7.45, -81, 12, 4.0, 0.25);
   addTopPlatform(world, 'l2_s1_hall', -28, 4.0, -78, 12, 1, 18);
+  world.enemies.addEnemy({ id: 'hard_l2_e1', type: 'swordsman', posX: -28.0, posY: 4.0, posZ: -84.5, yaw: Math.PI, sectorId: 1, fireOffset: 8, hardOnly: true });
 
   // Dash across 7.5m chasm through breakable glass onto Drone/Blade deck
   addGlassPanel(world, 'l2_glass1', -28, 6.2, -91, 10, 4.4, 0.35);
@@ -780,6 +907,8 @@ export function buildNeonSpine(world: World): void {
   world.checkpoints.push({ id: 'l2_cp2', sectorId: 1, posX: -28, posY: 6.5, posZ: -97.5, sizeX: 14, sizeY: 5, sizeZ: 2.5, isReached: false });
   world.enemies.addEnemy({ id: 'l2_e3', type: 'swordsman', posX: -26, posY: 4.0, posZ: -106, yaw: Math.PI, sectorId: 2, fireOffset: 0 });
   world.enemies.addEnemy({ id: 'l2_e4', type: 'drone', posX: -31, posY: 7.5, posZ: -109, yaw: Math.PI, sectorId: 2, fireOffset: 20 });
+  world.enemies.addEnemy({ id: 'hard_l2_e2', type: 'swordsman', posX: -24.5, posY: 4.0, posZ: -109.5, yaw: Math.PI, sectorId: 2, fireOffset: 10, hardOnly: true });
+  world.enemies.addEnemy({ id: 'hard_l2_t1', type: 'turret', posX: -32.0, posY: 4.0, posZ: -110.5, yaw: Math.PI, sectorId: 2, fireOffset: 28, hardOnly: true });
 
   // 90° RIGHT TURN (+X) via Grapple + Wall-Run Chain up to y = 9.0
   world.grappleAnchors.push({ id: 'l2_a1', posX: -12, posY: 11.5, posZ: -106 });
@@ -787,6 +916,7 @@ export function buildNeonSpine(world: World): void {
   world.grappleAnchors.push({ id: 'l2_a2', posX: 12, posY: 14.0, posZ: -112 });
   addTopPlatform(world, 'l2_s2_entry', 16, 9.0, -126, 12, 1, 22);
   world.checkpoints.push({ id: 'l2_cp3', sectorId: 2, posX: 16, posY: 11.5, posZ: -119, sizeX: 12, sizeY: 5, sizeZ: 2.5, isReached: false });
+  world.enemies.addEnemy({ id: 'hard_l2_e3', type: 'swordsman', posX: 16.0, posY: 9.0, posZ: -133.0, yaw: Math.PI, sectorId: 3, fireOffset: 0, hardOnly: true });
 
   // SECTOR 3-4: Twin Crumbling Chasm -> Summit Gauntlet
   addCrumbling(world, 'l2_crumb1', 16, 9.0, -142.5, 6, 0.8, 6);
@@ -802,6 +932,14 @@ export function buildNeonSpine(world: World): void {
   world.enemies.addEnemy({ id: 'l2_e6', type: 'swordsman', posX: 19, posY: 9.0, posZ: -172, yaw: Math.PI, sectorId: 4, fireOffset: 14 });
   world.enemies.addEnemy({ id: 'l2_e7', type: 'drone', posX: 16, posY: 12.4, posZ: -176, yaw: Math.PI, sectorId: 4, fireOffset: 28 });
   world.enemies.addEnemy({ id: 'l2_sniper', type: 'sniper', posX: 21.5, posY: 9.0, posZ: -178.5, yaw: Math.PI, sectorId: 4, fireOffset: 18 });
+  world.enemies.addEnemy({ id: 'hard_l2_e4', type: 'swordsman', posX: 16.0, posY: 9.0, posZ: -177.5, yaw: Math.PI, sectorId: 4, fireOffset: 6, hardOnly: true });
+  world.enemies.addEnemy({ id: 'hard_l2_d2', type: 'drone', posX: 11.0, posY: 12.4, posZ: -174.0, yaw: Math.PI, sectorId: 4, fireOffset: 36, hardOnly: true });
+
+  world.ammoPickups.push(
+    { id: 'l2_am0', posX: 2.5, posY: 1.35, posZ: -12.0, amount: 8, collected: false, respawnTicks: 540, cooldownTicks: 0 },
+    { id: 'l2_am1', posX: -25.5, posY: 5.35, posZ: -101.0, amount: 8, collected: false, respawnTicks: 540, cooldownTicks: 0 },
+    { id: 'l2_am2', posX: 18.2, posY: 10.35, posZ: -164.0, amount: 8, collected: false, respawnTicks: 540, cooldownTicks: 0 }
+  );
 
   world.goal = { posX: 16, posY: 11.5, posZ: -183, radius: 3.0 };
   world.grid.addCollider({
@@ -836,6 +974,7 @@ export function buildCoreCitadel(world: World): void {
   addTopPlatform(world, 'l3_s0_mid', 0, 6.0, -25, 12, 1, 16);
   world.checkpoints.push({ id: 'l3_cp1', sectorId: 0, posX: 0, posY: 8.5, posZ: -19.0, sizeX: 12, sizeY: 5, sizeZ: 2.5, isReached: false });
   world.enemies.addEnemy({ id: 'l3_e1', type: 'swordsman', posX: 0, posY: 6.0, posZ: -26, yaw: Math.PI, sectorId: 1, fireOffset: 0 });
+  world.enemies.addEnemy({ id: 'hard_l3_d1', type: 'drone', posX: -3.5, posY: 9.4, posZ: -29.0, yaw: Math.PI, sectorId: 1, fireOffset: 16, hardOnly: true });
   world.jumpPads.push({ id: 'l3_jp2', posX: 0, posY: 6.1, posZ: -31, sizeX: 4, sizeZ: 4, speed: 20.5 });
   world.windTunnels.push({ id: 'l3_wind1', posX: 4.0, posY: 9.8, posZ: -34.5, sizeX: 4.0, sizeY: 7.6, sizeZ: 4.5, dirX: 0, dirY: 1, dirZ: -0.25, accel: 48 });
 
@@ -852,6 +991,8 @@ export function buildCoreCitadel(world: World): void {
   world.grappleAnchors.push({ id: 'l3_a1', posX: 28, posY: 22.0, posZ: -94 });
   addTopPlatform(world, 'l3_s2_entry', 28, 16.0, -118, 14, 1, 28);
   world.checkpoints.push({ id: 'l3_cp3', sectorId: 2, posX: 28, posY: 18.5, posZ: -109, sizeX: 14, sizeY: 5, sizeZ: 2.5, isReached: false });
+  world.enemies.addEnemy({ id: 'hard_l3_e1', type: 'swordsman', posX: 25.0, posY: 16.0, posZ: -124.0, yaw: Math.PI, sectorId: 2, fireOffset: 0, hardOnly: true });
+  world.enemies.addEnemy({ id: 'hard_l3_e2', type: 'swordsman', posX: 31.0, posY: 16.0, posZ: -127.0, yaw: Math.PI, sectorId: 2, fireOffset: 14, hardOnly: true });
 
   // SECTOR 3: Citadel Bridge -> Respawn Point 4 -> Final Citadel
   addTopPlatform(world, 'l3_s2_bridge', 28, 16.0, -142, 10, 1, 16);
@@ -859,6 +1000,7 @@ export function buildCoreCitadel(world: World): void {
   world.enemies.addEnemy({ id: 'l3_e2', type: 'swordsman', posX: 26, posY: 16.0, posZ: -145, yaw: Math.PI, sectorId: 3, fireOffset: 0 });
   world.enemies.addEnemy({ id: 'l3_turret1', type: 'turret', posX: 24.5, posY: 16.0, posZ: -148.2, yaw: Math.PI, sectorId: 3, fireOffset: 24 });
   world.enemies.addEnemy({ id: 'l3_e3', type: 'drone', posX: 31, posY: 19.5, posZ: -148, yaw: Math.PI, sectorId: 3, fireOffset: 18 });
+  world.enemies.addEnemy({ id: 'hard_l3_e3', type: 'swordsman', posX: 29.5, posY: 16.0, posZ: -147.0, yaw: Math.PI, sectorId: 3, fireOffset: 12, hardOnly: true });
 
   world.grappleAnchors.push({ id: 'l3_a2', posX: 28, posY: 23.0, posZ: -162 });
   addTopPlatform(world, 'l3_s2_citadel', 28, 16.0, -184, 18, 1, 28);
@@ -873,6 +1015,15 @@ export function buildCoreCitadel(world: World): void {
   world.enemies.addEnemy({ id: 'l3_e6', type: 'swordsman', posX: 28, posY: 16.0, posZ: -187, yaw: Math.PI, sectorId: 4, fireOffset: 24 });
   world.enemies.addEnemy({ id: 'l3_e7', type: 'drone', posX: 28, posY: 19.5, posZ: -190, yaw: Math.PI, sectorId: 4, fireOffset: 30 });
   world.enemies.addEnemy({ id: 'l3_sniper1', type: 'sniper', posX: 33.5, posY: 16.0, posZ: -191.5, yaw: Math.PI, sectorId: 4, fireOffset: 15 });
+  world.enemies.addEnemy({ id: 'hard_l3_t1', type: 'turret', posX: 22.0, posY: 16.0, posZ: -189.0, yaw: Math.PI, sectorId: 4, fireOffset: 24, hardOnly: true });
+  world.enemies.addEnemy({ id: 'hard_l3_e4', type: 'swordsman', posX: 25.5, posY: 16.0, posZ: -191.5, yaw: Math.PI, sectorId: 4, fireOffset: 8, hardOnly: true });
+  world.enemies.addEnemy({ id: 'hard_l3_d2', type: 'drone', posX: 33.0, posY: 19.5, posZ: -186.0, yaw: Math.PI, sectorId: 4, fireOffset: 14, hardOnly: true });
+
+  world.ammoPickups.push(
+    { id: 'l3_am0', posX: 2.4, posY: 1.35, posZ: -6.5, amount: 8, collected: false, respawnTicks: 540, cooldownTicks: 0 },
+    { id: 'l3_am1', posX: -2.2, posY: 13.35, posZ: -64.5, amount: 8, collected: false, respawnTicks: 540, cooldownTicks: 0 },
+    { id: 'l3_am2', posX: 30.5, posY: 17.35, posZ: -175.5, amount: 8, collected: false, respawnTicks: 540, cooldownTicks: 0 }
+  );
 
   world.goal = { posX: 28, posY: 18.5, posZ: -195, radius: 3.0 };
   world.grid.addCollider({
@@ -881,12 +1032,135 @@ export function buildCoreCitadel(world: World): void {
 }
 
 /**
- * Level 4: HEL'S CRUCIBLE // 04 (FINAL BOSS FIGHT)
- * Unlocks after clearing 01, 02, and 03 sequentially.
+ * Level 4: SOLAR ASH CANYON // 04 (ZERO BUILDINGS — Natural Basalt Cliffs, Suspension Viaduct & Accelerated Combat!)
+ */
+export function buildSolarAshCanyon(world: World): void {
+  resetWorldForLevel(world);
+  world.levelId = 'L4';
+  world.parTimeSec = 190;
+  world.enemies.levelShotScale = 1.24;
+  world.enemies.fastEnemyCadence = true;
+
+  world.sectorSpawns = [
+    { sectorId: 0, posX: 0, posY: 0.1, posZ: 0, yaw: 0 },
+    { sectorId: 1, posX: 0, posY: 3.1, posZ: -55.0, yaw: 0 },
+    { sectorId: 2, posX: -26, posY: 7.1, posZ: -93.0, yaw: 0 },
+    { sectorId: 3, posX: 18, posY: 12.1, posZ: -142.0, yaw: 0 },
+    { sectorId: 4, posX: 18, posY: 15.1, posZ: -184.0, yaw: 0 }
+  ];
+
+  // SECTOR 0: Canyon Rim Viaduct -> Crumbling Basalt Slab -> Fast Drone Mesa
+  addTopPlatform(world, 'l4c_s0_start', 0, 0, -8, 12, 1, 22);
+  world.decorBoxes.push(
+    { x: 0, y: 0.015, z: -8, w: 0.85, h: 0.02, d: 18, kind: 'amberSlot' },
+    { x: -5.9, y: 0.75, z: -8, w: 0.08, h: 1.5, d: 21.5, kind: 'fence' },
+    { x: 5.9, y: 0.75, z: -8, w: 0.08, h: 1.5, d: 21.5, kind: 'fence' }
+  );
+  world.decorPuddleGlows.push(
+    { x: -2.4, y: 0, z: -12, w: 3.4, d: 5.0, color: 'red' },
+    { x: 2.6, y: 0, z: -14, w: 3.0, d: 4.5, color: 'cyan' }
+  );
+
+  addCrumbling(world, 'l4c_crumb0', 0, 0.5, -24.5, 6, 0.8, 6);
+  addTopPlatform(world, 'l4c_s0_mesa', 0, 1.0, -39, 14, 1, 16);
+  world.decorBoxes.push(
+    { x: -5.0, y: 1.7, z: -36.5, w: 1.8, h: 1.4, d: 1.8, kind: 'crate' },
+    { x: 0, y: 1.02, z: -39, w: 0.75, h: 0.02, d: 12, kind: 'amberSlot' }
+  );
+  world.enemies.addEnemy({ id: 'l4c_e1', type: 'swordsman', posX: -2.5, posY: 1.0, posZ: -37.5, yaw: Math.PI, sectorId: 0, fireOffset: 0 });
+  world.enemies.addEnemy({ id: 'l4c_d1', type: 'drone', posX: 3.5, posY: 4.4, posZ: -40.5, yaw: Math.PI, sectorId: 0, fireOffset: 10 });
+  world.enemies.addEnemy({ id: 'hard_l4c_d0', type: 'drone', posX: -3.5, posY: 4.4, posZ: -43.5, yaw: Math.PI, sectorId: 0, fireOffset: 24, hardOnly: true });
+  world.jumpPads.push({ id: 'l4c_jp1', posX: 0, posY: 1.1, posZ: -45.0, sizeX: 4, sizeZ: 4, speed: 18.5 });
+
+  // SECTOR 1: Suspended Basalt Span + Timed Laser + Monolith Wall-Run Turn (-X)
+  addTopPlatform(world, 'l4c_s1_span', 0, 3.0, -61, 14, 1, 20);
+  world.checkpoints.push({ id: 'l4c_cp1', sectorId: 0, posX: 0, posY: 5.5, posZ: -55.0, sizeX: 14, sizeY: 5, sizeZ: 2.5, isReached: false });
+  addTimedLaser(world, 'tlaser_l4c_1', 0, 4.8, -62.5, 12, 3.6, 0.25, 88, 34, 0);
+  world.decorCables.push(
+    { x1: -7.5, y1: 12.5, z1: -52, x2: 7.5, y2: 12.5, z2: -60, sag: 2.2 },
+    { x1: -7.5, y1: 12.5, z1: -62, x2: 7.5, y2: 12.5, z2: -70, sag: 2.2 }
+  );
+  world.enemies.addEnemy({ id: 'l4c_e2', type: 'swordsman', posX: 2.5, posY: 3.0, posZ: -67.5, yaw: Math.PI, sectorId: 1, fireOffset: 0 });
+  world.enemies.addEnemy({ id: 'l4c_d2', type: 'drone', posX: -3.5, posY: 6.4, posZ: -68.5, yaw: Math.PI, sectorId: 1, fireOffset: 16 });
+  world.enemies.addEnemy({ id: 'hard_l4c_t1', type: 'turret', posX: 4.5, posY: 3.0, posZ: -69.5, yaw: Math.PI, sectorId: 1, fireOffset: 22, hardOnly: true });
+
+  // Smooth diagonal Canyon Bridge + outer Z-aligned wallrun panel + Grapple Anchor (zero path-blocking walls!)
+  addTopPlatform(world, 'l4c_s1_bridge', -13, 5.0, -80, 9, 1, 9);
+  addBox(world, 'l4c_wr1', -19.5, 8.5, -80, 1, 8, 16, 'wallrun');
+  world.grappleAnchors.push({ id: 'l4c_a1', posX: -14, posY: 11.5, posZ: -80 });
+
+  // SECTOR 2: High Tension Canyon Deck -> Slide Laser -> Glass Barrier -> Sniper Overlook
+  addTopPlatform(world, 'l4c_s2_deck', -26, 7.0, -101, 14, 1, 24);
+  world.checkpoints.push({ id: 'l4c_cp2', sectorId: 1, posX: -26, posY: 9.5, posZ: -93.0, sizeX: 14, sizeY: 5, sizeZ: 2.5, isReached: false });
+  addKillBox(world, 'laser_l4c_slide', -26, 10.45, -101.5, 13.6, 4.0, 0.25);
+  addGlassPanel(world, 'l4c_glass1', -26, 9.2, -109.5, 11, 4.4, 0.35);
+  world.decorBoxes.push(
+    { x: -26, y: 7.02, z: -101, w: 0.9, h: 0.02, d: 20, kind: 'amberSlot' },
+    { x: -32.9, y: 7.75, z: -101, w: 0.08, h: 1.5, d: 23.5, kind: 'fence' },
+    { x: -19.1, y: 7.75, z: -101, w: 0.08, h: 1.5, d: 23.5, kind: 'fence' }
+  );
+  world.enemies.addEnemy({ id: 'l4c_e3', type: 'swordsman', posX: -23.0, posY: 7.0, posZ: -105.5, yaw: Math.PI, sectorId: 2, fireOffset: 0 });
+  world.enemies.addEnemy({ id: 'l4c_d3', type: 'drone', posX: -29.5, posY: 10.4, posZ: -106.5, yaw: Math.PI, sectorId: 2, fireOffset: 14 });
+  world.enemies.addEnemy({ id: 'l4c_sn1', type: 'sniper', posX: -21.5, posY: 7.0, posZ: -111.5, yaw: Math.PI, sectorId: 2, fireOffset: 20 });
+  world.enemies.addEnemy({ id: 'hard_l4c_e1', type: 'swordsman', posX: -29.5, posY: 7.0, posZ: -110.5, yaw: Math.PI, sectorId: 2, fireOffset: 8, hardOnly: true });
+
+  // 2-Stage Canyon Viaduct Slingshot (+X to +18 via mid stepping deck + parallel flank wallrun & grapple)
+  world.jumpPads.push({ id: 'l4c_jp2', posX: -26, posY: 7.1, posZ: -112.0, sizeX: 4, sizeZ: 4, speed: 18.5 });
+  addTopPlatform(world, 'l4c_s2_mid', -6, 9.5, -124, 12, 1, 12);
+  addBox(world, 'l4c_wr2', 9.5, 14.0, -131, 1, 8, 16, 'wallrun');
+  world.grappleAnchors.push({ id: 'l4c_a2', posX: 6, posY: 16.8, posZ: -131 });
+
+  // SECTOR 3: Canyon Relay Viaduct + Thermal Updraft Lift
+  addTopPlatform(world, 'l4c_s3_relay', 18, 12.0, -150, 16, 1, 24);
+  world.checkpoints.push({ id: 'l4c_cp3', sectorId: 2, posX: 18, posY: 14.5, posZ: -142.0, sizeX: 16, sizeY: 5, sizeZ: 2.5, isReached: false });
+  addTimedLaser(world, 'tlaser_l4c_2', 18, 13.8, -149.0, 15, 3.6, 0.25, 84, 34, 24);
+  world.decorSteamPipes.push(
+    { x: 11, y: 12.2, z: -146 },
+    { x: 25, y: 12.2, z: -158 }
+  );
+  world.enemies.addEnemy({ id: 'l4c_e4', type: 'swordsman', posX: 15.0, posY: 12.0, posZ: -153.5, yaw: Math.PI, sectorId: 3, fireOffset: 0 });
+  world.enemies.addEnemy({ id: 'l4c_turret1', type: 'turret', posX: 22.0, posY: 12.0, posZ: -155.5, yaw: Math.PI, sectorId: 3, fireOffset: 16 });
+  world.enemies.addEnemy({ id: 'l4c_d4', type: 'drone', posX: 17.5, posY: 15.4, posZ: -158.0, yaw: Math.PI, sectorId: 3, fireOffset: 24 });
+  world.enemies.addEnemy({ id: 'hard_l4c_d2', type: 'drone', posX: 23.0, posY: 15.6, posZ: -157.5, yaw: Math.PI, sectorId: 3, fireOffset: 8, hardOnly: true });
+
+  world.windTunnels.push({ id: 'l4c_wind1', posX: 18, posY: 15.0, posZ: -166.0, sizeX: 5.5, sizeY: 8.0, sizeZ: 5.5, dirX: 0, dirY: 1, dirZ: -0.35, accel: 50 });
+  world.grappleAnchors.push({ id: 'l4c_a3', posX: 18, posY: 20.5, posZ: -173.0 });
+
+  // SECTOR 4: Final Canyon Apex Overlook
+  addTopPlatform(world, 'l4c_s4_apex', 18, 15.0, -197, 18, 1, 34);
+  world.checkpoints.push({ id: 'l4c_cp4', sectorId: 3, posX: 18, posY: 17.5, posZ: -184.0, sizeX: 18, sizeY: 5, sizeZ: 2.5, isReached: false });
+  world.healthPickups.push({ id: 'l4c_hp_1', posX: 12.0, posY: 16.4, posZ: -194.0, amount: 35, collected: false, respawnTicks: 0, cooldownTicks: 0 });
+  world.decorBoxes.push(
+    { x: 18, y: 15.02, z: -197, w: 1.1, h: 0.02, d: 30, kind: 'amberSlot' },
+    { x: 9.1, y: 15.75, z: -197, w: 0.08, h: 1.5, d: 33.5, kind: 'fence' },
+    { x: 26.9, y: 15.75, z: -197, w: 0.08, h: 1.5, d: 33.5, kind: 'fence' }
+  );
+  world.enemies.addEnemy({ id: 'l4c_e5', type: 'swordsman', posX: 14.5, posY: 15.0, posZ: -195.0, yaw: Math.PI, sectorId: 4, fireOffset: 0 });
+  world.enemies.addEnemy({ id: 'l4c_e6', type: 'swordsman', posX: 21.5, posY: 15.0, posZ: -198.0, yaw: Math.PI, sectorId: 4, fireOffset: 12 });
+  world.enemies.addEnemy({ id: 'l4c_d5', type: 'drone', posX: 18.0, posY: 18.6, posZ: -201.0, yaw: Math.PI, sectorId: 4, fireOffset: 20 });
+  world.enemies.addEnemy({ id: 'l4c_sn2', type: 'sniper', posX: 23.5, posY: 15.0, posZ: -206.0, yaw: Math.PI, sectorId: 4, fireOffset: 10 });
+  world.enemies.addEnemy({ id: 'hard_l4c_d3', type: 'drone', posX: 12.5, posY: 18.6, posZ: -204.5, yaw: Math.PI, sectorId: 4, fireOffset: 28, hardOnly: true });
+  world.enemies.addEnemy({ id: 'hard_l4c_t2', type: 'turret', posX: 13.0, posY: 15.0, posZ: -206.5, yaw: Math.PI, sectorId: 4, fireOffset: 18, hardOnly: true });
+
+  world.ammoPickups.push(
+    { id: 'l4c_am0', posX: 2.6, posY: 1.35, posZ: -12.0, amount: 8, collected: false, respawnTicks: 540, cooldownTicks: 0 },
+    { id: 'l4c_am1', posX: -23.5, posY: 8.35, posZ: -96.5, amount: 8, collected: false, respawnTicks: 540, cooldownTicks: 0 },
+    { id: 'l4c_am2', posX: 20.5, posY: 16.35, posZ: -188.0, amount: 8, collected: false, respawnTicks: 540, cooldownTicks: 0 }
+  );
+
+  world.goal = { posX: 18, posY: 17.6, posZ: -210.5, radius: 3.2 };
+  world.grid.addCollider({
+    id: 'kill_void', type: 'box', minX: -200, minY: -45, minZ: -360, maxX: 200, maxY: -18, maxZ: 100, surface: 'floor', isKill: true
+  });
+}
+
+/**
+ * Level 5: HEL'S CRUCIBLE // 05 (FINAL BOSS FIGHT)
+ * Unlocks after clearing 01, 02, 03, and 04 sequentially.
  */
 export function buildHelsCrucible(world: World): void {
   resetWorldForLevel(world);
-  world.levelId = 'L4';
+  world.levelId = 'L5';
   world.parTimeSec = 240;
 
   world.sectorSpawns = [
@@ -915,6 +1189,8 @@ export function buildHelsCrucible(world: World): void {
   world.checkpoints.push({ id: 'l4_cp1', sectorId: 0, posX: 0, posY: 4.5, posZ: -33.5, sizeX: 12, sizeY: 5, sizeZ: 2.5, isReached: false });
   addTimedLaser(world, 'tlaser_l4_1', 0, 3.8, -40, 11, 3.6, 0.25, 92, 36, 0);
   world.enemies.addEnemy({ id: 'l4_e1', type: 'swordsman', posX: 0, posY: 2.0, posZ: -45, yaw: Math.PI, sectorId: 1, fireOffset: 0 });
+  world.enemies.addEnemy({ id: 'hard_l4_e1', type: 'swordsman', posX: -3.5, posY: 2.0, posZ: -44.5, yaw: Math.PI, sectorId: 1, fireOffset: 10, hardOnly: true });
+  world.enemies.addEnemy({ id: 'hard_l4_d1', type: 'drone', posX: 3.5, posY: 5.4, posZ: -46.5, yaw: Math.PI, sectorId: 1, fireOffset: 18, hardOnly: true });
   world.jumpPads.push({ id: 'l4_jp1', posX: 0, posY: 2.1, posZ: -47.5, sizeX: 4, sizeZ: 4, speed: 18.5 });
 
   // SECTOR 2: Glass Breach -> Grapple -> Bridge -> Respawn 2
@@ -925,6 +1201,8 @@ export function buildHelsCrucible(world: World): void {
   addKillBox(world, 'laser_l4_slide', 0, 9.45, -89.5, 13.6, 4.0, 0.25);
   world.enemies.addEnemy({ id: 'l4_e2', type: 'swordsman', posX: -2.5, posY: 6.0, posZ: -94, yaw: Math.PI, sectorId: 2, fireOffset: 0 });
   world.enemies.addEnemy({ id: 'l4_e3', type: 'drone', posX: 3.5, posY: 9.4, posZ: -95.5, yaw: Math.PI, sectorId: 2, fireOffset: 16 });
+  world.enemies.addEnemy({ id: 'hard_l4_e2', type: 'swordsman', posX: 3.0, posY: 6.0, posZ: -93.5, yaw: Math.PI, sectorId: 2, fireOffset: 10, hardOnly: true });
+  world.enemies.addEnemy({ id: 'hard_l4_t1', type: 'turret', posX: -4.5, posY: 6.0, posZ: -94.5, yaw: Math.PI, sectorId: 2, fireOffset: 24, hardOnly: true });
   world.jumpPads.push({ id: 'l4_jp2', posX: 0, posY: 6.1, posZ: -95.5, sizeX: 4, sizeZ: 4, speed: 19.5 });
 
   // SECTOR 3: Twin Wall-Run Gatehouse -> Respawn 3
@@ -935,6 +1213,8 @@ export function buildHelsCrucible(world: World): void {
   world.enemies.addEnemy({ id: 'l4_e4', type: 'swordsman', posX: -3.0, posY: 10.0, posZ: -130.5, yaw: Math.PI, sectorId: 3, fireOffset: 0 });
   world.enemies.addEnemy({ id: 'l4_e5', type: 'drone', posX: 3.5, posY: 13.5, posZ: -132.5, yaw: Math.PI, sectorId: 3, fireOffset: 12 });
   world.enemies.addEnemy({ id: 'l4_turret1', type: 'turret', posX: -4.5, posY: 10.0, posZ: -133.5, yaw: Math.PI, sectorId: 3, fireOffset: 20 });
+  world.enemies.addEnemy({ id: 'hard_l4_e3', type: 'swordsman', posX: 3.2, posY: 10.0, posZ: -131.5, yaw: Math.PI, sectorId: 3, fireOffset: 8, hardOnly: true });
+  world.enemies.addEnemy({ id: 'hard_l4_sn1', type: 'sniper', posX: 5.0, posY: 10.0, posZ: -133.5, yaw: Math.PI, sectorId: 3, fireOffset: 16, hardOnly: true });
 
   // SECTOR 4: HEL'S CRUCIBLE — FINAL BOSS ARENA
   world.grappleAnchors.push({ id: 'l4_a_gate', posX: 0, posY: 15.0, posZ: -139.5 });
@@ -981,6 +1261,12 @@ export function buildHelsCrucible(world: World): void {
     { x: 17.5, y: 10.2, z: -174 }
   );
 
+  // Destructible Cover Coolant Pylons (block projectiles & sweeping laser; shattered by Boss Lunge / Shockwave!)
+  addBossPylon(world, 'boss_pylon_fl', -8.8, 10.0, -157.5);
+  addBossPylon(world, 'boss_pylon_fr', 8.8, 10.0, -157.5);
+  addBossPylon(world, 'boss_pylon_bl', -8.8, 10.0, -170.5);
+  addBossPylon(world, 'boss_pylon_br', 8.8, 10.0, -170.5);
+
   // FINAL BOSS: HEL-WARDEN COLOSSUS (Dramatic sky-drop impact upon Arena Entry)
   world.enemies.addEnemy({
     id: 'boss_hel_warden',
@@ -993,6 +1279,17 @@ export function buildHelsCrucible(world: World): void {
     fireOffset: 0,
     dropEntry: true
   });
+  // Hard-mode Sentinel Flank Guards inside Hel's Crucible
+  world.enemies.addEnemy({ id: 'hard_l4_e4', type: 'swordsman', posX: -13.5, posY: 10.0, posZ: -173.5, yaw: Math.PI, sectorId: 4, fireOffset: 6, hardOnly: true });
+  world.enemies.addEnemy({ id: 'hard_l4_e5', type: 'swordsman', posX: 13.5, posY: 10.0, posZ: -173.5, yaw: Math.PI, sectorId: 4, fireOffset: 18, hardOnly: true });
+  world.enemies.addEnemy({ id: 'hard_l4_d2', type: 'drone', posX: -13.5, posY: 13.5, posZ: -176.5, yaw: Math.PI, sectorId: 4, fireOffset: 28, hardOnly: true });
+
+  world.ammoPickups.push(
+    { id: 'l5_am0', posX: 2.6, posY: 3.35, posZ: -37.0, amount: 8, collected: false, respawnTicks: 540, cooldownTicks: 0 },
+    { id: 'l5_am1', posX: -2.6, posY: 11.35, posZ: -125.0, amount: 8, collected: false, respawnTicks: 540, cooldownTicks: 0 },
+    { id: 'l5_am_L', posX: -12.5, posY: 11.4, posZ: -158.0, amount: 8, collected: false, respawnTicks: 420, cooldownTicks: 0 },
+    { id: 'l5_am_R', posX: 12.5, posY: 11.4, posZ: -170.0, amount: 8, collected: false, respawnTicks: 420, cooldownTicks: 0 }
+  );
 
   // Extraction Goal Portal (Sealed until Warden Boss falls!)
   world.goal = { posX: 0, posY: 12.6, posZ: -181.5, radius: 3.4 };
@@ -1002,10 +1299,11 @@ export function buildHelsCrucible(world: World): void {
 }
 
 export const LEVELS: readonly LevelDescriptor[] = [
-  { id: 'L1', name: '01 // DHARMA ROOFTOPS', subtitle: 'Rooftops, Pipe Slide & Wall-Run Chasm', build: buildNeonArcology },
-  { id: 'L2', name: '02 // NEON SPINE', subtitle: 'High-Altitude Switchbacks & Laser Hall', build: buildNeonSpine },
-  { id: 'L3', name: '03 // CORE CITADEL', subtitle: 'Vertical Launch Shafts & Enforcer Gauntlet', build: buildCoreCitadel },
-  { id: 'L4', name: "04 // HEL'S CRUCIBLE", subtitle: 'Final Gauntlet & Dread Warden Boss', build: buildHelsCrucible }
+  { id: 'L1', name: '01 // DHARMA UNDER-SLUMS', subtitle: 'Alley Slums, Pipe Slide & Wall-Run Chasm', build: buildNeonArcology },
+  { id: 'L2', name: '02 // DOME SPINE', subtitle: 'Enclosed Reactor Vault & Laser Hall', build: buildNeonSpine },
+  { id: 'L3', name: '03 // NEON BOULEVARD', subtitle: 'Rain Street Canyon & Enforcer Citadel', build: buildCoreCitadel },
+  { id: 'L4', name: '04 // SOLAR ASH CANYON', subtitle: 'Basalt Mag-Bridge • Accelerated Combat', build: buildSolarAshCanyon },
+  { id: 'L5', name: "05 // HEL'S CRUCIBLE", subtitle: 'Cybervoid Shrine & Dread Warden Boss', build: buildHelsCrucible }
 ];
 
 export function buildLevel(world: World, levelIndex: number, difficulty: DifficultyMode = 'normal'): void {
@@ -1013,5 +1311,28 @@ export function buildLevel(world: World, levelIndex: number, difficulty: Difficu
   LEVELS[safeIdx].build(world);
   world.levelId = LEVELS[safeIdx].id;
   world.applyDifficulty(difficulty);
+}
+
+export function getAllPlayableLevels(): readonly LevelDescriptor[] {
+  return [...LEVELS, ...MP_LEVELS];
+}
+
+export function findLevelById(id: string): LevelDescriptor | undefined {
+  for (let i = 0; i < LEVELS.length; i++) {
+    if (LEVELS[i].id === id) return LEVELS[i];
+  }
+  for (let i = 0; i < MP_LEVELS.length; i++) {
+    if (MP_LEVELS[i].id === id) return MP_LEVELS[i];
+  }
+  return undefined;
+}
+
+export function buildLevelById(world: World, levelId: string, difficulty: DifficultyMode = 'normal'): boolean {
+  const desc = findLevelById(levelId);
+  if (!desc) return false;
+  desc.build(world);
+  world.levelId = desc.id;
+  world.applyDifficulty(difficulty);
+  return true;
 }
 

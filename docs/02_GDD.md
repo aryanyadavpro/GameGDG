@@ -23,8 +23,8 @@ Player sprints, wall-runs along striped walls, kicks off with wall-jump, dashes 
 | Wall-jump | Space on wall | 45 degrees away from wall |
 | Dash | Shift | 8 m in 0.18 s, 1 air charge, 1.5 s cooldown; recharges on land or wall contact |
 | Grapple | E | 30 m range, 22 m/s controlled pull + bounded arc onto platforms |
-| Katana Block / Parry | LMB | Guard against strikes & bolts; timed LMB parries enemy swings / reflects bolts at 1.5x speed |
-| Katana Attack (Slash) | RMB | Short arc, kills in 1 hit, 0.35 s recovery, deflects bolts cleanly |
+| Katana Block / Parry | LMB | Guard against strikes & bolts; timed LMB parries enemy swings / reflects bolts at 1.5x speed; `LMB + RMB` performs a **Guard Counter Thrust** |
+| Katana Attack (Slash) | RMB | 6 combat sword actions: 3-hit combo (**Forehand → Reverse Backhand → 360° Spin Finisher** `150°` wide cleave), **Lightning Thrust** (Dash / Grapple / `LMB+RMB`, `+0.95 m` reach), **Plunging Helm-Splitter** (descending mid-air overhead chop), and **Rising Crescent Uppercut** (Slide / Wall-Run upward sweep); kills standard foes in 1 hit and deflects bolts |
 | Sensory Boost | Q (hold) | 0.3x time, 3 s energy, recharge 1 s per 2 s idle |
 | Restart | R | Back to last checkpoint |
 
@@ -70,36 +70,41 @@ All standard enemies die in 1 hit (`2.2 m` reach, `100-degree` arc, dash-slash, 
 | Sniper | Static perched unit, locks crimson sight beam then fires 22.5 m/s shot | 0.8 s laser sight | Dash kill, grapple in, deflect |
 | Blade | Dashes at player when within 12 m | 0.5 s crouch | Deflect his strike (150 ms), slash |
 | Turret | Fixed armored pedestal, 3-shot plasma burst | 0.6 s spin-up | Slash, dash, deflect |
-| Hel-Warden Boss (`boss`) | Triple-skull armored colossus; enters Arena via dramatic sky-drop slam (`BossEntryImpact`), then strictly cycles 4 attacks: Twin-Volley Siege Cannon Spread (3 -> 5 bolts), Unblockable Jump Shockwave Slam (1 in 4 moves), 3-Shot Aimed Crimson Plasma Lance Barrage, and Rocket-Lunge Thermal Halberd Cleave | 0.46 s – 0.67 s | `6 / 8 / 10` Furnace Cores (Easy/Normal/Hard; Phase 2 Enrage at `<= 50%` HP); LMB Timed Parry on Halberd/bolts staggers open for **x2 Riposte** (`RMB`); Jump (`Space`) or Grapple Grab (`E`) required to dodge Unblockable Crimson Shockwave Rings; **3-Life Spawn Rule** (3rd Boss Fight death triggers Game Over restart; unlimited respawns outside Boss Fight); defeating Boss activates Extraction Portal |
+ | Hel-Warden Boss (`boss`) | Articulated multi-joint triple-skull armored colossus (`pelvis -> waist -> chest -> elbows/knees/ankles` + solid collision capsule); enters Arena via dramatic sky-drop slam (`BossEntryImpact`), opens with Twin-Volley Siege Cannon Spread (3 -> 5 bolts), Unblockable Jump Shockwave Slam, 3-Shot Aimed Crimson Plasma Lance Barrage, and Rocket-Lunge Thermal Halberd Cleave, then switches to distance-aware anti-repeat AI. At `<= 50%` HP triggers **Phase 2 Meltdown** (radially shoving nearby targets, upgrading Halberd Lunge into a **2-Hit Combo**, and unlocking the **Sweeping Thermal Beam** dodgeable by Sliding `[C]` or using cover) | 0.46 s – 0.67 s | `6 / 8 / 10` Furnace Cores (Easy/Normal/Hard) + **Posture Gauge (`0–100`)** filled by slashes, blocks, and parries; filling Posture triggers a **Posture Break (`BossPostureBroken`)** kneel stun for a **3x Core Execution**, while Timed LMB Parry on Halberd/bolts opens a **2x Riposte**; Jump (`Space`) or Grapple (`E`) dodges Unblockable Shockwaves; **4 Destructible Coolant Pylons** in Crucible block bolts/beams until shattered by Boss Halberd Lunges or Shockwaves; **3-Life Spawn Rule**; defeating Boss opens Extraction Portal |
 
-AI state machine for all: `Idle > Alert > Telegraph > Attack > Recover > (Dead)`. Detection by line-of-sight and range; no pathfinding needed (Blade uses straight dash plus waypoints).
+AI state machine for all: `Idle > Alert > Telegraph > Attack > Recover > (Dead)`. Solid player-vs-enemy cylinder separation prevents clipping inside meshes; detection by line-of-sight and range.
 
-## 9. Level design principles
+## 9. Level design principles & Biomes
 - Every sector introduces one idea, tests it, then combines it.
 - Sightline to the next anchor/wall at every decision point.
-- Warm accent (yellow) always means opportunity; magenta always means danger.
+- Warm accent (yellow) always means opportunity; magenta/blood-red always means danger.
 - Max 30 s between checkpoints in tutorial, 45 s later.
 - Kill-fairness: every hazard must be visible 1.2 s of travel before reaching it.
+- **Distinct Per-Level Atmospheres**: **L1** Emerald Under-Slums back-alley (tight tenement hab-blocks, tin alley awnings, overhead green pipes, burning drums, `OPEN`/`PARTS` neon); **L2** Dome Zone Reactor Vault (enclosed ceiling trusses & bulkhead bays, glowing dome strip lights, dual exhaust turbines, crisp skylight shafts); **L3** Neon Dharma Boulevard (close violet-cyan megatowers, 6 overhead `QUARK` skybridges, warm sub-floor grate strips); **L4** Solar Ash Canyon (ZERO buildings — stratified basalt cliff walls, obsidian spires, steel suspension pylons & cables, desert wind turbines); **L5** Cybervoid Sunset Shrine (warm coral-crimson horizon, glossy slate tiles, monumental Cyber-Torii gates with golden orbs, distant terraced Cyber-Pagodas).
 
 ## 10. Levels
-**L1 NEON ARCOLOGY 01 (Tutorial, ~90 s, 3 sectors)**
+**L1 NEON ARCOLOGY 01 (Tutorial, ~90 s, 7 sectors)**
 1. Run/jump gaps > slide under barrier > checkpoint.
 2. First striped wall-run (6 m) > wall-jump > dash a 6 m gap > checkpoint.
-3. Grapple over a void > one Drone (deflect lesson) > goal portal.
+3. Grapple over a void > Drones/Enforcers (deflect lesson) > goal portal.
 
-**L2 DATA SPINE 02 (Mid, ~150 s, 3 sectors, ghost puzzle intro)**
-1. Chained wall-runs on two parallel walls with a crumbling platform.
+**L2 DATA SPINE 02 (Mid, ~150 s, 5 sectors, ghost puzzle intro)**
+1. Chained wall-runs inside enclosed Reactor Dome trusses with a crumbling platform.
 2. Ghost pad + ghost door: player records an attempt standing on pad A, then replays; ghost holds pad while player passes.
 3. Laser grids (timed) + Sniper tower, grapple zip-line finale.
 
-**L3 CORE BREACH 03 (Final/Boss, ~200 s, 3 sectors)**
-1. Vertical wind-tunnel climb with Blades.
+**L3 CORE BREACH 03 (City Citadel, ~180 s, 5 sectors)**
+1. Vertical wind-tunnel climb through Neon Dharma skybridges with Blades.
 2. Two ghost pads simultaneously (ghost + player), crusher corridor.
-3. Boss Drone arena with reflect phase, then goal portal.
+3. High-speed boulevard gauntlets & elevated turrets, then goal portal.
 
-**L4 HEL'S CRUCIBLE 04 (Final Boss, unlocks after clearing 01 -> 02 -> 03 sequentially)**
-1. Forged cyber-approach gauntlet into the Crucible.
-2. **Hel-Warden Boss** fight arena with wall-run rails & grapple anchors; defeating Boss opens final Extraction Portal & triggers 3D Story Ending animation.
+**L4 SOLAR ASH CANYON 04 (Wilderness Canyon Gauntlet, ~190 s, 5 sectors, zero buildings)**
+1. Natural volcanic basalt cliff ledges, obsidian spires, steel suspension pylons, and rotating wind turbines under golden solar ash haze.
+2. Accelerated enemy & drone combat cadence (`1.24x` projectile velocity, faster cadence matching Hard mode reflexes even on Normal) across long grapple & wall-run canyon spans.
+
+**L5 HEL'S CRUCIBLE 05 (Final Boss, unlocks after clearing 01 -> 02 -> 03 -> 04 sequentially)**
+1. Cybervoid Crimson Sunset Shrine Torii approach gauntlet into the Crucible.
+2. **Hel-Warden Boss** fight arena with wall-run rails, grapple anchors, regenerative Suit Repair Cells, and 4 destructible Coolant Pylons; defeating Boss opens final Extraction Portal & triggers 3D Story Ending animation.
 
 ## 11. Scoring
 ```
@@ -112,13 +117,16 @@ flow         = ticksAtSpeed>=12 / totalTicks
 Rank: S >= 8500, A >= 7000, B >= 5000, C >= 3000, D otherwise
 ```
 
-## 12. Difficulty curve & Modes
+## 12. Difficulty curve & Modes & Graphics Realism
 Players can select **EASY**, **NORMAL**, or **HARD** on the Main Menu or Pause/Settings menu (`ghostloop_settings_v1`):
 - **EASY**: `200 HP`, `6` Boss Furnace Cores, `+50 HP` repair cells (`7s` respawn), `0.70x` enemy damage, `0.82x` projectile speed.
 - **NORMAL**: `150 HP`, `8` Boss Furnace Cores, `+35 HP` repair cells (`10s` respawn), `1.00x` enemy damage, `1.00x` projectile speed.
-- **HARD**: `100 HP`, `10` Boss Furnace Cores, `+25 HP` repair cells (`14s` respawn), `1.40x` enemy damage, `1.18x` projectile speed.
+- **HARD**: `100 HP`, `10` Boss Furnace Cores, `+25 HP` repair cells (`14s` respawn), `1.40x` enemy damage, `1.18x` projectile speed, and **reinforced guard squads (`+6 to +8` extra guards across L1–L5, including Crucible flankers)**.
+  - *Boss Arena Jump Entry*: leaping/grappling across the L5 Sector 3 chasm (`z <= -138`) immediately opens an overhead Orbital Warp Portal + Drop Beam (`BossEntryStarted`) and plunges Hel-Warden down in a two-hand Halberd slam (`BossEntryImpact`) with ground fissure & halberd flourish.
+- **ULTRA REALISM PRESETS & PBR ASSETS (`LOW` / `MEDIUM` / `HIGH` / `ULTRA`, default `ULTRA`)**: Selectable in `[ESC]` Pause Settings; `ULTRA` enables `4× MSAA` `HalfFloatType` `EffectComposer`, **Ground-Truth Ambient Occlusion (`GTAOPass`)**, `2048×2048` `PCFSoftShadowMap` directional shadows (within the 2 real-time light budget), `1024×1024` micro-grained `MeshPhysicalMaterial` clearcoat puddles with animated raindrop ripple normals (`PbrShaders`), sheen cloth & iridescent Damascus katana steel, pre-generated binary `.glb` instanced props (`cyber_generator`, `industrial_crate`, `canyon_monolith`, `shrine_lantern`) + `.ktx2` detail maps (`AssetPipeline`), per-level HDR `PMREMGenerator` environment lighting, multi-octave cloud/solar-corona `SkyDome`, and filmic dithering.
+- **COMBAT PHYSICAL REALISM (`PhysicsVisuals` / `EnemyRenderer`)**: Zero-allocation **Verlet Cloth Simulation** on the Hero Scarf and Hel-Warden Tattered Mantle, analytical **Two-Bone Foot-Plant IK** across stepped ledges/crouch squats, and **Physical Katana-Slice Ragdoll Knockback** with floor collision bounces across Swordsmen, Snipers, Drones, and dismembered Turret heads (render-layer only, keeping `src/sim/` 100% deterministic).
 
-L1 par 90 s, L2 par 150 s, L3/L4 par 90–200 s.
+L1 par 90 s, L2 par 150 s, L3–L5 par 180–200 s.
 
 ## 13. Tutorial plan
 Contextual prompts shown on first encounter (never blocking): wall-run, wall-jump, dash, grapple, ghost switch, deflect, hazard warning. Prompts auto-dismiss on success, tracked in save data.
@@ -127,4 +135,17 @@ Contextual prompts shown on first encounter (never blocking): wall-run, wall-jum
 FOV kick (+0 to +14 degrees by speed), wall-run camera roll (up to 6 degrees), minimal head bob (off while sprinting in air), speed lines above 20 m/s, hit-stop 60 ms, slash arc, dash chromatic aberration pulse, death glitch + red shift, ghost shimmer, bloom on emissives. All toggleable. Details in doc 10.
 
 ## 15. Audio (summary; see doc 10)
-Synthwave bed that gains layers with speed; whoosh scaled by speed; distinct slash, deflect, dash, grapple, ghost-hum sounds; low-pass filter when slow-mo.
+Synthwave bed that gains layers with speed; whoosh scaled by speed; distinct slash, deflect, railgun shot, dry-fire click, ammo pickup, dash, grapple, ghost-hum sounds; low-pass filter when slow-mo.
+
+## 16. Playable Characters, Mega-Maps & Custom Room Multiplayer
+- **Two Playable Articulated Characters (`HeroClass = 'blade' | 'gunner'`)**:
+  - **Blade (`blade`)**: Sculpted Cyber-Katana Assassin (`createGhostrunnerHero`) with 6 sword combat actions (`Forehand`, `Backhand`, `360° Spin Finisher`, `Lightning Thrust`, `Plunge`, `Uppercut`), unlimited melee durability, projectile deflection, and `[LMB]` Guard/Parry.
+  - **Gunner (`gunner`)**: Articulated Tactical Rail-Carbine Operative (`createGunnerHero` + FPP `GunnerWeapon`) with hitscan rail shots strictly capped at **`28.0 m`** max range (blocked by walls via `SpatialGrid.raycastSolidDist`) and limited magazine pool (`8` starting ammo, `16` max). Reaching `0` ammo emits `GunEmpty` dry-fire clicks until the runner collects glowing Amber **Ammo Supply Crates (`AmmoPickup`)** placed across L1–L5 and MP1–MP3 (`[LMB]` Brace / `[LMB+RMB]` close Rifle-Butt Bash fallback).
+- **Multiplayer Mega-Maps (`MP_LEVELS`: `MP1`, `MP2`, `MP3`)**:
+  - Expanded 7-sector branching courses (~360m paths) with twin viaducts, wind updraft shafts, switch-pad doors, 32–40+ dense hostiles, and 10–12 respawning Ammo Crates:
+    - **`MP1` // HYPERION SKY-SPIRE** (Neon Boulevard twin-viaduct megacity skyline)
+    - **`MP2` // INFERNO BASALT LABYRINTH** (Zero-building volcanic basalt canyon gorge & updraft vents)
+    - **`MP3` // OMEGA CRUCIBLE SANCTUARY** (Crimson Torii Shrine + 4-pylon Omega Warden Boss Arena)
+- **Custom Room Multiplayer (`server/roomHub.mjs`, `/ws-mp`, `MultiplayerClient`, `RemoteRunnerRenderer`)**:
+  - Zero-dependency RFC 6455 WebSocket Room Hub attached onto Vite (`/ws-mp`) + standalone `npm run server`, with automatic `BroadcastChannel` local multi-tab relay fallback.
+  - Supports **Create Room** (5-char room code), **Join by Code**, **Per-Player Independent Map Selection** (every runner can pick their own map in the lobby or race/co-op on the same Mega-Map), **Race / Co-op (switch pads + Boss HP sync) / Duel (PvP damage)** modes, articulated remote runner IK + tracers, and automatic host migration.

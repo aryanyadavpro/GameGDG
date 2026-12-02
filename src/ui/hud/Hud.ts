@@ -31,9 +31,15 @@ export class Hud {
   private bannerEl!: HTMLElement;
   private bossHudEl!: HTMLElement;
   private bossHpFillEl!: HTMLElement;
+  private bossPostureFillEl!: HTMLElement;
+  private bossPhaseBadgeEl!: HTMLElement;
   private bossLivesLabelEl!: HTMLElement;
   private hpLabelEl!: HTMLElement;
   private hpBarEl!: HTMLElement;
+  private ammoCardEl!: HTMLElement;
+  private ammoValEl!: HTMLElement;
+  private blockTitleEl!: HTMLElement;
+  private attackTitleEl!: HTMLElement;
 
   // Preallocated projection vector for 3D grapple [E] indicator
   private readonly grappleProj = new THREE.Vector3();
@@ -51,11 +57,16 @@ export class Hud {
   private prevMaxHp = -1;
   private prevBossHp = -1;
   private prevBossMaxHp = -1;
+  private prevBossPosture = -1;
+  private prevBossPhase = -1;
+  private prevBossBroken = false;
   private prevBossLives = -1;
   private prevBossVisible = false;
   private prevInBossFight = false;
   private prevGrappleVisible = false;
   private prevGrappleDist = '';
+  private prevAmmoKey = '';
+  private prevHeroClass = '';
   private bannerTimer = 0;
 
   constructor() {
@@ -86,18 +97,33 @@ export class Hud {
         this.showBanner('UNBLOCKABLE SHOCKWAVE // JUMP [SPACE] OR GRAB [E]!', '#FF1E40', 1.45);
       } else if (p.kind === 0) {
         this.showBanner('HALBERD CHARGE // [LMB] TIMED PARRY!', '#FFAA20', 1.15);
+      } else if (p.kind === 4) {
+        this.showBanner('THERMAL SWEEP BEAM // [C] SLIDE UNDER OR USE PYLON COVER!', '#FF3058', 1.45);
       }
+    });
+    EventBus.on('BossEntryStarted', () => {
+      this.showBanner('WARNING // HEL-WARDEN DROP POD INBOUND', '#FF3850', 0.85);
     });
     EventBus.on('BossEntryImpact', () => {
       this.showBanner('HEL-WARDEN DESCENDS // KHAZ-09', '#FF5A18', 2.1);
+    });
+    EventBus.on('BossPhase2', () => {
+      this.showBanner('PHASE II MELTDOWN // THERMAL OVERDRIVE ACTIVE!', '#FF2838', 2.4);
+    });
+    EventBus.on('BossPostureBroken', () => {
+      this.showBanner('POSTURE BROKEN // STRIKE NOW FOR 3x EXECUTION!', '#FFE040', 1.85);
     });
     EventBus.on('BossDamaged', (p) => {
       if (p.hp > 0) {
         this.showBanner(`CORE BREACHED // ${p.hp}/${p.maxHp} REMAINING`, '#FF7A28', 1.25);
       }
     });
-    EventBus.on('BossRiposte', () => {
-      this.showBanner('RIPOSTE x2 // DOUBLE CORE BREACH!', '#00F0FF', 1.45);
+    EventBus.on('BossRiposte', (p) => {
+      if (p.dmg >= 3) {
+        this.showBanner('EXECUTION x3 // MASSIVE CORE SHATTER!', '#FFE040', 1.65);
+      } else {
+        this.showBanner('RIPOSTE x2 // DOUBLE CORE BREACH!', '#00F0FF', 1.45);
+      }
     });
     EventBus.on('HealthPickedUp', (p) => {
       this.showBanner(`+${p.amount} SUIT REPAIR // ${p.hp} HP`, '#22FF9A', 1.2);
@@ -114,11 +140,20 @@ export class Hud {
     EventBus.on('SectorCleared', (p) => {
       this.showBanner(`SECTOR CLEARED // ${p.time.toFixed(2)}s [RANK ${p.rank}]`, '#00F0FF', 3.5);
     });
+    EventBus.on('GunEmpty', () => {
+      this.showBanner('AMMO EMPTY // LOCATE AMMO CRATE IN LEVEL', '#FFB822', 1.45);
+    });
+    EventBus.on('AmmoPickedUp', (p) => {
+      this.showBanner(`+${p.amount} RAIL AMMO (${p.ammo}/${p.maxAmmo})`, '#FFB822', 1.25);
+    });
   }
 
   public setLevelTitle(title: string): void {
     this.levelBadgeEl.textContent = title;
     this.prevBossHp = -1;
+    this.prevBossPosture = -1;
+    this.prevBossPhase = -1;
+    this.prevBossBroken = false;
     this.prevBossVisible = false;
     this.bossHudEl.style.display = 'none';
   }
@@ -144,13 +179,16 @@ export class Hud {
             <div id="hud-timer" style="font-family:var(--font-mono);font-size:24px;font-weight:700;letter-spacing:-0.02em;">00:00.00</div>
           </div>
           <div id="hud-banner" style="background:rgba(6,12,22,0.86);border:1px solid #00F0FF;padding:4px 14px;font-family:var(--font-mono);font-size:12px;font-weight:700;letter-spacing:0.12em;opacity:0;transition:opacity 0.15s;"></div>
-          <div id="boss-hud" class="chamfer" style="display:none;background:rgba(16,8,10,0.86);border:1px solid #FF5520;padding:6px 16px;width:360px;">
+          <div id="boss-hud" class="chamfer" style="display:none;background:rgba(16,8,10,0.86);border:1px solid #FF5520;padding:6px 16px;width:380px;">
             <div style="display:flex;justify-content:space-between;align-items:center;font-family:var(--font-head);font-size:11px;font-weight:700;letter-spacing:0.12em;margin-bottom:4px;">
-              <span style="color:#FF7838;">HEL-WARDEN // KHAZ-09</span>
+              <span style="color:#FF7838;">HEL-WARDEN // <span id="boss-phase-badge" style="color:#FFAA44;">PHASE I</span></span>
               <span id="boss-lives-label" style="font-family:var(--font-mono);color:#FFAA44;">3/3 LIVES</span>
             </div>
             <div id="boss-hp-bar" style="height:8px;background:rgba(60,28,28,0.8);border:1px solid rgba(255,85,32,0.45);width:100%;overflow:hidden;">
               <div id="boss-hp-fill" style="height:100%;width:100%;background:#FF5516;transition:width 0.14s ease-out;"></div>
+            </div>
+            <div id="boss-posture-bar" style="height:4px;margin-top:4px;background:rgba(48,36,12,0.85);border:1px solid rgba(255,208,48,0.35);width:100%;overflow:hidden;">
+              <div id="boss-posture-fill" style="height:100%;width:0%;background:#FFD030;transition:width 0.10s ease-out;"></div>
             </div>
           </div>
         </div>
@@ -207,7 +245,7 @@ export class Hud {
           <div style="display:flex;align-items:flex-end;gap:8px;">
             <div id="block-card" class="chamfer" style="background:rgba(8,14,24,0.58);border:1px solid rgba(0,240,255,0.45);padding:6px 10px;width:102px;">
             <div style="display:flex;justify-content:space-between;font-size:10px;font-weight:600;margin-bottom:3px;">
-              <span style="color:var(--cyan);">BLOCK</span>
+              <span id="block-title" style="color:var(--cyan);">BLOCK</span>
               <span style="font-family:var(--font-mono);color:var(--cyan);">[LMB]</span>
             </div>
             <span id="block-status" style="font-family:var(--font-mono);font-size:11px;color:var(--text);">GUARD</span>
@@ -215,10 +253,18 @@ export class Hud {
 
           <div class="chamfer" style="background:rgba(8,14,24,0.58);border:1px solid rgba(255,46,136,0.45);padding:6px 10px;width:104px;">
             <div style="display:flex;justify-content:space-between;font-size:10px;font-weight:600;margin-bottom:3px;">
-              <span style="color:var(--magenta);">ATTACK</span>
+              <span id="attack-title" style="color:var(--magenta);">ATTACK</span>
               <span style="font-family:var(--font-mono);color:var(--magenta);">[RMB]</span>
             </div>
             <span id="attack-status" style="font-family:var(--font-mono);font-size:11px;color:var(--text);">READY</span>
+          </div>
+
+          <div id="ammo-card" class="chamfer" style="display:none;background:rgba(20,14,6,0.72);border:1px solid #FFB822;padding:6px 10px;width:128px;">
+            <div style="display:flex;justify-content:space-between;font-size:10px;font-weight:700;margin-bottom:3px;">
+              <span style="color:#FFB822;">AMMO</span>
+              <span style="font-family:var(--font-mono);color:#9EE8FF;">28m RNG</span>
+            </div>
+            <span id="ammo-val" style="font-family:var(--font-mono);font-size:11px;font-weight:700;color:#FFE29A;">8 / 16</span>
           </div>
 
           <div class="chamfer" style="background:rgba(8,14,24,0.58);border:1px solid rgba(0,240,255,0.45);padding:6px 10px;width:102px;">
@@ -281,8 +327,12 @@ export class Hud {
     this.dashPipEl = document.getElementById('dash-pip')!;
     this.dashTimerEl = document.getElementById('dash-timer')!;
     this.blockCardEl = document.getElementById('block-card')!;
+    this.blockTitleEl = document.getElementById('block-title')!;
     this.blockStatusEl = document.getElementById('block-status')!;
+    this.attackTitleEl = document.getElementById('attack-title')!;
     this.attackStatusEl = document.getElementById('attack-status')!;
+    this.ammoCardEl = document.getElementById('ammo-card')!;
+    this.ammoValEl = document.getElementById('ammo-val')!;
     this.grappleStatusEl = document.getElementById('grapple-status')!;
     this.grappleDistEl = document.getElementById('grapple-dist')!;
     this.grappleBracketEl = document.getElementById('grapple-bracket')!;
@@ -292,6 +342,8 @@ export class Hud {
     this.bannerEl = document.getElementById('hud-banner')!;
     this.bossHudEl = document.getElementById('boss-hud')!;
     this.bossHpFillEl = document.getElementById('boss-hp-fill')!;
+    this.bossPostureFillEl = document.getElementById('boss-posture-fill')!;
+    this.bossPhaseBadgeEl = document.getElementById('boss-phase-badge')!;
     this.bossLivesLabelEl = document.getElementById('boss-lives-label')!;
     this.hpLabelEl = document.getElementById('hud-hp-label')!;
     this.hpBarEl = document.getElementById('hp-bar')!;
@@ -355,7 +407,27 @@ export class Hud {
       this.prevBlockStr = blockStr;
     }
 
-    const attackStr = player.slashRecoveryTimer <= 0 ? 'READY' : 'SLASH';
+    if (player.heroClass !== this.prevHeroClass) {
+      this.prevHeroClass = player.heroClass;
+      const isGunner = player.heroClass === 'gunner';
+      this.ammoCardEl.style.display = isGunner ? 'block' : 'none';
+      this.blockTitleEl.textContent = isGunner ? 'BRACE' : 'BLOCK';
+      this.attackTitleEl.textContent = isGunner ? 'RAIL SHOT' : 'ATTACK';
+    }
+
+    if (player.heroClass === 'gunner') {
+      const ammoKey = `${player.ammo}/${player.maxAmmo}`;
+      if (ammoKey !== this.prevAmmoKey) {
+        this.prevAmmoKey = ammoKey;
+        this.ammoValEl.textContent = `${ammoKey} • 28m`;
+        this.ammoValEl.style.color = player.ammo === 0 ? '#FF4066' : player.ammo <= 3 ? '#FFB822' : '#FFE29A';
+        this.ammoCardEl.style.borderColor = player.ammo === 0 ? '#FF4066' : '#FFB822';
+      }
+    }
+
+    const attackStr = player.heroClass === 'gunner'
+      ? (player.ammo <= 0 ? 'EMPTY' : player.slashRecoveryTimer <= 0 ? 'READY' : 'CYCLE')
+      : (player.slashRecoveryTimer <= 0 ? 'READY' : 'SLASH');
     if (attackStr !== this.prevAttackStr) {
       this.attackStatusEl.textContent = attackStr;
       this.prevAttackStr = attackStr;
@@ -407,7 +479,11 @@ export class Hud {
     const livesLeft = Math.max(0, 3 - world.bossFightDeaths);
     const subStr = inBossFight
       ? (livesLeft === 1 ? 'Boss Arena • FINAL LIFE' : `Boss Arena • ${livesLeft}/3 Lives`)
-      : (this.prevSector <= 1 ? 'Ascend Dharma Rooftops' : this.prevSector <= 3 ? 'Breach Industrial Shaft' : 'Clear Reactor Summit');
+      : world.levelId === 'L4'
+        ? (this.prevSector <= 1 ? 'Scale Basalt Approaches' : this.prevSector <= 3 ? 'Cross Suspension Spans' : 'Breach Turbine Ridge')
+        : world.levelId === 'L5'
+          ? 'Ascend Crimson Crucible'
+          : (this.prevSector <= 1 ? 'Ascend Dharma Rooftops' : this.prevSector <= 3 ? 'Breach Industrial Shaft' : 'Clear Reactor Summit');
     if (this.objectiveSubEl.textContent !== subStr) {
       this.objectiveSubEl.textContent = subStr;
       this.objectiveSubEl.style.color = inBossFight ? (livesLeft === 1 ? '#FF2848' : '#FFAA44') : '#8CE8FF';
@@ -442,6 +518,20 @@ export class Hud {
       this.prevBossMaxHp = boss.maxHp;
       const bossPct = Math.max(0, Math.min(100, (boss.hp / Math.max(1, boss.maxHp)) * 100));
       this.bossHpFillEl.style.width = `${bossPct.toFixed(1)}%`;
+    }
+    if (boss && (boss.posture !== this.prevBossPosture || boss.postureBroken !== this.prevBossBroken)) {
+      this.prevBossPosture = boss.posture;
+      this.prevBossBroken = boss.postureBroken;
+      const posturePct = boss.postureBroken
+        ? 100
+        : Math.max(0, Math.min(100, (boss.posture / Math.max(1, boss.maxPosture)) * 100));
+      this.bossPostureFillEl.style.width = `${posturePct.toFixed(1)}%`;
+      this.bossPostureFillEl.style.background = boss.postureBroken ? '#00F0FF' : '#FFD030';
+    }
+    if (boss && boss.phase !== this.prevBossPhase) {
+      this.prevBossPhase = boss.phase;
+      this.bossPhaseBadgeEl.textContent = boss.phase >= 2 ? 'PHASE II // MELTDOWN' : 'PHASE I';
+      this.bossPhaseBadgeEl.style.color = boss.phase >= 2 ? '#FF2838' : '#FFAA44';
     }
 
     // World-projected Yellow [E] Grapple Lock-on Reticle right over the 3D anchor

@@ -3,7 +3,7 @@ import { Player } from '../src/sim/Player';
 import { World } from '../src/sim/World';
 import { SpatialGrid } from '../src/sim/Grid';
 import { BUTTONS, InputFrame } from '../src/input/InputSampler';
-import { PlayerState } from '../src/sim/PlayerStates';
+import { PlayerState, SLASH_STYLE } from '../src/sim/PlayerStates';
 
 function createFloorGrid(): SpatialGrid {
   const grid = new SpatialGrid(4.0);
@@ -454,5 +454,56 @@ describe('Player Physics & Movement', () => {
     }
     expect(world.player.posY).toBeGreaterThan(4.0);
     expect(world.player.dashAirCharges).toBe(1);
+  });
+
+  it('triggers 6 distinct katana attack styles (3-hit combo spin, guard/dash thrust, falling plunge, slide/wall uppercut)', () => {
+    const grid = createFloorGrid();
+    const player = new Player();
+    const dt = 1 / 60;
+
+    // 1. Rapid 3-Hit Grounded Combo: FOREHAND (0) -> BACKHAND (1) -> SPIN_FINISHER (2) -> FOREHAND (0)
+    player.reset(0, 0, 0);
+    player.isGrounded = true;
+    player.state = PlayerState.Grounded;
+
+    player.tick(makeFrame(BUTTONS.SLASH, 1), dt, grid);
+    expect(player.slashStyle).toBe(SLASH_STYLE.FOREHAND);
+
+    for (let t = 2; t <= 24; t++) player.tick(makeFrame(BUTTONS.NONE, t), dt, grid);
+    player.tick(makeFrame(BUTTONS.SLASH, 25), dt, grid);
+    expect(player.slashStyle).toBe(SLASH_STYLE.BACKHAND);
+
+    for (let t = 26; t <= 42; t++) player.tick(makeFrame(BUTTONS.NONE, t), dt, grid);
+    player.tick(makeFrame(BUTTONS.SLASH, 43), dt, grid);
+    expect(player.slashStyle).toBe(SLASH_STYLE.SPIN_FINISHER);
+
+    for (let t = 44; t <= 70; t++) player.tick(makeFrame(BUTTONS.NONE, t), dt, grid);
+    player.tick(makeFrame(BUTTONS.SLASH, 71), dt, grid);
+    expect(player.slashStyle).toBe(SLASH_STYLE.FOREHAND);
+
+    // 2. Guard Counter (LMB + RMB) or Dash triggers THRUST (3) with forward surge
+    player.reset(0, 0, 0);
+    player.isGrounded = true;
+    player.state = PlayerState.Grounded;
+    player.tick(makeFrame(BUTTONS.DEFLECT | BUTTONS.SLASH, 1), dt, grid);
+    expect(player.slashStyle).toBe(SLASH_STYLE.THRUST);
+    expect(player.velZ).toBeLessThan(-2.0);
+
+    // 3. Descending Airborne triggers PLUNGE (4)
+    player.reset(0, 6.0, 0);
+    player.isGrounded = false;
+    player.state = PlayerState.Airborne;
+    player.velY = -6.0;
+    player.tick(makeFrame(BUTTONS.SLASH, 1), dt, grid);
+    expect(player.slashStyle).toBe(SLASH_STYLE.PLUNGE);
+
+    // 4. Slide or Wall-Run triggers UPPERCUT (5)
+    player.reset(0, 0, 0);
+    player.isGrounded = true;
+    player.state = PlayerState.Slide;
+    player.slideTimer = 0.6;
+    player.velZ = -10.0;
+    player.tick(makeFrame(BUTTONS.SLASH | BUTTONS.SLIDE, 1), dt, grid);
+    expect(player.slashStyle).toBe(SLASH_STYLE.UPPERCUT);
   });
 });

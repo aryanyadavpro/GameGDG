@@ -13,11 +13,11 @@ function createSeededRng(seed: number): () => number {
   };
 }
 
-function configureRepeat(tex: THREE.CanvasTexture, rx: number, ry: number, srgb: boolean): THREE.CanvasTexture {
+function configureRepeat<T extends THREE.Texture>(tex: T, rx: number, ry: number, srgb: boolean): T {
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(rx, ry);
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   if (srgb) {
     tex.colorSpace = THREE.SRGBColorSpace;
   }
@@ -25,12 +25,69 @@ function configureRepeat(tex: THREE.CanvasTexture, rx: number, ry: number, srgb:
   return tex;
 }
 
+/**
+ * Computes a seamless tileable tangent-space normal map from a grayscale height/bump canvas.
+ */
+function generateNormalMapFromBump(bCtx: CanvasRenderingContext2D, w: number, h: number, strength: number = 2.6): THREE.DataTexture {
+  const src = bCtx.getImageData(0, 0, w, h).data;
+  const dst = new Uint8Array(w * h * 4);
+  const sampleH = (x: number, y: number): number => {
+    const wx = ((x % w) + w) % w;
+    const wy = ((y % h) + h) % h;
+    return src[(wy * w + wx) * 4] * (1.0 / 255.0);
+  };
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const hL = sampleH(x - 1, y);
+      const hR = sampleH(x + 1, y);
+      const hU = sampleH(x, y - 1);
+      const hD = sampleH(x, y + 1);
+      const dx = (hL - hR) * strength;
+      const dy = (hU - hD) * strength;
+      const invLen = 1.0 / Math.sqrt(dx * dx + dy * dy + 1.0);
+      const idx = (y * w + x) * 4;
+      dst[idx] = Math.max(0, Math.min(255, Math.round((dx * invLen * 0.5 + 0.5) * 255)));
+      dst[idx + 1] = Math.max(0, Math.min(255, Math.round((dy * invLen * 0.5 + 0.5) * 255)));
+      dst[idx + 2] = Math.max(0, Math.min(255, Math.round((invLen * 0.5 + 0.5) * 255)));
+      dst[idx + 3] = 255;
+    }
+  }
+
+  const tex = new THREE.DataTexture(dst, w, h, THREE.RGBAFormat);
+  tex.generateMipmaps = true;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  return configureRepeat(tex, 1, 1, false);
+}
+
+function addSurfaceMicroGrain(ctx: CanvasRenderingContext2D, bCtx: CanvasRenderingContext2D, w: number, h: number, seed: number, diffAmp: number, bumpAmp: number): void {
+  const rng = createSeededRng(seed);
+  const dImg = ctx.getImageData(0, 0, w, h);
+  const bImg = bCtx.getImageData(0, 0, w, h);
+  const d = dImg.data;
+  const b = bImg.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const g = (rng() - 0.5) * diffAmp;
+    d[i] = Math.max(0, Math.min(255, d[i] + g));
+    d[i + 1] = Math.max(0, Math.min(255, d[i + 1] + g));
+    d[i + 2] = Math.max(0, Math.min(255, d[i + 2] + g));
+    const bv = Math.max(0, Math.min(255, b[i] + (rng() - 0.5) * bumpAmp));
+    b[i] = bv;
+    b[i + 1] = bv;
+    b[i + 2] = bv;
+  }
+  ctx.putImageData(dImg, 0, 0);
+  bCtx.putImageData(bImg, 0, 0);
+}
+
 export class ProceduralTextures {
-  // 1. Wet Cracked Dharma Concrete with Mirror-Smooth Puddles + Bump Map
+  // 1. Wet Cracked Dharma Concrete with Mirror-Smooth Puddles + Normal Map
   public static createWetAsphaltTextures(): {
     diffuse: THREE.CanvasTexture;
     roughness: THREE.CanvasTexture;
     bump: THREE.CanvasTexture;
+    normal: THREE.DataTexture;
   } {
     const size = 512;
     const rng = createSeededRng(104729);
@@ -180,10 +237,12 @@ export class ProceduralTextures {
       bumpCtx.restore();
     }
 
+    const normalTex = generateNormalMapFromBump(bumpCtx, size, size, 2.8);
     return {
       diffuse: configureRepeat(new THREE.CanvasTexture(diffCanvas), 1, 1, true),
       roughness: configureRepeat(new THREE.CanvasTexture(roughCanvas), 1, 1, false),
-      bump: configureRepeat(new THREE.CanvasTexture(bumpCanvas), 1, 1, false)
+      bump: configureRepeat(new THREE.CanvasTexture(bumpCanvas), 1, 1, false),
+      normal: normalTex
     };
   }
 
@@ -192,6 +251,7 @@ export class ProceduralTextures {
     diffuse: THREE.CanvasTexture;
     roughness: THREE.CanvasTexture;
     bump: THREE.CanvasTexture;
+    normal: THREE.DataTexture;
     emissive: THREE.CanvasTexture;
   } {
     const size = 512;
@@ -276,10 +336,12 @@ export class ProceduralTextures {
     eCtx.fillStyle = '#00d8ff';
     eCtx.fillRect(180, 148, 42, 4);
 
+    const normalTex = generateNormalMapFromBump(bCtx, size, size, 3.0);
     return {
       diffuse: configureRepeat(new THREE.CanvasTexture(diffCanvas), 1, 1, true),
       roughness: configureRepeat(new THREE.CanvasTexture(roughCanvas), 1, 1, false),
       bump: configureRepeat(new THREE.CanvasTexture(bumpCanvas), 1, 1, false),
+      normal: normalTex,
       emissive: configureRepeat(new THREE.CanvasTexture(emisCanvas), 1, 1, true)
     };
   }
@@ -475,6 +537,7 @@ export class ProceduralTextures {
   public static createKatanaBladeTextures(): {
     diffuse: THREE.CanvasTexture;
     roughness: THREE.CanvasTexture;
+    normal: THREE.DataTexture;
   } {
     const w = 512;
     const h = 128;
@@ -488,50 +551,68 @@ export class ProceduralTextures {
     rCanvas.height = h;
     const rCtx = rCanvas.getContext('2d')!;
 
-    // Dark folded charcoal steel spine
+    const bCanvas = document.createElement('canvas');
+    bCanvas.width = w;
+    bCanvas.height = h;
+    const bCtx = bCanvas.getContext('2d')!;
+
+    // Dark folded Damascus charcoal steel spine
     const dGrad = dCtx.createLinearGradient(0, 0, 0, h);
-    dGrad.addColorStop(0.0, '#181e28');
-    dGrad.addColorStop(0.55, '#2b3442');
-    dGrad.addColorStop(0.72, '#8ea4ba');
-    dGrad.addColorStop(1.0, '#eaf4ff');
+    dGrad.addColorStop(0.0, '#161d28');
+    dGrad.addColorStop(0.55, '#2b3646');
+    dGrad.addColorStop(0.72, '#9cb2ca');
+    dGrad.addColorStop(1.0, '#eef7ff');
     dCtx.fillStyle = dGrad;
     dCtx.fillRect(0, 0, w, h);
 
-    // Subtle wavy hamon temper line
-    dCtx.fillStyle = 'rgba(225, 242, 255, 0.85)';
+    bCtx.fillStyle = '#808080';
+    bCtx.fillRect(0, 0, w, h);
+
+    // Subtle wavy hamon temper line & shinogi ridge height
+    dCtx.fillStyle = 'rgba(225, 242, 255, 0.88)';
     dCtx.beginPath();
     dCtx.moveTo(0, h);
-    for (let x = 0; x <= w; x += 12) {
+    bCtx.strokeStyle = '#d4d4d4';
+    bCtx.lineWidth = 3;
+    bCtx.beginPath();
+    for (let x = 0; x <= w; x += 10) {
       const y = h * 0.68 + Math.sin(x * 0.08) * 6 + Math.cos(x * 0.21) * 3;
       dCtx.lineTo(x, y);
+      if (x === 0) bCtx.moveTo(x, y);
+      else bCtx.lineTo(x, y);
     }
+    bCtx.stroke();
     dCtx.lineTo(w, h);
     dCtx.closePath();
     dCtx.fill();
 
-    // Fine brushed steel grain
-    dCtx.fillStyle = 'rgba(255,255,255,0.06)';
-    for (let y = 0; y < h; y += 3) {
-      dCtx.fillRect(0, y, w, 1);
+    // Fine brushed Damascus layered grain
+    dCtx.fillStyle = 'rgba(255,255,255,0.065)';
+    bCtx.fillStyle = 'rgba(205,205,205,0.28)';
+    for (let y = 0; y < h; y += 2) {
+      const wv = Math.sin(y * 0.45) * 0.5 + 0.5;
+      if (y % 3 === 0) dCtx.fillRect(0, y, w, 1);
+      if (wv > 0.45) bCtx.fillRect(0, y, w, 1);
     }
 
-    // Roughness: dark spine satin (0.35), polished cutting edge mirror (0.08)
+    // Roughness: dark spine satin (0.32), polished cutting edge mirror (0.06)
     const rGrad = rCtx.createLinearGradient(0, 0, 0, h);
-    rGrad.addColorStop(0.0, '#6a6a6a');
-    rGrad.addColorStop(0.65, '#484848');
-    rGrad.addColorStop(0.85, '#181818');
-    rGrad.addColorStop(1.0, '#101010');
+    rGrad.addColorStop(0.0, '#5e5e5e');
+    rGrad.addColorStop(0.65, '#424242');
+    rGrad.addColorStop(0.85, '#161616');
+    rGrad.addColorStop(1.0, '#0d0d0d');
     rCtx.fillStyle = rGrad;
     rCtx.fillRect(0, 0, w, h);
 
     const diff = new THREE.CanvasTexture(dCanvas);
     diff.colorSpace = THREE.SRGBColorSpace;
-    diff.anisotropy = 4;
+    diff.anisotropy = 8;
     diff.needsUpdate = true;
     const rough = new THREE.CanvasTexture(rCanvas);
-    rough.anisotropy = 4;
+    rough.anisotropy = 8;
     rough.needsUpdate = true;
-    return { diffuse: diff, roughness: rough };
+    const normal = generateNormalMapFromBump(bCtx, w, h, 1.8);
+    return { diffuse: diff, roughness: rough, normal };
   }
 
   public static createTsukaWrapTexture(): THREE.CanvasTexture {
@@ -864,24 +945,31 @@ export class ProceduralTextures {
     diffuse: THREE.CanvasTexture;
     roughness: THREE.CanvasTexture;
     bump: THREE.CanvasTexture;
+    normal: THREE.DataTexture;
   } {
+    const outSize = typeof window !== 'undefined' ? 512 : 256;
     const size = 256;
+    const scale = outSize / size;
     const rng = createSeededRng(88317);
 
     const dCanvas = document.createElement('canvas');
-    dCanvas.width = size;
-    dCanvas.height = size;
+    dCanvas.width = outSize;
+    dCanvas.height = outSize;
     const dCtx = dCanvas.getContext('2d')!;
 
     const rCanvas = document.createElement('canvas');
-    rCanvas.width = size;
-    rCanvas.height = size;
+    rCanvas.width = outSize;
+    rCanvas.height = outSize;
     const rCtx = rCanvas.getContext('2d')!;
 
     const bCanvas = document.createElement('canvas');
-    bCanvas.width = size;
-    bCanvas.height = size;
+    bCanvas.width = outSize;
+    bCanvas.height = outSize;
     const bCtx = bCanvas.getContext('2d')!;
+
+    dCtx.scale(scale, scale);
+    rCtx.scale(scale, scale);
+    bCtx.scale(scale, scale);
 
     dCtx.fillStyle = '#8b9cad';
     dCtx.fillRect(0, 0, size, size);
@@ -941,10 +1029,16 @@ export class ProceduralTextures {
       }
     }
 
+    dCtx.setTransform(1, 0, 0, 1, 0, 0);
+    bCtx.setTransform(1, 0, 0, 1, 0, 0);
+    addSurfaceMicroGrain(dCtx, bCtx, outSize, outSize, 99123, 10, 16);
+    const normal = generateNormalMapFromBump(bCtx, outSize, outSize, 2.4);
+
     return {
       diffuse: configureRepeat(new THREE.CanvasTexture(dCanvas), 1, 1, true),
       roughness: configureRepeat(new THREE.CanvasTexture(rCanvas), 1, 1, false),
-      bump: configureRepeat(new THREE.CanvasTexture(bCanvas), 1, 1, false)
+      bump: configureRepeat(new THREE.CanvasTexture(bCanvas), 1, 1, false),
+      normal
     };
   }
 
@@ -955,7 +1049,7 @@ export class ProceduralTextures {
     primaryGlow: string;
     secondaryGlow: string;
     bandGlow: string;
-    mode: 'data' | 'citadel' | 'forge';
+    mode: 'data' | 'citadel' | 'forge' | 'slums' | 'canyon';
   }): {
     diffuse: THREE.CanvasTexture;
     emissive: THREE.CanvasTexture;
@@ -978,6 +1072,72 @@ export class ProceduralTextures {
     dCtx.fillRect(0, 0, w, h);
     eCtx.fillStyle = '#000000';
     eCtx.fillRect(0, 0, w, h);
+
+    if (opts.mode === 'canyon') {
+      // Natural stratified volcanic basalt & sedimentary rock strata with warm iron ore veins (NO building windows!)
+      for (let y = 0; y < h; y += 6) {
+        const layerTint = rng() < 0.45 ? opts.bandHex : opts.baseHex;
+        dCtx.fillStyle = layerTint;
+        dCtx.fillRect(0, y, w, 6);
+        if (rng() < 0.25) {
+          dCtx.fillStyle = 'rgba(12, 8, 6, 0.55)';
+          dCtx.fillRect(0, y, w, 2);
+        }
+      }
+      dCtx.strokeStyle = 'rgba(14, 10, 8, 0.42)';
+      dCtx.lineWidth = 3;
+      for (let f = 0; f < 18; f++) {
+        const sx = rng() * w;
+        dCtx.beginPath();
+        dCtx.moveTo(sx, 0);
+        dCtx.lineTo(sx + (rng() - 0.5) * 32, h * 0.5);
+        dCtx.lineTo(sx + (rng() - 0.5) * 44, h);
+        dCtx.stroke();
+      }
+      // Faint mineral/solar reflection streaks (very subtle, zero glowing city grids)
+      eCtx.fillStyle = opts.bandGlow;
+      for (let k = 0; k < 5; k++) {
+        const gy = Math.floor(rng() * (h - 24));
+        eCtx.fillRect(Math.floor(rng() * 80), gy, 42 + Math.floor(rng() * 80), 2);
+      }
+      return {
+        diffuse: configureRepeat(new THREE.CanvasTexture(dCanvas), 1, 1, true),
+        emissive: configureRepeat(new THREE.CanvasTexture(eCanvas), 1, 1, true)
+      };
+    }
+
+    if (opts.mode === 'slums') {
+      // Concrete slum facade with stained vertical streaks, shuttered windows, green vent stains & shop glow
+      for (let x = 0; x < w; x += 6) {
+        dCtx.fillStyle = rng() < 0.5 ? 'rgba(12, 22, 16, 0.35)' : 'rgba(42, 66, 52, 0.25)';
+        dCtx.fillRect(x, 0, 6, h);
+      }
+      for (let r = 0; r < 24; r++) {
+        const y = r * (h / 24);
+        dCtx.fillStyle = 'rgba(10, 16, 12, 0.65)';
+        dCtx.fillRect(0, y, w, 3);
+        if (r % 4 === 0) {
+          dCtx.fillStyle = opts.bandHex;
+          dCtx.fillRect(0, y + 3, w, 14);
+        }
+        for (let c = 0; c < 6; c++) {
+          const wx = c * 42 + 6;
+          dCtx.fillStyle = '#0d1511';
+          dCtx.fillRect(wx, y + 5, 30, 13);
+          if (rng() < 0.34) {
+            const glow = rng() < 0.28 ? opts.secondaryGlow : opts.primaryGlow;
+            dCtx.fillStyle = glow;
+            dCtx.fillRect(wx + 3, y + 7, 24, 9);
+            eCtx.fillStyle = glow;
+            eCtx.fillRect(wx + 3, y + 7, 24, 9);
+          }
+        }
+      }
+      return {
+        diffuse: configureRepeat(new THREE.CanvasTexture(dCanvas), 1, 1, true),
+        emissive: configureRepeat(new THREE.CanvasTexture(eCanvas), 1, 1, true)
+      };
+    }
 
     const cols = opts.mode === 'data' ? 12 : opts.mode === 'citadel' ? 10 : 8;
     const rows = 32;
@@ -1017,7 +1177,7 @@ export class ProceduralTextures {
     }
 
     if (opts.mode === 'data') {
-      // Vertical cascading optical fiber rails down skyscraper facade
+      // Vertical cascading optical fiber rails down facade
       for (const lx of [Math.floor(w * 0.25), Math.floor(w * 0.75)]) {
         eCtx.fillStyle = opts.bandGlow;
         eCtx.fillRect(lx, 0, 3, h);
@@ -1037,44 +1197,131 @@ export class ProceduralTextures {
     plateHex: string;
     seamHex: string;
     glowHex: string;
-    mode: 'diamond' | 'hex' | 'grate';
+    mode: 'diamond' | 'hex' | 'grate' | 'slums' | 'shrine' | 'canyon';
   }): {
     diffuse: THREE.CanvasTexture;
     roughness: THREE.CanvasTexture;
     bump: THREE.CanvasTexture;
+    normal: THREE.DataTexture;
     emissive: THREE.CanvasTexture;
   } {
+    const outSize = typeof window !== 'undefined' ? 1024 : 512;
     const size = 256;
+    const scale = outSize / size;
     const dCanvas = document.createElement('canvas');
-    dCanvas.width = size;
-    dCanvas.height = size;
+    dCanvas.width = outSize;
+    dCanvas.height = outSize;
     const dCtx = dCanvas.getContext('2d')!;
 
     const rCanvas = document.createElement('canvas');
-    rCanvas.width = size;
-    rCanvas.height = size;
+    rCanvas.width = outSize;
+    rCanvas.height = outSize;
     const rCtx = rCanvas.getContext('2d')!;
 
     const bCanvas = document.createElement('canvas');
-    bCanvas.width = size;
-    bCanvas.height = size;
+    bCanvas.width = outSize;
+    bCanvas.height = outSize;
     const bCtx = bCanvas.getContext('2d')!;
 
     const eCanvas = document.createElement('canvas');
-    eCanvas.width = size;
-    eCanvas.height = size;
+    eCanvas.width = outSize;
+    eCanvas.height = outSize;
     const eCtx = eCanvas.getContext('2d')!;
+
+    dCtx.scale(scale, scale);
+    rCtx.scale(scale, scale);
+    bCtx.scale(scale, scale);
+    eCtx.scale(scale, scale);
 
     dCtx.fillStyle = opts.baseHex;
     dCtx.fillRect(0, 0, size, size);
-    rCtx.fillStyle = opts.mode === 'diamond' ? '#5e5e5e' : '#747474';
+    rCtx.fillStyle = opts.mode === 'shrine' ? '#1c1c1c' : opts.mode === 'diamond' ? '#565656' : opts.mode === 'canyon' ? '#828282' : '#747474';
     rCtx.fillRect(0, 0, size, size);
     bCtx.fillStyle = '#808080';
     bCtx.fillRect(0, 0, size, size);
     eCtx.fillStyle = '#000000';
     eCtx.fillRect(0, 0, size, size);
 
-    if (opts.mode === 'diamond') {
+    if (opts.mode === 'canyon') {
+      // Solar Ash Canyon Viaduct Deck: weathered slate stone & brushed titanium expansion joints with amber guide rails
+      const rng = createSeededRng(40499);
+      const step = 64;
+      for (let y = 0; y < size; y += step) {
+        for (let x = 0; x < size; x += step) {
+          dCtx.fillStyle = (x + y) % 128 === 0 ? opts.plateHex : opts.baseHex;
+          dCtx.fillRect(x + 2, y + 2, step - 4, step - 4);
+          dCtx.strokeStyle = opts.seamHex;
+          dCtx.lineWidth = 2.5;
+          dCtx.strokeRect(x + 1, y + 1, step - 2, step - 2);
+          bCtx.strokeStyle = '#383838';
+          bCtx.lineWidth = 3;
+          bCtx.strokeRect(x + 1, y + 1, step - 2, step - 2);
+          rCtx.fillStyle = rng() < 0.35 ? '#363636' : '#8c8c8c';
+          rCtx.fillRect(x + 6, y + 6, step - 12, step - 12);
+        }
+      }
+      // Titanium center spine strip + warm warning notches
+      dCtx.fillStyle = '#2d333b';
+      dCtx.fillRect(0, 114, size, 28);
+      bCtx.fillStyle = '#b8b8b8';
+      bCtx.fillRect(0, 116, size, 24);
+      rCtx.fillStyle = '#2a2a2a';
+      rCtx.fillRect(0, 116, size, 24);
+      eCtx.fillStyle = opts.glowHex;
+      for (let gx = 6; gx < size; gx += 32) {
+        eCtx.fillRect(gx, 125, 14, 5);
+      }
+    } else if (opts.mode === 'slums') {
+      // Damp alley concrete slabs + metallic drainage trench grates + muddy puddle patches (Reference Image 1)
+      const step = 64;
+      for (let y = 0; y < size; y += step) {
+        for (let x = 0; x < size; x += step) {
+          dCtx.fillStyle = opts.plateHex;
+          dCtx.fillRect(x + 2, y + 2, step - 4, step - 4);
+          dCtx.strokeStyle = opts.seamHex;
+          dCtx.lineWidth = 2;
+          dCtx.strokeRect(x + 1, y + 1, step - 2, step - 2);
+          bCtx.strokeStyle = '#363636';
+          bCtx.lineWidth = 3;
+          bCtx.strokeRect(x + 1, y + 1, step - 2, step - 2);
+        }
+      }
+      // Drainage trench grate strip
+      dCtx.fillStyle = '#182420';
+      dCtx.fillRect(0, 114, size, 28);
+      for (let gx = 4; gx < size; gx += 12) {
+        dCtx.fillStyle = '#364d44';
+        dCtx.fillRect(gx, 117, 5, 22);
+        bCtx.fillStyle = '#c8c8c8';
+        bCtx.fillRect(gx, 117, 5, 22);
+      }
+      // Mirror wet puddle center
+      rCtx.fillStyle = '#141414';
+      rCtx.beginPath();
+      rCtx.ellipse(128, 62, 54, 34, 0.2, 0, Math.PI * 2);
+      rCtx.fill();
+      eCtx.fillStyle = opts.glowHex;
+      eCtx.fillRect(0, 112, size, 2);
+    } else if (opts.mode === 'shrine') {
+      // High-gloss reflective obsidian shrine tile grid matching Reference Image 4!
+      const step = 64;
+      for (let y = 0; y < size; y += step) {
+        for (let x = 0; x < size; x += step) {
+          dCtx.fillStyle = (x / step + y / step) % 2 === 0 ? opts.plateHex : opts.baseHex;
+          dCtx.fillRect(x + 2, y + 2, step - 4, step - 4);
+          dCtx.strokeStyle = opts.seamHex;
+          dCtx.lineWidth = 2;
+          dCtx.strokeRect(x + 1, y + 1, step - 2, step - 2);
+          bCtx.strokeStyle = '#484848';
+          bCtx.lineWidth = 2;
+          bCtx.strokeRect(x + 1, y + 1, step - 2, step - 2);
+        }
+      }
+      // Subtle sunset gleam reflection seams along tiles
+      eCtx.fillStyle = opts.glowHex;
+      eCtx.fillRect(0, 127, size, 2);
+      eCtx.fillRect(127, 0, 2, size);
+    } else if (opts.mode === 'diamond') {
       const step = 64;
       dCtx.strokeStyle = opts.seamHex;
       dCtx.lineWidth = 3;
@@ -1086,7 +1333,6 @@ export class ProceduralTextures {
           dCtx.fillRect(x + 3, y + 3, step - 6, step - 6);
           dCtx.strokeRect(x + 1, y + 1, step - 2, step - 2);
           bCtx.strokeRect(x + 1, y + 1, step - 2, step - 2);
-          // Raised diamond studs
           bCtx.fillStyle = '#c8c8c8';
           for (let dx = 14; dx < step - 8; dx += 18) {
             for (let dy = 14; dy < step - 8; dy += 18) {
@@ -1138,6 +1384,13 @@ export class ProceduralTextures {
           }
         }
       }
+      // Bright orange sub-floor grate channel inspired by Reference Image 3
+      dCtx.fillStyle = '#18142a';
+      dCtx.fillRect(0, 114, size, 28);
+      eCtx.fillStyle = '#ff6b1a';
+      for (let gx = 4; gx < size; gx += 16) {
+        eCtx.fillRect(gx, 118, 6, 20);
+      }
     } else {
       // Industrial Forge Iron Grating over glowing molten cracks
       for (let i = 0; i < size; i += 32) {
@@ -1161,10 +1414,16 @@ export class ProceduralTextures {
       }
     }
 
+    dCtx.setTransform(1, 0, 0, 1, 0, 0);
+    bCtx.setTransform(1, 0, 0, 1, 0, 0);
+    addSurfaceMicroGrain(dCtx, bCtx, outSize, outSize, opts.mode === 'shrine' ? 505 : 101, 14, 18);
+    const normalTex = generateNormalMapFromBump(bCtx, outSize, outSize, opts.mode === 'shrine' ? 1.8 : 2.9);
+
     return {
       diffuse: configureRepeat(new THREE.CanvasTexture(dCanvas), 1, 1, true),
       roughness: configureRepeat(new THREE.CanvasTexture(rCanvas), 1, 1, false),
       bump: configureRepeat(new THREE.CanvasTexture(bCanvas), 1, 1, false),
+      normal: normalTex,
       emissive: configureRepeat(new THREE.CanvasTexture(eCanvas), 1, 1, true)
     };
   }
@@ -1175,44 +1434,101 @@ export class ProceduralTextures {
     seamHex: string;
     glowPrimary: string;
     glowSecondary: string;
-    mode: 'server' | 'citadel' | 'forge';
+    mode: 'server' | 'citadel' | 'forge' | 'slums' | 'shrine' | 'canyon';
   }): {
     diffuse: THREE.CanvasTexture;
     roughness: THREE.CanvasTexture;
     bump: THREE.CanvasTexture;
+    normal: THREE.DataTexture;
     emissive: THREE.CanvasTexture;
   } {
+    const outSize = typeof window !== 'undefined' ? 1024 : 512;
     const size = 256;
+    const scale = outSize / size;
     const dCanvas = document.createElement('canvas');
-    dCanvas.width = size;
-    dCanvas.height = size;
+    dCanvas.width = outSize;
+    dCanvas.height = outSize;
     const dCtx = dCanvas.getContext('2d')!;
 
     const rCanvas = document.createElement('canvas');
-    rCanvas.width = size;
-    rCanvas.height = size;
+    rCanvas.width = outSize;
+    rCanvas.height = outSize;
     const rCtx = rCanvas.getContext('2d')!;
 
     const bCanvas = document.createElement('canvas');
-    bCanvas.width = size;
-    bCanvas.height = size;
+    bCanvas.width = outSize;
+    bCanvas.height = outSize;
     const bCtx = bCanvas.getContext('2d')!;
 
     const eCanvas = document.createElement('canvas');
-    eCanvas.width = size;
-    eCanvas.height = size;
+    eCanvas.width = outSize;
+    eCanvas.height = outSize;
     const eCtx = eCanvas.getContext('2d')!;
+
+    dCtx.scale(scale, scale);
+    rCtx.scale(scale, scale);
+    bCtx.scale(scale, scale);
+    eCtx.scale(scale, scale);
 
     dCtx.fillStyle = opts.baseHex;
     dCtx.fillRect(0, 0, size, size);
-    rCtx.fillStyle = '#707070';
+    rCtx.fillStyle = opts.mode === 'canyon' ? '#8c8c8c' : '#707070';
     rCtx.fillRect(0, 0, size, size);
     bCtx.fillStyle = '#808080';
     bCtx.fillRect(0, 0, size, size);
     eCtx.fillStyle = '#000000';
     eCtx.fillRect(0, 0, size, size);
 
-    if (opts.mode === 'server') {
+    if (opts.mode === 'canyon') {
+      // Ribbed volcanic basalt retain walls & titanium canyon bridge armor (NO building facades!)
+      for (let y = 0; y < size; y += 32) {
+        dCtx.fillStyle = y % 64 === 0 ? opts.ribHex : opts.baseHex;
+        dCtx.fillRect(0, y + 2, size, 26);
+        dCtx.fillStyle = opts.seamHex;
+        dCtx.fillRect(0, y, size, 2);
+        bCtx.fillStyle = y % 64 === 0 ? '#bbbbbb' : '#727272';
+        bCtx.fillRect(0, y + 2, size, 26);
+      }
+      for (const bx of [0, 128]) {
+        dCtx.fillStyle = opts.seamHex;
+        dCtx.fillRect(bx, 0, 10, size);
+        bCtx.fillStyle = '#d4d4d4';
+        bCtx.fillRect(bx, 0, 10, size);
+      }
+      eCtx.fillStyle = opts.glowPrimary;
+      eCtx.fillRect(16, 124, 96, 3);
+      eCtx.fillRect(144, 124, 96, 3);
+      eCtx.fillStyle = opts.glowSecondary;
+      eCtx.fillRect(114, 16, 4, 224);
+    } else if (opts.mode === 'slums') {
+      // Grimy slum alley panels, recessed slatted windows & rusted pipe trim (Reference Image 1)
+      for (let y = 0; y < size; y += 64) {
+        dCtx.fillStyle = opts.ribHex;
+        dCtx.fillRect(4, y + 4, size - 8, 56);
+        dCtx.strokeStyle = opts.seamHex;
+        dCtx.lineWidth = 3;
+        dCtx.strokeRect(4, y + 4, size - 8, 56);
+        bCtx.fillStyle = '#a8a8a8';
+        bCtx.fillRect(4, y + 4, size - 8, 56);
+      }
+      eCtx.fillStyle = opts.glowPrimary;
+      eCtx.fillRect(24, 24, 68, 18);
+      eCtx.fillRect(148, 152, 68, 18);
+      eCtx.fillStyle = opts.glowSecondary;
+      eCtx.fillRect(0, 126, size, 4);
+    } else if (opts.mode === 'shrine') {
+      // Sculpted dark cyber-shrine pillars & fluted monolith slats (Reference Image 4)
+      for (let x = 0; x < size; x += 32) {
+        dCtx.fillStyle = x % 64 === 0 ? opts.ribHex : opts.baseHex;
+        dCtx.fillRect(x + 2, 0, 26, size);
+        bCtx.fillStyle = x % 64 === 0 ? '#bcbcbc' : '#666666';
+        bCtx.fillRect(x + 2, 0, 26, size);
+      }
+      eCtx.fillStyle = opts.glowPrimary;
+      eCtx.fillRect(0, 224, size, 4);
+      eCtx.fillStyle = opts.glowSecondary;
+      eCtx.fillRect(124, 16, 8, size - 32);
+    } else if (opts.mode === 'server') {
       for (let x = 0; x < size; x += 64) {
         dCtx.fillStyle = opts.ribHex;
         dCtx.fillRect(x + 6, 8, 52, size - 16);
@@ -1233,7 +1549,7 @@ export class ProceduralTextures {
       eCtx.fillStyle = opts.glowSecondary;
       eCtx.fillRect(0, 124, size, 4);
     } else if (opts.mode === 'citadel') {
-      // Heavy bevel blast walls with diagonal structural gussets
+      // Heavy bevel blast walls with diagonal structural gussets & chevrons (Reference Image 3)
       for (let y = 0; y < size; y += 64) {
         dCtx.fillStyle = opts.ribHex;
         dCtx.fillRect(0, y + 4, size, 24);
@@ -1277,11 +1593,111 @@ export class ProceduralTextures {
       eCtx.fillRect(0, 192, size, 3);
     }
 
+    dCtx.setTransform(1, 0, 0, 1, 0, 0);
+    bCtx.setTransform(1, 0, 0, 1, 0, 0);
+    addSurfaceMicroGrain(dCtx, bCtx, outSize, outSize, 707, 14, 18);
+    const normalTex = generateNormalMapFromBump(bCtx, outSize, outSize, 2.8);
+
     return {
       diffuse: configureRepeat(new THREE.CanvasTexture(dCanvas), 1, 1, true),
       roughness: configureRepeat(new THREE.CanvasTexture(rCanvas), 1, 1, false),
       bump: configureRepeat(new THREE.CanvasTexture(bCanvas), 1, 1, false),
+      normal: normalTex,
       emissive: configureRepeat(new THREE.CanvasTexture(eCanvas), 1, 1, true)
     };
+  }
+
+  public static createOpenNeonSignTexture(): THREE.CanvasTexture {
+    const w = 512;
+    const h = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#09120e';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#1c3028';
+    ctx.lineWidth = 2;
+    for (let x = 0; x < w; x += 24) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+    }
+    for (let y = 0; y < h; y += 24) {
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+    }
+    ctx.strokeStyle = '#ff5a2a';
+    ctx.shadowColor = '#ff3818';
+    ctx.shadowBlur = 24;
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.ellipse(w * 0.5, h * 0.5, 210, 92, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.font = '900 104px Impact, "Arial Black", sans-serif';
+    ctx.fillStyle = '#ffdfd0';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('OPEN', w * 0.5, h * 0.52);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  public static createPartsNeonSignTexture(): THREE.CanvasTexture {
+    const w = 256;
+    const h = 512;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#061a14';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#2cff94';
+    ctx.lineWidth = 10;
+    ctx.shadowColor = '#00ff88';
+    ctx.shadowBlur = 22;
+    ctx.strokeRect(18, 18, w - 36, h - 36);
+    ctx.font = '900 84px Impact, "Arial Black", sans-serif';
+    ctx.fillStyle = '#d8ffe8';
+    ctx.textAlign = 'center';
+    const letters = ['P', 'A', 'R', 'T', 'S'];
+    for (let i = 0; i < letters.length; i++) {
+      ctx.fillText(letters[i], w * 0.5, 96 + i * 86);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  public static createQuarkBoulevardSignTexture(): THREE.CanvasTexture {
+    const w = 768;
+    const h = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#0c0820';
+    ctx.fillRect(0, 0, w, h);
+    const grad = ctx.createLinearGradient(0, 0, w, 0);
+    grad.addColorStop(0, '#00c8ff');
+    grad.addColorStop(0.45, '#5234ff');
+    grad.addColorStop(1, '#ff2698');
+    ctx.fillStyle = grad;
+    ctx.fillRect(14, 14, w - 28, h - 28);
+    ctx.fillStyle = '#0a0616';
+    ctx.fillRect(26, 26, w - 52, h - 52);
+    ctx.font = '900 108px Impact, "Arial Black", sans-serif';
+    ctx.fillStyle = '#ffd8f4';
+    ctx.shadowColor = '#ff2896';
+    ctx.shadowBlur = 26;
+    ctx.fillText('QUARK', 320, 168);
+    ctx.fillStyle = '#00f4ff';
+    ctx.shadowColor = '#00f4ff';
+    ctx.font = '900 66px sans-serif';
+    ctx.fillText('九龍', 68, 152);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
   }
 }

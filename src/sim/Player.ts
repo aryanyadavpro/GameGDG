@@ -1,7 +1,7 @@
 import { Config } from '../core/Config';
 import { MathUtil } from '../core/MathUtil';
 import { BUTTONS, InputFrame } from '../input/InputSampler';
-import { PlayerState } from './PlayerStates';
+import { HeroClass, PlayerState, SLASH_STYLE } from './PlayerStates';
 import { SpatialGrid } from './Grid';
 import { EventBus } from '../core/EventBus';
 
@@ -43,9 +43,18 @@ export class Player {
   public slashBufferTimer = 0;
 
   // Combat state (integer tick counters for determinism)
+  public heroClass: HeroClass = 'blade';
+  public ammo = 8;
+  public maxAmmo = 16;
+  public shotActiveTicks = 0;
+  public shotMuzzleYaw = 0;
+  public shotMuzzlePitch = 0;
   public slashActiveTicks = 0;
   public slashFromStartTicks = 0;
   public slashComboIndex = 0;
+  public slashStyle: number = SLASH_STYLE.FOREHAND;
+  public groundComboStep = 0;
+  public comboChainTicks = 0;
   public isBlocking = false;
   public blockHeldTicks = 0;
   public prevButtons = 0;
@@ -96,7 +105,8 @@ export class Player {
   private readonly jumpPayload = { isWallJump: false };
   private readonly dashPayload = { duration: 0 };
   private readonly wallRunPayload: { side: 'left' | 'right' } = { side: 'right' };
-  private readonly slashPayload = { comboIndex: 0 };
+  private readonly slashPayload = { comboIndex: 0, style: 0 };
+  private readonly gunEmptyPayload = { ammo: 0, maxAmmo: 16 };
   private readonly glassPayload = { id: '', posX: 0, posY: 0, posZ: 0 };
   private readonly diedPayload = { cause: '', deathCount: 0 };
   private readonly damagedPayload = { hp: 150, maxHp: 150, cause: '' };
@@ -141,7 +151,13 @@ export class Player {
     this.slashBufferTimer = 0;
     this.slashActiveTicks = 0;
     this.slashFromStartTicks = 0;
+    this.shotActiveTicks = 0;
+    this.ammo = 8;
+    this.maxAmmo = 16;
     this.slashComboIndex = 0;
+    this.slashStyle = SLASH_STYLE.FOREHAND;
+    this.groundComboStep = 0;
+    this.comboChainTicks = 0;
     this.isBlocking = false;
     this.blockHeldTicks = 0;
     this.hp = this.maxHp;
@@ -205,6 +221,8 @@ export class Player {
     if (this.hurtInvulnTicks > 0) this.hurtInvulnTicks--;
 
     if (this.slashActiveTicks > 0) this.slashActiveTicks--;
+    if (this.shotActiveTicks > 0) this.shotActiveTicks--;
+    if (this.comboChainTicks > 0) this.comboChainTicks--;
     if (this.slashFromStartTicks > 0) {
       this.slashFromStartTicks++;
       if (this.slashFromStartTicks > 15) {
@@ -217,22 +235,109 @@ export class Player {
       this.jumpBufferTimer = Config.jumpBuffer;
     }
 
-    // Katana Attack initiation (RMB edge triggered + 100ms input buffer)
+    // Weapon Attack initiation (RMB edge triggered + 100ms buffer)
     const slashJustPressed = (btns & BUTTONS.SLASH) !== 0 && (this.prevButtons & BUTTONS.SLASH) === 0;
     if (slashJustPressed) {
       this.slashBufferTimer = 0.10;
     }
     if (this.slashBufferTimer > 0 && this.slashRecoveryTimer <= 0) {
       this.slashBufferTimer = 0;
-      this.slashActiveTicks = 6;
-      this.slashFromStartTicks = 1;
-      this.slashRecoveryTimer = Config.slashRecovery;
-      this.slashComboIndex = this.slashComboIndex ^ 1;
-      this.isBlocking = false;
-      this.blockHeldTicks = 0;
-      if (!this.isGhost) {
-        this.slashPayload.comboIndex = this.slashComboIndex;
-        EventBus.emit('SlashFired', this.slashPayload);
+
+      if (this.heroClass === 'gunner') {
+        const isMeleeBash = (btns & BUTTONS.DEFLECT) !== 0;
+        if (isMeleeBash) {
+          this.slashActiveTicks = 5;
+          this.slashFromStartTicks = 1;
+          this.slashStyle = SLASH_STYLE.THRUST;
+          this.slashComboIndex = 0;
+          this.groundComboStep = 0;
+          this.comboChainTicks = 0;
+          this.slashRecoveryTimer = Config.slashRecovery;
+          if (this.isGrounded) {
+            const fwdX = -MathUtil.sin(frame.yaw);
+            const fwdZ = -MathUtil.cos(frame.yaw);
+            this.velX += fwdX * 2.4;
+            this.velZ += fwdZ * 2.4;
+          }
+          this.isBlocking = false;
+          this.blockHeldTicks = 0;
+          if (!this.isGhost) {
+            this.slashPayload.comboIndex = this.slashComboIndex;
+            this.slashPayload.style = this.slashStyle;
+            EventBus.emit('SlashFired', this.slashPayload);
+          }
+        } else if (this.ammo > 0) {
+          this.ammo--;
+          this.shotActiveTicks = 1;
+          this.shotMuzzleYaw = frame.yaw;
+          this.shotMuzzlePitch = frame.pitch;
+          this.slashRecoveryTimer = Config.gunRecovery;
+          this.isBlocking = false;
+          this.blockHeldTicks = 0;
+        } else {
+          this.slashRecoveryTimer = 0.20;
+          this.isBlocking = false;
+          this.blockHeldTicks = 0;
+          if (!this.isGhost) {
+            this.gunEmptyPayload.ammo = 0;
+            this.gunEmptyPayload.maxAmmo = this.maxAmmo;
+            EventBus.emit('GunEmpty', this.gunEmptyPayload);
+          }
+        }
+      } else {
+        this.slashActiveTicks = 6;
+        this.slashFromStartTicks = 1;
+
+        const isCounterThrust = (btns & BUTTONS.DEFLECT) !== 0;
+        if (this.state === PlayerState.Dash || this.state === PlayerState.Grapple || isCounterThrust) {
+          this.slashStyle = SLASH_STYLE.THRUST;
+          this.groundComboStep = 0;
+          this.comboChainTicks = 0;
+          this.slashRecoveryTimer = Config.slashRecovery;
+          if (isCounterThrust && this.isGrounded) {
+            const fwdX = -MathUtil.sin(frame.yaw);
+            const fwdZ = -MathUtil.cos(frame.yaw);
+            this.velX += fwdX * 3.2;
+            this.velZ += fwdZ * 3.2;
+          }
+        } else if (this.state === PlayerState.Airborne && this.velY < -2.2) {
+          this.slashStyle = SLASH_STYLE.PLUNGE;
+          this.groundComboStep = 0;
+          this.comboChainTicks = 0;
+          this.slashRecoveryTimer = Config.slashRecovery;
+        } else if (this.state === PlayerState.Slide || this.state === PlayerState.WallRun) {
+          this.slashStyle = SLASH_STYLE.UPPERCUT;
+          this.groundComboStep = 0;
+          this.comboChainTicks = 0;
+          this.slashRecoveryTimer = Config.slashRecovery;
+        } else {
+          const step = this.comboChainTicks > 0 ? this.groundComboStep : 0;
+          if (step === 0) {
+            this.slashStyle = SLASH_STYLE.FOREHAND;
+            this.groundComboStep = 1;
+            this.comboChainTicks = 38;
+            this.slashRecoveryTimer = Config.slashRecovery;
+          } else if (step === 1) {
+            this.slashStyle = SLASH_STYLE.BACKHAND;
+            this.groundComboStep = 2;
+            this.comboChainTicks = 38;
+            this.slashRecoveryTimer = 0.25;
+          } else {
+            this.slashStyle = SLASH_STYLE.SPIN_FINISHER;
+            this.groundComboStep = 0;
+            this.comboChainTicks = 0;
+            this.slashRecoveryTimer = 0.38;
+          }
+        }
+
+        this.slashComboIndex = (this.slashStyle === SLASH_STYLE.BACKHAND || this.slashStyle === SLASH_STYLE.UPPERCUT) ? 1 : 0;
+        this.isBlocking = false;
+        this.blockHeldTicks = 0;
+        if (!this.isGhost) {
+          this.slashPayload.comboIndex = this.slashComboIndex;
+          this.slashPayload.style = this.slashStyle;
+          EventBus.emit('SlashFired', this.slashPayload);
+        }
       }
     }
 

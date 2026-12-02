@@ -76,6 +76,18 @@ export interface GlassPanel {
   isBroken: boolean;
 }
 
+export interface BossPylon {
+  id: string;
+  colliderIndex: number;
+  posX: number;
+  posY: number;
+  posZ: number;
+  sizeX: number;
+  sizeY: number;
+  sizeZ: number;
+  isDestroyed: boolean;
+}
+
 export interface TimedLaser {
   id: string;
   colliderIndex: number;
@@ -107,6 +119,17 @@ export interface WindTunnel {
 }
 
 export interface HealthPickup {
+  id: string;
+  posX: number;
+  posY: number;
+  posZ: number;
+  amount: number;
+  collected: boolean;
+  respawnTicks?: number;
+  cooldownTicks?: number;
+}
+
+export interface AmmoPickup {
   id: string;
   posX: number;
   posY: number;
@@ -228,11 +251,21 @@ export class World {
   public goal: GoalPortal = { posX: 0, posY: 2, posZ: -200, radius: 2.5 };
   public crumblingPlatforms: CrumblingPlatform[] = [];
   public glassPanels: GlassPanel[] = [];
+  public bossPylons: BossPylon[] = [];
   public timedLasers: TimedLaser[] = [];
   public grappleAnchors: GrappleAnchor[] = [];
   public jumpPads: JumpPad[] = [];
   public windTunnels: WindTunnel[] = [];
   public healthPickups: HealthPickup[] = [];
+  public ammoPickups: AmmoPickup[] = [];
+  public readonly remoteRunnerPositions: { active: boolean; x: number; y: number; z: number }[] = [
+    { active: false, x: 0, y: 0, z: 0 },
+    { active: false, x: 0, y: 0, z: 0 },
+    { active: false, x: 0, y: 0, z: 0 },
+    { active: false, x: 0, y: 0, z: 0 },
+    { active: false, x: 0, y: 0, z: 0 },
+    { active: false, x: 0, y: 0, z: 0 }
+  ];
 
   // Visual scenery metadata populated by level builder (pure data, no Three.js)
   public decorBoxes: DecorBox[] = [];
@@ -253,10 +286,12 @@ export class World {
   private readonly cpPayload = { sectorId: 0, splitTime: 0 };
   private readonly clearPayload = { sectorId: 0, time: 0, rank: 'S', score: 0, flowPct: 100, deaths: 0 };
   private readonly healthPayload = { amount: 0, hp: 100 };
+  private readonly ammoPayload = { amount: 0, ammo: 8, maxAmmo: 16 };
   private readonly ghostPayload = { ghostId: 0, duration: 0 };
   private readonly spawnPayload = { sectorId: 0, yaw: 0 };
   private readonly bossGameOverPayload = { deaths: 0 };
   private readonly deathScreenPayload = { cause: '', isBossFight: false, bossLivesLeft: 0, sector: 0, deaths: 0 };
+  private readonly pylonPayload = { id: '', posX: 0, posY: 0, posZ: 0 };
 
   constructor() {
   }
@@ -264,6 +299,7 @@ export class World {
   public applyDifficulty(mode: DifficultyMode): void {
     this.difficulty = mode;
     this.enemies.difficulty = mode;
+    this.enemies.syncDifficultyGuards();
     const prof = DIFFICULTY_PROFILES[mode];
     const wasFullHp = this.player.hp === this.player.maxHp;
     this.player.maxHp = prof.playerMaxHp;
@@ -340,12 +376,17 @@ export class World {
     }
 
     // 7. Update Dynamic Objects: Switch Pads, Doors, Crumbling, Glass, Jump Pads, Wind Tunnels, Pickups, Grapple
+    if (this.player.shotActiveTicks > 0) {
+      this.checkGunGlassShatter(frame);
+    }
     this.updateSwitchPadsAndDoors();
     this.updateCrumblingPlatforms();
     this.updateGlassState();
+    this.updatePylonState();
     this.updateJumpPads();
     this.updateWindTunnels(dt);
     this.updateHealthPickups();
+    this.updateAmmoPickups();
     this.updateGrappleLock(frame);
 
     // 8. Checkpoints & Goal
@@ -429,11 +470,93 @@ export class World {
     }
   }
 
+  private updateAmmoPickups(): void {
+    for (let i = 0; i < this.ammoPickups.length; i++) {
+      const ammoNode = this.ammoPickups[i];
+      if (ammoNode.collected) {
+        if (ammoNode.cooldownTicks && ammoNode.cooldownTicks > 0) {
+          ammoNode.cooldownTicks--;
+          if (ammoNode.cooldownTicks <= 0) {
+            ammoNode.collected = false;
+          }
+        }
+        continue;
+      }
+      if (this.player.heroClass !== 'gunner' || this.player.ammo >= this.player.maxAmmo) continue;
+      const dx = this.player.posX - ammoNode.posX;
+      const dy = (this.player.posY + 1.0) - ammoNode.posY;
+      const dz = this.player.posZ - ammoNode.posZ;
+      if (MathUtil.len3D(dx, dy, dz) <= 1.85) {
+        ammoNode.collected = true;
+        ammoNode.cooldownTicks = ammoNode.respawnTicks ?? 0;
+        this.player.ammo = Math.min(this.player.maxAmmo, this.player.ammo + ammoNode.amount);
+        this.ammoPayload.amount = ammoNode.amount;
+        this.ammoPayload.ammo = this.player.ammo;
+        this.ammoPayload.maxAmmo = this.player.maxAmmo;
+        EventBus.emit('AmmoPickedUp', this.ammoPayload);
+      }
+    }
+  }
+
+  private checkGunGlassShatter(frame: InputFrame): void {
+    if (this.glassPanels.length === 0) return;
+    const sinY = MathUtil.sin(frame.yaw);
+    const cosY = MathUtil.cos(frame.yaw);
+    const cosP = MathUtil.cos(frame.pitch);
+    const sinP = MathUtil.sin(frame.pitch);
+    const dirX = -sinY * cosP;
+    const dirY = sinP;
+    const dirZ = -cosY * cosP;
+    const ox = this.player.posX;
+    const oy = this.player.posY + this.player.eyeHeight;
+    const oz = this.player.posZ;
+    const wallDist = this.grid.raycastSolidDist(ox, oy, oz, dirX, dirY, dirZ, Config.gunMaxRange);
+    const invX = dirX !== 0 ? 1.0 / dirX : 1e9;
+    const invY = dirY !== 0 ? 1.0 / dirY : 1e9;
+    const invZ = dirZ !== 0 ? 1.0 / dirZ : 1e9;
+
+    for (let i = 0; i < this.glassPanels.length; i++) {
+      const glass = this.glassPanels[i];
+      if (glass.isBroken) continue;
+      const col = this.grid.getCollider(glass.colliderIndex);
+      if (!col || col.isTrigger) continue;
+
+      const t1 = (col.minX - ox) * invX;
+      const t2 = (col.maxX - ox) * invX;
+      const t3 = (col.minY - oy) * invY;
+      const t4 = (col.maxY - oy) * invY;
+      const t5 = (col.minZ - oz) * invZ;
+      const t6 = (col.maxZ - oz) * invZ;
+      const tMin = Math.max(Math.min(t1, t2), Math.min(t3, t4), Math.min(t5, t6));
+      const tMax = Math.min(Math.max(t1, t2), Math.max(t3, t4), Math.max(t5, t6));
+      if (tMax >= 0 && tMin <= tMax && tMin <= wallDist) {
+        col.isTrigger = true;
+        glass.isBroken = true;
+      }
+    }
+  }
+
   private updateGlassState(): void {
     for (let i = 0; i < this.glassPanels.length; i++) {
       const glass = this.glassPanels[i];
       const col = this.grid.getCollider(glass.colliderIndex);
       glass.isBroken = col.isTrigger === true;
+    }
+  }
+
+  private updatePylonState(): void {
+    for (let i = 0; i < this.bossPylons.length; i++) {
+      const pylon = this.bossPylons[i];
+      if (pylon.isDestroyed) continue;
+      const col = this.grid.getCollider(pylon.colliderIndex);
+      if (col.isTrigger === true) {
+        pylon.isDestroyed = true;
+        this.pylonPayload.id = pylon.id;
+        this.pylonPayload.posX = pylon.posX;
+        this.pylonPayload.posY = pylon.posY;
+        this.pylonPayload.posZ = pylon.posZ;
+        EventBus.emit('PylonDestroyed', this.pylonPayload);
+      }
     }
   }
 
@@ -461,6 +584,19 @@ export class World {
               held = true;
               break;
             }
+          }
+        }
+      }
+
+      if (!held) {
+        for (let r = 0; r < this.remoteRunnerPositions.length; r++) {
+          const rp = this.remoteRunnerPositions[r];
+          if (!rp.active) continue;
+          const rx = rp.x - pad.posX;
+          const rz = rp.z - pad.posZ;
+          if (Math.abs(rp.y - pad.posY) < 0.85 && (rx * rx + rz * rz) <= pad.radius * pad.radius) {
+            held = true;
+            break;
           }
         }
       }
@@ -724,9 +860,46 @@ export class World {
     EventBus.emit('GhostRecorded', this.ghostPayload);
   }
 
+  public setRemoteRunnerSlot(idx: number, active: boolean, x: number, y: number, z: number): void {
+    if (idx < 0 || idx >= this.remoteRunnerPositions.length) return;
+    const slot = this.remoteRunnerPositions[idx];
+    slot.active = active;
+    slot.x = x;
+    slot.y = y;
+    slot.z = z;
+  }
+
+  public applyExternalDamage(amount: number, cause: string, parryable: boolean = true): boolean {
+    if (
+      (this.player.state as PlayerState) === PlayerState.Dead ||
+      this.player.hurtInvulnTicks > 0 ||
+      this.isLevelComplete ||
+      this.awaitingRespawn
+    ) {
+      return false;
+    }
+    if (parryable && this.player.isBlocking && this.player.blockHeldTicks <= 14) {
+      this.player.hurtInvulnTicks = 12;
+      return false;
+    }
+    this.player.hp = Math.max(0, this.player.hp - amount);
+    if (this.player.hp <= 0) {
+      this.player.state = PlayerState.Dead;
+      this.player.lastDeathCause = cause;
+      this.handleDeath();
+    } else {
+      this.player.hurtInvulnTicks = 22;
+    }
+    return true;
+  }
+
   public respawnAt(x: number, y: number, z: number, yaw: number = 0): void {
     this.awaitingRespawn = false;
+    const preserveClass = this.player.heroClass;
+    const prevAmmo = this.player.ammo;
     this.player.reset(x, y, z);
+    this.player.heroClass = preserveClass;
+    this.player.ammo = (this.currentSector === 0 && this.tickCount === 0) ? 8 : Math.max(4, prevAmmo);
     this.sectorTick = 0;
     this.isSlowmoActive = false;
     this.grappleNeedsRelease = false;
@@ -744,6 +917,11 @@ export class World {
       this.grid.getCollider(this.glassPanels[gp].colliderIndex).isTrigger = false;
     }
 
+    for (let bp = 0; bp < this.bossPylons.length; bp++) {
+      this.bossPylons[bp].isDestroyed = false;
+      this.grid.getCollider(this.bossPylons[bp].colliderIndex).isTrigger = false;
+    }
+
     for (let p = 0; p < this.switchPads.length; p++) {
       this.switchPads[p].latchTicks = 0;
       this.switchPads[p].isHeld = false;
@@ -752,6 +930,11 @@ export class World {
     for (let h = 0; h < this.healthPickups.length; h++) {
       this.healthPickups[h].collected = false;
       this.healthPickups[h].cooldownTicks = 0;
+    }
+
+    for (let a = 0; a < this.ammoPickups.length; a++) {
+      this.ammoPickups[a].collected = false;
+      this.ammoPickups[a].cooldownTicks = 0;
     }
 
     this.enemies.resetSector(this.currentSector);

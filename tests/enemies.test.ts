@@ -4,6 +4,7 @@ import { EnemyState } from '../src/sim/Enemies';
 import { PlayerState } from '../src/sim/PlayerStates';
 import { BUTTONS, InputFrame, InputSampler } from '../src/input/InputSampler';
 import { EventBus } from '../src/core/EventBus';
+import { LEVELS, buildLevel, buildSolarAshCanyon, buildHelsCrucible } from '../src/levels/levels';
 
 function makeFrame(buttons: number, tick: number, yaw = 0, pitch = 0): InputFrame {
   return {
@@ -647,14 +648,14 @@ describe('Enemies & Katana Combat', () => {
     const { buildLevel } = await import('../src/levels/levels');
 
     const easyWorld = new World();
-    buildLevel(easyWorld, 3, 'easy');
+    buildLevel(easyWorld, 4, 'easy');
     expect(easyWorld.player.maxHp).toBe(200);
     expect(easyWorld.player.hp).toBe(200);
     expect(easyWorld.enemies.getActiveBoss()?.maxHp).toBe(6);
     expect(easyWorld.healthPickups.some((h) => h.amount === 50 && h.respawnTicks === 420)).toBe(true);
 
     const hardWorld = new World();
-    buildLevel(hardWorld, 3, 'hard');
+    buildLevel(hardWorld, 4, 'hard');
     expect(hardWorld.player.maxHp).toBe(100);
     expect(hardWorld.player.hp).toBe(100);
     expect(hardWorld.enemies.getActiveBoss()?.maxHp).toBe(10);
@@ -809,5 +810,346 @@ describe('Enemies & Katana Combat', () => {
     expect(gameOverCount).toBe(1);
     expect(dWorld.currentSector).toBe(0);
     expect(dWorld.player.hp).toBe(150);
+  });
+
+  it('prevents player camera from clipping inside Boss, Swordsman, Sniper, or Turret meshes', () => {
+    const dt = 1 / 60;
+    const world = setupArenaWorld();
+    world.enemies.addEnemy({ id: 'solid_boss', type: 'boss', posX: 0, posY: 0, posZ: 6, yaw: 0, sectorId: 0, fireOffset: 0 });
+    world.enemies.addEnemy({ id: 'solid_blade', type: 'swordsman', posX: 6, posY: 0, posZ: 6, yaw: 0, sectorId: 0, fireOffset: 0 });
+    world.enemies.addEnemy({ id: 'solid_turret', type: 'turret', posX: -6, posY: 0, posZ: 6, yaw: 0, sectorId: 0, fireOffset: 0 });
+
+    const boss = world.enemies.enemies[0];
+    const blade = world.enemies.enemies[1];
+    const turret = world.enemies.enemies[2];
+
+    // 1. Walk straight into Boss from z=10 toward z=6 -> separated cleanly outside 1.55m radius
+    for (let t = 0; t < 45; t++) {
+      world.snapshotPrev();
+      world.tick(makeFrame(BUTTONS.FWD, t), dt);
+    }
+    expect(Math.hypot(world.player.posX - boss.posX, world.player.posZ - boss.posZ)).toBeGreaterThanOrEqual(1.54);
+
+    // 2. Walk straight into Swordsman -> separated outside 0.85m radius
+    world.player.posX = 6;
+    world.player.posY = 0.0;
+    world.player.posZ = 8;
+    for (let t = 45; t < 70; t++) {
+      world.snapshotPrev();
+      world.tick(makeFrame(BUTTONS.FWD, t), dt);
+    }
+    expect(Math.hypot(world.player.posX - blade.posX, world.player.posZ - blade.posZ)).toBeGreaterThanOrEqual(0.84);
+
+    // 3. Walk straight into Turret -> separated outside 1.02m radius
+    world.player.posX = -6;
+    world.player.posY = 0.0;
+    world.player.posZ = 8;
+    for (let t = 70; t < 95; t++) {
+      world.snapshotPrev();
+      world.tick(makeFrame(BUTTONS.FWD, t), dt);
+    }
+    expect(Math.hypot(world.player.posX - turret.posX, world.player.posZ - turret.posZ)).toBeGreaterThanOrEqual(1.01);
+  });
+
+  it('triggers Boss Phase 2 Meltdown, Sweeping Thermal Beam, and Posture Break 3x Execution', () => {
+    const dt = 1 / 60;
+    const world = setupArenaWorld();
+    world.sectorSpawns = [{ sectorId: 0, posX: 0, posY: 0.1, posZ: 10, yaw: 0 }];
+    world.enemies.addEnemy({ id: 'boss_p2', type: 'boss', posX: 0, posY: 0, posZ: 8.0, yaw: Math.PI, sectorId: 0, fireOffset: 0 });
+    const boss = world.enemies.enemies[0];
+
+    let phase2Fired = 0;
+    let postureBrokenFired = 0;
+    let riposteDmg = 0;
+    const seenKinds: number[] = [];
+
+    EventBus.on('BossPhase2', () => { phase2Fired++; });
+    EventBus.on('BossPostureBroken', () => { postureBrokenFired++; });
+    EventBus.on('BossRiposte', (p) => { riposteDmg = Math.max(riposteDmg, p.dmg); });
+    EventBus.on('BossAttackTelegraph', (p) => { seenKinds.push(p.kind); });
+
+    // Deal 4 normal slashes spaced past hurtCooldownTicks (34) -> lowers HP from 7 to 3 (Phase 2) & hits 100 posture (4 * 25)!
+    world.sectorTick = 60;
+    let t = 60;
+    for (let hit = 0; hit < 4; hit++) {
+      // Position player facing boss within 2m
+      world.player.posX = 0;
+      world.player.posY = 0;
+      world.player.posZ = 9.8;
+      for (let w = 0; w < 38; w++) {
+        boss.hurtCooldownTicks = w === 0 ? 0 : boss.hurtCooldownTicks;
+        const btn = w === 0 ? BUTTONS.SLASH : BUTTONS.NONE;
+        world.snapshotPrev();
+        world.tick(makeFrame(btn, t++, 0, 0), dt);
+      }
+    }
+
+    expect(phase2Fired).toBe(1);
+    expect(boss.phase).toBe(2);
+    expect(postureBrokenFired).toBeGreaterThanOrEqual(1);
+    expect(boss.postureBroken).toBe(true);
+    expect(boss.state).toBe(EnemyState.Recover);
+    expect(boss.stateTicks).toBeLessThan(0);
+
+    // Follow-up slash during Posture Break triggers 3x Execution!
+    boss.hurtCooldownTicks = 0;
+    world.player.posX = 0;
+    world.player.posZ = 9.8;
+    world.snapshotPrev();
+    world.tick(makeFrame(BUTTONS.SLASH, t++, 0, 0), dt);
+    expect(riposteDmg).toBe(3);
+
+    // Phase 2 Boss fires Move 4 (Sweeping Thermal Beam) and standing player gets hit while crouched player ducks cleanly
+    const sweepWorld = setupArenaWorld();
+    sweepWorld.enemies.addEnemy({ id: 'boss_beam', type: 'boss', posX: 0, posY: 0, posZ: -8.0, yaw: Math.PI, sectorId: 0, fireOffset: 0 });
+    const sBoss = sweepWorld.enemies.enemies[0];
+    sBoss.phase = 2;
+    sBoss.hp = 3;
+    sBoss.attackKind = 4;
+    sBoss.state = EnemyState.Attack;
+    sBoss.stateTicks = 0;
+    sBoss.lungeDirX = 0;
+    sBoss.lungeDirZ = 1; // Facing +Z toward player at z = +4
+
+    // First test crouching / sliding under the beam at z = +4
+    sweepWorld.sectorTick = 60;
+    sweepWorld.player.posX = 0;
+    sweepWorld.player.posY = 0.0;
+    sweepWorld.player.posZ = 4.0;
+    const hpBeforeCrouch = sweepWorld.player.hp;
+    for (let k = 0; k < 36; k++) {
+      sweepWorld.snapshotPrev();
+      sweepWorld.tick(makeFrame(BUTTONS.SLIDE, k + 1, 0, 0), dt);
+    }
+    expect(sweepWorld.player.hp).toBe(hpBeforeCrouch);
+
+    // Now test standing upright across full sweep -> beam hits!
+    sBoss.state = EnemyState.Attack;
+    sBoss.stateTicks = 0;
+    sBoss.didHitPlayerThisAttack = false;
+    sweepWorld.player.state = PlayerState.Grounded;
+    sweepWorld.player.isCrouching = false;
+    sweepWorld.player.currentHeight = 1.8;
+    sweepWorld.player.posX = 0;
+    sweepWorld.player.posY = 0.0;
+    sweepWorld.player.posZ = 4.0;
+    sweepWorld.player.hurtInvulnTicks = 0;
+    for (let k = 0; k < 36; k++) {
+      sweepWorld.snapshotPrev();
+      sweepWorld.tick(makeFrame(BUTTONS.NONE, 100 + k, 0, 0), dt);
+    }
+    expect(sweepWorld.player.hp).toBeLessThan(hpBeforeCrouch);
+    expect(seenKinds.length).toBeGreaterThanOrEqual(0);
+  });
+
+  it('spawns 4 destructible Coolant Pylons in L4 Crucible that block thermal beams and shatter on Boss Slam', () => {
+    const dt = 1 / 60;
+    const world = new World();
+    buildHelsCrucible(world);
+
+    expect(world.bossPylons).toHaveLength(4);
+    for (const p of world.bossPylons) {
+      expect(p.isDestroyed).toBe(false);
+      expect(Boolean(world.grid.getCollider(p.colliderIndex).isTrigger)).toBe(false);
+    }
+
+    const pylon = world.bossPylons[0]; // boss_pylon_fl at (-8.8, 11.8, -157.5)
+    const boss = world.enemies.getActiveBoss()!;
+
+    // Test intact pylon blocks Sweeping Thermal Beam raycast from Boss to player hidden directly behind pylon
+    boss.dropEntry = false;
+    boss.posX = 0;
+    boss.posY = 10.0;
+    boss.posZ = -164.0;
+    boss.prevPosX = 0;
+    boss.prevPosY = 10.0;
+    boss.prevPosZ = -164.0;
+    boss.phase = 2;
+    boss.hp = 3;
+    boss.attackKind = 4;
+    boss.state = EnemyState.Attack;
+    boss.stateTicks = 0;
+    boss.lungeDirX = pylon.posX - boss.posX;
+    boss.lungeDirZ = pylon.posZ - boss.posZ;
+    const lLen = Math.hypot(boss.lungeDirX, boss.lungeDirZ);
+    boss.lungeDirX /= lLen;
+    boss.lungeDirZ /= lLen;
+
+    // Place player right behind pylon relative to boss
+    world.currentSector = 4;
+    world.sectorTick = 60;
+    world.player.posX = pylon.posX + boss.lungeDirX * 3.0;
+    world.player.posY = 10.05;
+    world.player.posZ = pylon.posZ + boss.lungeDirZ * 3.0;
+    world.player.hurtInvulnTicks = 0;
+    const hpCover = world.player.hp;
+    for (let k = 0; k < 36; k++) {
+      world.snapshotPrev();
+      world.tick(makeFrame(BUTTONS.NONE, k + 1, 0, 0), dt);
+    }
+    expect(world.player.hp).toBe(hpCover);
+
+    // Move Boss right beside pylon_fl and execute Shockwave Slam landing -> pylon shatters!
+    let destroyedId = '';
+    EventBus.on('PylonDestroyed', (p) => { destroyedId = p.id; });
+    boss.posX = pylon.posX + 2.2;
+    boss.posY = 10.0;
+    boss.posZ = pylon.posZ;
+    boss.attackKind = 2;
+    boss.state = EnemyState.Attack;
+    boss.stateTicks = 23; // tick() increments stateTicks -> 24 = landing impact
+    world.player.posX = 0;
+    world.player.posY = 14.0;
+    world.player.posZ = -148.5;
+    world.snapshotPrev();
+    world.tick(makeFrame(BUTTONS.NONE, 200, 0, 0), dt);
+
+    expect(pylon.isDestroyed).toBe(true);
+    expect(world.grid.getCollider(pylon.colliderIndex).isTrigger).toBe(true);
+    expect(destroyedId).toBe(pylon.id);
+
+    // Respawning restores all 4 Coolant Pylons cleanly
+    const sp4 = world.getSectorSpawn(4);
+    world.respawnAt(sp4.posX, sp4.posY, sp4.posZ, sp4.yaw);
+    expect(pylon.isDestroyed).toBe(false);
+    expect(world.grid.getCollider(pylon.colliderIndex).isTrigger).toBe(false);
+  });
+
+  it('starts Boss arena entry animation mid-jump before checkpoint and spawns extra guards in Hard mode', () => {
+    const dt = 1 / 60;
+    const world = new World();
+    buildHelsCrucible(world);
+    const boss = world.enemies.getActiveBoss()!;
+
+    let entryStartedCount = 0;
+    let entryImpactCount = 0;
+    EventBus.on('BossEntryStarted', () => { entryStartedCount++; });
+    EventBus.on('BossEntryImpact', () => { entryImpactCount++; });
+
+    // Standing back at Sector 3 spawn does not trigger entry animation yet
+    const sp3 = world.getSectorSpawn(3);
+    world.currentSector = 3;
+    world.respawnAt(sp3.posX, sp3.posY, sp3.posZ, sp3.yaw);
+    world.snapshotPrev();
+    world.tick(makeFrame(BUTTONS.NONE, 1, 0, 0), dt);
+    expect(boss.entryTicks).toBe(0);
+    expect(entryStartedCount).toBe(0);
+
+    // Jumping/grappling across the chasm (z <= -138, still in Sector 3 before touching l4_cp4!) triggers Boss Entry immediately!
+    world.player.posX = 0;
+    world.player.posY = 12.2;
+    world.player.posZ = -139.0;
+    world.player.velY = 2.0;
+    world.snapshotPrev();
+    world.tick(makeFrame(BUTTONS.NONE, 2, 0, 0), dt);
+    expect(entryStartedCount).toBe(1);
+    expect(boss.entryTicks).toBe(1);
+
+    // Sequence completes across ticks 2..96 cleanly into landing impact and combat Alert
+    for (let k = 2; k <= 96; k++) {
+      world.snapshotPrev();
+      world.tick(makeFrame(BUTTONS.NONE, k + 1, 0, 0), dt);
+    }
+    expect(entryImpactCount).toBe(1);
+    expect(boss.posY).toBeCloseTo(boss.spawnY, 3);
+    expect(boss.state).toBe(EnemyState.Alert);
+
+    // Every campaign level must have strictly more active guards in Hard mode than Normal mode
+    for (let idx = 0; idx < LEVELS.length; idx++) {
+      const normalW = new World();
+      buildLevel(normalW, idx, 'normal');
+      const normalActive = normalW.enemies.enemies.filter((e) => e.isEnabled).length;
+
+      const hardW = new World();
+      buildLevel(hardW, idx, 'hard');
+      const hardActive = hardW.enemies.enemies.filter((e) => e.isEnabled).length;
+
+      expect(hardActive).toBeGreaterThan(normalActive + 5);
+
+      // Switching difficulty dynamically toggles Hard-only reinforcement guards cleanly
+      normalW.applyDifficulty('hard');
+      expect(normalW.enemies.enemies.filter((e) => e.isEnabled).length).toBe(hardActive);
+      normalW.applyDifficulty('easy');
+      expect(normalW.enemies.enemies.filter((e) => e.isEnabled).length).toBe(normalActive);
+    }
+  });
+
+  it('accelerates L4 Solar Ash Canyon enemy and drone shot speeds & cadences even in Normal difficulty', () => {
+    const dt = 1 / 60;
+
+    // L4 Canyon in Normal must apply levelShotScale = 1.24 and fastEnemyCadence = true
+    const w4 = new World();
+    buildSolarAshCanyon(w4);
+    expect(w4.levelId).toBe('L4');
+    expect(w4.enemies.levelShotScale).toBeCloseTo(1.24, 2);
+    expect(w4.enemies.fastEnemyCadence).toBe(true);
+
+    // Measure drone shot speed and first-shot tick in L1 vs L4 Canyon on Normal difficulty
+    const measureDroneShot = (fastCadence: boolean, shotScale: number) => {
+      const w = setupArenaWorld();
+      w.enemies.levelShotScale = shotScale;
+      w.enemies.fastEnemyCadence = fastCadence;
+      w.enemies.addEnemy({
+        id: 'd_test',
+        type: 'drone',
+        posX: 0,
+        posY: 1.5,
+        posZ: -2,
+        yaw: 0,
+        sectorId: 0,
+        fireOffset: 0
+      });
+      w.sectorTick = 60;
+      let fireTick = -1;
+      let boltSpeed = 0;
+      for (let t = 61; t <= 200; t++) {
+        w.player.posX = 0;
+        w.player.posY = 0.1;
+        w.player.posZ = 10;
+        w.snapshotPrev();
+        w.tick(makeFrame(BUTTONS.NONE, t), dt);
+        const activeBolt = w.enemies.projectiles.find((p) => p.active);
+        if (activeBolt) {
+          fireTick = t;
+          boltSpeed = Math.hypot(activeBolt.velX, activeBolt.velY, activeBolt.velZ);
+          break;
+        }
+      }
+      return { fireTick, boltSpeed };
+    };
+
+    const baseline = measureDroneShot(false, 1.0);
+    const canyon = measureDroneShot(w4.enemies.fastEnemyCadence, w4.enemies.levelShotScale);
+    expect(canyon.fireTick).toBeGreaterThan(60);
+    expect(canyon.fireTick).toBeLessThan(baseline.fireTick);
+    expect(canyon.boltSpeed).toBeGreaterThan(baseline.boltSpeed * 1.2);
+  });
+
+  it('applies extended Thrust lunge reach and wide 360-degree Spin Finisher cleave arc in combat', () => {
+    const dt = 1 / 60;
+
+    // 1. Guard Counter Thrust hits Sniper at 3.2m straight ahead (beyond 2.55m standard slash)
+    const wThrust = setupArenaWorld();
+    wThrust.enemies.addEnemy({ id: 'far_foe', type: 'sniper', posX: 0, posY: 0, posZ: 6.8, yaw: 0, sectorId: 0, fireOffset: 0 });
+    wThrust.player.posX = 0;
+    wThrust.player.posY = 0;
+    wThrust.player.posZ = 10.0; // 3.2m away along -Z
+    wThrust.player.isGrounded = true;
+    wThrust.snapshotPrev();
+    wThrust.tick(makeFrame(BUTTONS.DEFLECT | BUTTONS.SLASH, 1, 0, 0), dt);
+    expect(wThrust.enemies.enemies[0].state).toBe(EnemyState.Dead);
+
+    // 2. Wide Spin Finisher (combo step 3) hits a flanking enemy at ~72 deg off-axis where normal arc stops at 50 deg
+    const wSpin = setupArenaWorld();
+    wSpin.enemies.addEnemy({ id: 'flank_foe', type: 'swordsman', posX: 1.5, posY: 0, posZ: 9.5, yaw: 0, sectorId: 0, fireOffset: 0 });
+    wSpin.player.posX = 0;
+    wSpin.player.posY = 0;
+    wSpin.player.posZ = 10.0;
+    wSpin.player.isGrounded = true;
+    wSpin.player.groundComboStep = 2;
+    wSpin.player.comboChainTicks = 20;
+    wSpin.snapshotPrev();
+    wSpin.tick(makeFrame(BUTTONS.SLASH, 1, 0, 0), dt);
+    expect(wSpin.enemies.enemies[0].state).toBe(EnemyState.Dead);
   });
 });

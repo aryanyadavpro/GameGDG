@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Player } from '../sim/Player';
 import { PointerLook } from '../input/PointerLook';
-import { PlayerState } from '../sim/PlayerStates';
+import { PlayerState, SLASH_STYLE } from '../sim/PlayerStates';
 import { Materials } from './Materials';
 import { EventBus } from '../core/EventBus';
 import { GeometryPart, mergeGeometryParts } from './HeroModel';
@@ -21,13 +21,17 @@ export class CyberKatana {
 
   // Animation state
   private slashTimer = 0;
-  private readonly slashDuration = 0.22;
+  private slashDuration = 0.22;
   private isSlashing = false;
   private comboIndex = 0;
+  private slashStyle: number = SLASH_STYLE.FOREHAND;
   private blockRecoil = 0;
   private parryFlashTimer = 0;
   private readonly cyanEdgeColor = new THREE.Color(0x00d8ff);
   private readonly parryEdgeColor = new THREE.Color(0xffe066);
+  private readonly spinEdgeColor = new THREE.Color(0xffe875);
+  private readonly plungeEdgeColor = new THREE.Color(0xff7838);
+  private readonly upperEdgeColor = new THREE.Color(0x30ffb8);
 
   // Sway & bobbing
   private bobTime = 0;
@@ -192,7 +196,7 @@ export class CyberKatana {
 
   private setupEvents(): void {
     EventBus.on('SlashFired', (p) => {
-      this.triggerSlash(p.comboIndex);
+      this.triggerSlash(p.comboIndex, p.style ?? 0);
     });
     EventBus.on('BlockClashed', () => {
       this.blockRecoil = 1.0;
@@ -300,11 +304,42 @@ export class CyberKatana {
     this.swordRoot.rotation.copy(this.restRot);
   }
 
-  public triggerSlash(comboIndex: number = 0): void {
-    this.slashTimer = this.slashDuration;
+  public triggerSlash(comboIndex: number = 0, style: number = SLASH_STYLE.FOREHAND): void {
     this.isSlashing = true;
     this.comboIndex = comboIndex;
-    this.slashTrail.rotation.z = comboIndex === 0 ? -0.45 : 2.65;
+    this.slashStyle = style;
+
+    if (style === SLASH_STYLE.SPIN_FINISHER) {
+      this.slashDuration = 0.30;
+      this.slashTimer = 0.30;
+      this.slashTrailMat.color.copy(this.spinEdgeColor);
+      this.slashTrail.rotation.set(0.12, 0.0, 0.25);
+      this.slashTrail.scale.set(1.42, 1.42, 1.0);
+    } else if (style === SLASH_STYLE.THRUST) {
+      this.slashDuration = 0.24;
+      this.slashTimer = 0.24;
+      this.slashTrailMat.color.setHex(0x9cf8ff);
+      this.slashTrail.rotation.set(Math.PI * 0.48, 0.0, 0.0);
+      this.slashTrail.scale.set(0.45, 1.38, 1.0);
+    } else if (style === SLASH_STYLE.PLUNGE) {
+      this.slashDuration = 0.28;
+      this.slashTimer = 0.28;
+      this.slashTrailMat.color.copy(this.plungeEdgeColor);
+      this.slashTrail.rotation.set(0.08, Math.PI * 0.42, 1.55);
+      this.slashTrail.scale.set(1.18, 1.18, 1.0);
+    } else if (style === SLASH_STYLE.UPPERCUT) {
+      this.slashDuration = 0.22;
+      this.slashTimer = 0.22;
+      this.slashTrailMat.color.copy(this.upperEdgeColor);
+      this.slashTrail.rotation.set(0.24, 0.0, -1.65);
+      this.slashTrail.scale.set(1.12, 1.12, 1.0);
+    } else {
+      this.slashDuration = comboIndex === 1 ? 0.20 : 0.22;
+      this.slashTimer = this.slashDuration;
+      this.slashTrailMat.color.setHex(0x60f4ff);
+      this.slashTrail.rotation.set(0.18, 0.0, comboIndex === 0 ? -0.45 : 2.65);
+      this.slashTrail.scale.set(1.0, 1.0, 1.0);
+    }
   }
 
   public update(dt: number, player: Player, look: PointerLook): void {
@@ -380,38 +415,133 @@ export class CyberKatana {
       this.targetRot.x += 0.06;
     }
 
-    // 4. Slash swing animation
+    // 4. 6-Style Katana Swing Animations (Forehand, Backhand, 360° Spin Finisher, Lightning Thrust, Helm-Splitter Plunge, Rising Uppercut)
     if (this.isSlashing && this.slashTimer > 0) {
       this.slashTimer -= safeDt;
-      const p = Math.min(1.0, 1.0 - this.slashTimer / this.slashDuration);
-      const dir = this.comboIndex === 0 ? 1 : -1;
-      targetEdgeOpacity = 0.95;
+      const p = Math.min(1.0, 1.0 - this.slashTimer / Math.max(0.05, this.slashDuration));
+      const style = this.slashStyle;
+      targetEdgeOpacity = 0.96;
 
-      if (p < 0.18) {
-        // Quick windup
-        this.targetPos.set(0.28 * dir + 0.08, -0.06, -0.32);
-        this.targetRot.set(-0.25, -0.45 * dir, -0.75 * dir, 'YXZ');
-      } else if (p < 0.62) {
-        // Blazing diagonal slice across viewport
-        const t = (p - 0.18) / 0.44;
-        const ease = 1.0 - (1.0 - t) * (1.0 - t);
-        this.targetPos.set(
-          THREE.MathUtils.lerp(0.32 * dir, -0.36 * dir, ease),
-          THREE.MathUtils.lerp(-0.04, -0.25, ease),
-          THREE.MathUtils.lerp(-0.34, -0.52, ease)
-        );
-        this.targetRot.set(
-          THREE.MathUtils.lerp(-0.3, 0.42, ease),
-          THREE.MathUtils.lerp(-0.6 * dir, 1.15 * dir, ease),
-          THREE.MathUtils.lerp(-0.8 * dir, 0.95 * dir, ease),
-          'YXZ'
-        );
-        this.slashTrailMat.opacity = Math.sin(t * Math.PI) * 0.82;
+      if (style === SLASH_STYLE.SPIN_FINISHER) {
+        this.edgeGlowMat.color.copy(this.spinEdgeColor);
+        if (p < 0.20) {
+          this.targetPos.set(0.36, -0.10, -0.30);
+          this.targetRot.set(-0.18, -1.35, -0.25, 'YXZ');
+        } else if (p < 0.72) {
+          const t = (p - 0.20) / 0.52;
+          const ease = 1.0 - (1.0 - t) * (1.0 - t);
+          this.targetPos.set(
+            Math.cos(ease * Math.PI * 1.35) * 0.28,
+            THREE.MathUtils.lerp(-0.08, -0.18, ease),
+            -0.46 - Math.sin(ease * Math.PI) * 0.14
+          );
+          this.targetRot.set(
+            0.05,
+            THREE.MathUtils.lerp(-1.45, Math.PI * 2.1, ease),
+            THREE.MathUtils.lerp(-0.22, 0.24, ease),
+            'YXZ'
+          );
+          this.slashTrailMat.opacity = Math.sin(t * Math.PI) * 0.92;
+        } else {
+          const t = (p - 0.72) / 0.28;
+          this.targetPos.lerp(this.restPos, t);
+          this.slashTrailMat.opacity = Math.max(0, 0.45 * (1.0 - t));
+        }
+      } else if (style === SLASH_STYLE.THRUST) {
+        this.edgeGlowMat.color.setHex(0x88ffff);
+        if (p < 0.18) {
+          // Draw hilt tight to right shoulder aiming blade tip straight along -Z crosshair
+          this.targetPos.set(0.16, -0.12, -0.24);
+          this.targetRot.set(0.02, -Math.PI * 0.48, 0.04, 'YXZ');
+        } else if (p < 0.62) {
+          const t = (p - 0.18) / 0.44;
+          const snap = 1.0 - Math.pow(1.0 - t, 3);
+          this.targetPos.set(
+            THREE.MathUtils.lerp(0.14, 0.04, snap),
+            THREE.MathUtils.lerp(-0.12, -0.07, snap),
+            THREE.MathUtils.lerp(-0.24, -0.76, snap)
+          );
+          this.targetRot.set(0.02, -Math.PI * 0.50 + 0.04, 0.04 + snap * 0.18, 'YXZ');
+          this.slashTrailMat.opacity = Math.sin(t * Math.PI) * 0.90;
+        } else {
+          const t = (p - 0.62) / 0.38;
+          this.targetPos.lerp(this.restPos, t);
+          this.slashTrailMat.opacity = Math.max(0, 0.35 * (1.0 - t));
+        }
+      } else if (style === SLASH_STYLE.PLUNGE) {
+        this.edgeGlowMat.color.copy(this.plungeEdgeColor);
+        if (p < 0.22) {
+          // Two-hand high overhead vertical chamber
+          this.targetPos.set(0.05, 0.16, -0.32);
+          this.targetRot.set(0.0, -Math.PI * 0.46, 1.46, 'YXZ');
+        } else if (p < 0.66) {
+          const t = (p - 0.22) / 0.44;
+          const ease = 1.0 - (1.0 - t) * (1.0 - t);
+          this.targetPos.set(
+            0.04,
+            THREE.MathUtils.lerp(0.14, -0.35, ease),
+            THREE.MathUtils.lerp(-0.32, -0.58, ease)
+          );
+          this.targetRot.set(0.0, -Math.PI * 0.46, THREE.MathUtils.lerp(1.46, -0.96, ease), 'YXZ');
+          this.slashTrailMat.opacity = Math.sin(t * Math.PI) * 0.88;
+        } else {
+          const t = (p - 0.66) / 0.34;
+          this.targetPos.lerp(this.restPos, t);
+          this.slashTrailMat.opacity = Math.max(0, 0.38 * (1.0 - t));
+        }
+      } else if (style === SLASH_STYLE.UPPERCUT) {
+        this.edgeGlowMat.color.copy(this.upperEdgeColor);
+        if (p < 0.18) {
+          this.targetPos.set(-0.24, -0.34, -0.34);
+          this.targetRot.set(0.32, 0.72, 0.62, 'YXZ');
+        } else if (p < 0.64) {
+          const t = (p - 0.18) / 0.46;
+          const ease = 1.0 - (1.0 - t) * (1.0 - t);
+          this.targetPos.set(
+            THREE.MathUtils.lerp(-0.24, 0.32, ease),
+            THREE.MathUtils.lerp(-0.34, 0.06, ease),
+            THREE.MathUtils.lerp(-0.34, -0.52, ease)
+          );
+          this.targetRot.set(
+            THREE.MathUtils.lerp(0.32, -0.38, ease),
+            THREE.MathUtils.lerp(0.72, -0.68, ease),
+            THREE.MathUtils.lerp(0.62, -0.92, ease),
+            'YXZ'
+          );
+          this.slashTrailMat.opacity = Math.sin(t * Math.PI) * 0.85;
+        } else {
+          const t = (p - 0.64) / 0.36;
+          this.targetPos.lerp(this.restPos, t);
+          this.slashTrailMat.opacity = Math.max(0, 0.35 * (1.0 - t));
+        }
       } else {
-        // Recovery back to horizontal ready pose
-        const t = (p - 0.62) / 0.38;
-        this.targetPos.lerp(this.restPos, t);
-        this.slashTrailMat.opacity = Math.max(0, 0.4 * (1.0 - t));
+        const dir = this.comboIndex === 0 ? 1 : -1;
+        if (p < 0.18) {
+          // Quick windup
+          this.targetPos.set(0.28 * dir + 0.08, -0.06, -0.32);
+          this.targetRot.set(-0.25, -0.45 * dir, -0.75 * dir, 'YXZ');
+        } else if (p < 0.62) {
+          // Blazing diagonal slice across viewport
+          const t = (p - 0.18) / 0.44;
+          const ease = 1.0 - (1.0 - t) * (1.0 - t);
+          this.targetPos.set(
+            THREE.MathUtils.lerp(0.32 * dir, -0.36 * dir, ease),
+            THREE.MathUtils.lerp(-0.04, -0.25, ease),
+            THREE.MathUtils.lerp(-0.34, -0.52, ease)
+          );
+          this.targetRot.set(
+            THREE.MathUtils.lerp(-0.3, 0.42, ease),
+            THREE.MathUtils.lerp(-0.6 * dir, 1.15 * dir, ease),
+            THREE.MathUtils.lerp(-0.8 * dir, 0.95 * dir, ease),
+            'YXZ'
+          );
+          this.slashTrailMat.opacity = Math.sin(t * Math.PI) * 0.82;
+        } else {
+          // Recovery back to horizontal ready pose
+          const t = (p - 0.62) / 0.38;
+          this.targetPos.lerp(this.restPos, t);
+          this.slashTrailMat.opacity = Math.max(0, 0.4 * (1.0 - t));
+        }
       }
 
       if (this.slashTimer <= 0) {

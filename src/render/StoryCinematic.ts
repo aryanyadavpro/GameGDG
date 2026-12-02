@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Materials } from './Materials';
-import { createGhostrunnerHero, HeroRig } from './HeroModel';
+import { createGhostrunnerHero, HeroRig, solveHumanLocomotionPose } from './HeroModel';
 import { EventBus } from '../core/EventBus';
 
 export interface StoryStats {
@@ -32,20 +32,26 @@ const INTRO_CHAPTERS: Record<string, IntroChapter> = {
   L3: {
     tag: 'CHAPTER 03 // WHAT REMAINS',
     beat1: 'Look back down. Every shadow trapped on these ledges... was a part of you that refused to stay buried.',
-    beat2: 'One more climb through the citadel. Then nothing stands between us... and the furnace.',
+    beat2: 'Beyond the city rim lies the scorched canyon. Push past the spires... toward the furnace.',
     showEchoes: true
   },
   L4: {
+    tag: 'CHAPTER 04 // SOLAR ASH CANYON',
+    beat1: 'No towers left to hide behind. Just basalt teeth, iron cables... and wind tearing across the gorge.',
+    beat2: 'Their hunters track faster out here. Cut across the spans and break the canyon battery.',
+    showEchoes: true
+  },
+  L5: {
     tag: 'FINAL CHAPTER // HEL\'S CRUCIBLE',
-    beat1: 'Quiet now. Even the rain stops... before the crucible burns.',
+    beat1: 'Quiet now. Even the wind stops... before the crucible burns.',
     beat2: 'The Warden doesn\'t guard a door. He guards a cage. Leap his shockwaves... and break him.',
     showEchoes: false
   }
 };
 
 /**
- * Real-time 3D character story engine for both Level Opening Intros (L1-L4)
- * and the Campaign Finale Ending after defeating the Level 4 Boss.
+ * Real-time 3D character story engine for both Level Opening Intros (L1-L5)
+ * and the Campaign Finale Ending after defeating the Level 5 Boss.
  */
 export type StoryMode = 'intro' | 'outro' | 'gameover';
 
@@ -316,13 +322,14 @@ export class StoryCinematic {
   private setCoverArtPose(shoulderBlend: number): void {
     // 1.0 = iconic Ghostrunner cover art shoulder-katana pose, 0.0 = drawn combat pose
     this.hero.rightArm.rotation.set(
-      THREE.MathUtils.lerp(0.28, 1.45, shoulderBlend),
-      THREE.MathUtils.lerp(-0.15, -0.55, shoulderBlend),
-      THREE.MathUtils.lerp(0.14, 0.42, shoulderBlend)
+      THREE.MathUtils.lerp(0.28, 1.38, shoulderBlend),
+      THREE.MathUtils.lerp(-0.15, -0.52, shoulderBlend),
+      THREE.MathUtils.lerp(0.14, 0.40, shoulderBlend)
     );
+    this.hero.rightElbow.rotation.set(THREE.MathUtils.lerp(0.55, 1.48, shoulderBlend), 0, 0);
     this.hero.katanaGroup.rotation.set(
       THREE.MathUtils.lerp(-0.15, -0.35, shoulderBlend),
-      THREE.MathUtils.lerp(0.05, 1.35, shoulderBlend),
+      THREE.MathUtils.lerp(0.05, 1.25, shoulderBlend),
       THREE.MathUtils.lerp(0, 0.25, shoulderBlend)
     );
     this.hero.leftArm.rotation.set(
@@ -330,6 +337,16 @@ export class StoryCinematic {
       THREE.MathUtils.lerp(0.15, -0.15, shoulderBlend),
       THREE.MathUtils.lerp(-0.12, -0.22, shoulderBlend)
     );
+    this.hero.leftElbow.rotation.set(THREE.MathUtils.lerp(0.62, 0.42, shoulderBlend), 0, 0);
+  }
+
+  private setStandingFlexPose(flex: number = 1.0): void {
+    this.hero.leftLeg.rotation.set(0.24 * flex, 0, -0.04);
+    this.hero.leftKnee.rotation.x = -0.36 * flex;
+    this.hero.leftAnkle.rotation.x = 0.12 * flex;
+    this.hero.rightLeg.rotation.set(-0.22 * flex, 0, 0.04);
+    this.hero.rightKnee.rotation.x = -0.28 * flex;
+    this.hero.rightAnkle.rotation.x = 0.50 * flex;
   }
 
   private applyCameraFromLocal(): void {
@@ -347,7 +364,9 @@ export class StoryCinematic {
     const t = this.elapsed;
 
     this.echoMat.uniforms.uTime.value = t;
-    this.hero.scarf.rotation.x = 0.32 + Math.sin(t * 5.0) * 0.12;
+    const windZ = this.mode === 'outro' ? 16.0 + Math.sin(t * 2.4) * 5.0 : 9.0 + Math.sin(t * 2.0) * 3.0;
+    const windX = Math.cos(t * 1.8) * 3.5;
+    this.hero.scarfCloth.step(dt, windX, 0.8, windZ, -10.5);
 
     if (this.mode === 'intro') {
       this.updateIntro();
@@ -367,15 +386,24 @@ export class StoryCinematic {
     for (const em of this.echoMeshes) em.visible = false;
 
     const collapse = Math.min(1.0, t / 1.4);
-    this.hero.root.position.set(0, -0.35 * collapse, 0);
+    this.hero.root.position.set(0, 0, 0);
     this.hero.root.rotation.y = 0.25;
-    this.hero.torso.rotation.set(0.35 + collapse * 0.45, 0, 0);
-    this.hero.head.rotation.set(0.45 * collapse, 0, 0);
+    this.hero.torso.position.y = THREE.MathUtils.lerp(0.92, 0.44, collapse);
+    this.hero.torso.rotation.set(-0.12 - collapse * 0.35, 0, 0);
+    this.hero.upperTorso.rotation.set(-0.15 - collapse * 0.38, 0.12 * collapse, 0);
+    this.hero.head.rotation.set(-0.35 * collapse, 0, 0);
     this.setCoverArtPose(0);
-    this.hero.rightArm.rotation.set(-0.25, -0.2, 0.35);
-    this.hero.leftArm.rotation.set(0.15, 0, -0.45);
-    this.hero.leftLeg.rotation.x = -0.85 * collapse;
-    this.hero.rightLeg.rotation.x = 0.65 * collapse;
+    this.hero.rightArm.rotation.set(0.35, -0.2, 0.35);
+    this.hero.rightElbow.rotation.x = 0.95;
+    this.hero.leftArm.rotation.set(0.55, 0, -0.45);
+    this.hero.leftElbow.rotation.x = 1.15;
+    // Knee-drop collapse onto concrete
+    this.hero.leftLeg.rotation.set(0.95 * collapse, 0, -0.08);
+    this.hero.leftKnee.rotation.x = -1.95 * collapse;
+    this.hero.leftAnkle.rotation.x = -0.55 * collapse;
+    this.hero.rightLeg.rotation.set(-0.25 * collapse, 0, 0.08);
+    this.hero.rightKnee.rotation.x = -1.65 * collapse;
+    this.hero.rightAnkle.rotation.x = -0.35 * collapse;
 
     if (t >= 0.9 && this.gameOverCard.style.display !== 'flex') {
       this.gameOverCard.style.display = 'flex';
@@ -395,12 +423,14 @@ export class StoryCinematic {
     const ch = INTRO_CHAPTERS[this.currentLevelId] || INTRO_CHAPTERS.L1;
     this.beatTagEl.textContent = ch.tag;
 
+    const breathe = Math.sin(this.elapsed * 2.4) * 0.02;
     this.hero.root.position.set(0, 0, 0);
     this.hero.root.rotation.y = 0;
-    this.hero.torso.rotation.set(0.06, 0, 0);
-    this.hero.head.rotation.set(0.04, 0, 0);
-    this.hero.leftLeg.rotation.x = -0.12;
-    this.hero.rightLeg.rotation.x = 0.12;
+    this.hero.torso.position.y = 0.92 + breathe;
+    this.hero.torso.rotation.set(-0.06, -0.10, 0);
+    this.hero.upperTorso.rotation.set(-0.08 + breathe, 0.14, 0);
+    this.hero.head.rotation.set(-0.04, 0, 0);
+    this.setStandingFlexPose(0.8);
 
     if (this.beatIndex === 0) {
       this.subTextEl.textContent = ch.beat1;
@@ -454,11 +484,12 @@ export class StoryCinematic {
 
       this.hero.root.position.set(0, 0, 0);
       this.hero.root.rotation.y = 0.35;
-      this.hero.torso.rotation.set(0.08, 0, 0);
-      this.hero.head.rotation.set(0.14, -0.30, 0);
+      this.hero.torso.position.y = 0.92;
+      this.hero.torso.rotation.set(-0.08, 0, 0);
+      this.hero.upperTorso.rotation.set(-0.06, 0.12, 0);
+      this.hero.head.rotation.set(-0.10, -0.28, 0);
       this.setCoverArtPose(p < 0.4 ? p * 2.5 : 1.0);
-      this.hero.leftLeg.rotation.x = -0.10;
-      this.hero.rightLeg.rotation.x = 0.12;
+      this.setStandingFlexPose(0.65);
       for (const em of this.echoMeshes) em.visible = false;
 
       this.scratchCamLocal.set(
@@ -480,11 +511,12 @@ export class StoryCinematic {
 
       this.hero.root.position.set(0, 0, -p * 0.6);
       this.hero.root.rotation.y = THREE.MathUtils.lerp(0.35, 0.0, Math.min(1, p * 2.0));
-      this.hero.torso.rotation.set(0.04, 0, 0);
-      this.hero.head.rotation.set(-0.04, 0, 0);
+      this.hero.torso.position.y = 0.92;
+      this.hero.torso.rotation.set(-0.04, 0, 0);
+      this.hero.upperTorso.rotation.set(-0.04, 0, 0);
+      this.hero.head.rotation.set(0.04, 0, 0);
       this.setCoverArtPose(Math.max(0, 1.0 - p * 1.6));
-      this.hero.leftLeg.rotation.x = 0;
-      this.hero.rightLeg.rotation.x = 0;
+      this.setStandingFlexPose(0.25);
 
       const echoRise = Math.max(0, p - 0.52) * 4.6;
       for (let i = 0; i < this.echoMeshes.length; i++) {
@@ -504,7 +536,7 @@ export class StoryCinematic {
         this.speakBeat('outro_3', line3);
       }
     } else if (this.beatIndex === 2) {
-      // ACT III
+      // ACT III: Full articulated athletic sprint & rooftop leap
       const p = Math.min(1.0, this.beatElapsed / 5.6);
       this.beatTagEl.textContent = 'EPILOGUE 03 // TOMORROW';
       this.subTextEl.textContent = line3;
@@ -513,26 +545,17 @@ export class StoryCinematic {
       this.setCoverArtPose(0);
       if (p < 0.55) {
         const wp = p / 0.55;
-        const stride = Math.sin(wp * Math.PI * 4.0) * 0.42;
-        this.hero.root.position.set(0, 0, -0.6 - wp * 4.2);
+        this.hero.root.position.set(0, 0, -0.6 - wp * 5.2);
         this.hero.root.rotation.y = 0;
-        this.hero.torso.rotation.set(0.08, 0, 0);
-        this.hero.leftLeg.rotation.x = stride;
-        this.hero.rightLeg.rotation.x = -stride;
-        this.hero.rightArm.rotation.set(-stride * 0.5, -0.1, 0.1);
-        this.hero.leftArm.rotation.set(stride * 0.5, 0, -0.1);
+        solveHumanLocomotionPose(this.hero, wp * Math.PI * 5.5, 0.95, false, false, 0, null, 0.94);
       } else {
         const jp = (p - 0.55) / 0.45;
         this.hero.root.position.set(
           0,
           Math.sin(jp * Math.PI * 0.72) * 3.8 + jp * 0.6,
-          -4.8 - jp * 14.5
+          -5.8 - jp * 14.5
         );
-        this.hero.torso.rotation.set(0.52, 0, 0);
-        this.hero.rightArm.rotation.set(-0.65, -0.35, -0.3);
-        this.hero.leftArm.rotation.set(-0.55, 0.25, 0.2);
-        this.hero.leftLeg.rotation.x = 0.55;
-        this.hero.rightLeg.rotation.x = -0.35;
+        solveHumanLocomotionPose(this.hero, 0, 1.0, true, false, 6.0 * (0.5 - jp), null, 0.94);
       }
 
       this.scratchCamLocal.set(2.4, 1.7 + p * 1.4, -2.6 - p * 3.5);

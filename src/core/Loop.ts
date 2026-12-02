@@ -27,6 +27,7 @@ export class GameLoop {
   private story?: StoryCinematic;
   private audio?: AudioEngine;
   private onFramePerf?: (frameMs: number, simMs: number) => void;
+  private onPostSimFrame?: (dt: number) => void;
 
   private isRunning = false;
   private lastTime = 0;
@@ -44,7 +45,8 @@ export class GameLoop {
     tutorial: TutorialSystem,
     onFramePerf?: (frameMs: number, simMs: number) => void,
     story?: StoryCinematic,
-    audio?: AudioEngine
+    audio?: AudioEngine,
+    onPostSimFrame?: (dt: number) => void
   ) {
     this.world = world;
     this.input = input;
@@ -58,6 +60,7 @@ export class GameLoop {
     this.onFramePerf = onFramePerf;
     this.story = story;
     this.audio = audio;
+    this.onPostSimFrame = onPostSimFrame;
   }
 
   public start(): void {
@@ -100,6 +103,9 @@ export class GameLoop {
       if (this.world.awaitingRespawn) {
         this.camera.update(this.world.player, 1.0, this.look, frameTime);
       }
+      if (this.onPostSimFrame) {
+        this.onPostSimFrame(frameTime);
+      }
       this.renderer.setSpeedFactor(0);
       this.renderer.render(this.camera.camera, frameTime);
       return;
@@ -127,6 +133,10 @@ export class GameLoop {
     this.camera.update(this.world.player, alpha, this.look, frameTime);
     if (!this.camera.isInHitStop) {
       this.katana.update(frameTime * this.world.timeScale, this.world.player, this.look);
+    }
+    this.katana.group.visible = this.world.player.heroClass !== 'gunner';
+    if (this.onPostSimFrame) {
+      this.onPostSimFrame(frameTime);
     }
     this.levelBuilder.update(this.world, alpha, frameTime * this.world.timeScale);
     this.renderer.setSpeedFactor(playerSpeed);

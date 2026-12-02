@@ -1,7 +1,9 @@
 import { DifficultyMode } from '../../core/Config';
+import { GraphicsQuality } from '../../render/Renderer';
 
 export interface GameSettings {
   difficulty: DifficultyMode;
+  graphicsQuality: GraphicsQuality;
   sensitivityScale: number;
   fov: number;
   musicVol: number;
@@ -40,8 +42,13 @@ export function loadGameSettings(): GameSettings {
     if (raw) {
       const p = JSON.parse(raw) as Partial<GameSettings>;
       const diff: DifficultyMode = p.difficulty === 'easy' || p.difficulty === 'hard' ? p.difficulty : 'normal';
+      const gfx: GraphicsQuality =
+        p.graphicsQuality === 'low' || p.graphicsQuality === 'medium' || p.graphicsQuality === 'high'
+          ? p.graphicsQuality
+          : 'ultra';
       return {
         difficulty: diff,
+        graphicsQuality: gfx,
         sensitivityScale: typeof p.sensitivityScale === 'number' ? Math.max(0.3, Math.min(2.5, p.sensitivityScale)) : 1.0,
         fov: typeof p.fov === 'number' ? Math.max(85, Math.min(115, p.fov)) : 95,
         musicVol: typeof p.musicVol === 'number' ? Math.max(0, Math.min(1, p.musicVol)) : 0.85,
@@ -55,6 +62,7 @@ export function loadGameSettings(): GameSettings {
   }
   return {
     difficulty: 'normal',
+    graphicsQuality: 'ultra',
     sensitivityScale: 1.0,
     fov: 95,
     musicVol: 0.85,
@@ -196,6 +204,15 @@ export class GameOverlays {
             <span style="display:flex;justify-content:space-between;"><span>SFX VOLUME</span><span id="set-sfx-val" style="color:#00F0FF;">85%</span></span>
             <input id="set-sfx" type="range" min="0" max="1" step="0.05" value="${this.settings.sfxVol}" />
           </label>
+          <div style="display:flex;flex-direction:column;gap:5px;">
+            <span>GRAPHICS REALISM PRESET</span>
+            <div style="display:flex;gap:6px;">
+              <button class="gfx-opt chamfer" data-gfx="low" style="flex:1;padding:6px 4px;border:1px solid rgba(124,141,168,0.45);background:rgba(16,26,44,0.85);color:#9BB0CE;font-family:var(--font-mono);font-size:11px;font-weight:700;cursor:pointer;">LOW</button>
+              <button class="gfx-opt chamfer" data-gfx="medium" style="flex:1;padding:6px 4px;border:1px solid rgba(124,141,168,0.45);background:rgba(16,26,44,0.85);color:#9BB0CE;font-family:var(--font-mono);font-size:11px;font-weight:700;cursor:pointer;">MEDIUM</button>
+              <button class="gfx-opt chamfer" data-gfx="high" style="flex:1;padding:6px 4px;border:1px solid rgba(124,141,168,0.45);background:rgba(16,26,44,0.85);color:#9BB0CE;font-family:var(--font-mono);font-size:11px;font-weight:700;cursor:pointer;">HIGH</button>
+              <button class="gfx-opt chamfer" data-gfx="ultra" style="flex:1;padding:6px 4px;border:1px solid #00F0FF;background:rgba(0,240,255,0.16);color:#00F0FF;font-family:var(--font-mono);font-size:11px;font-weight:700;cursor:pointer;">ULTRA</button>
+            </div>
+          </div>
           <div style="display:flex;gap:12px;margin-top:4px;">
             <label style="flex:1;display:flex;align-items:center;justify-content:space-between;background:rgba(16,26,44,0.85);padding:8px 10px;border:1px solid rgba(0,240,255,0.28);cursor:pointer;">
               <span>VOICE NARRATION</span>
@@ -267,12 +284,24 @@ export class GameOverlays {
     const narrEl = document.getElementById('set-narr') as HTMLInputElement;
     const bloomEl = document.getElementById('set-bloom') as HTMLInputElement;
     const diffBtns = Array.from(this.pauseRoot.querySelectorAll('.diff-opt')) as HTMLButtonElement[];
+    const gfxBtns = Array.from(this.pauseRoot.querySelectorAll('.gfx-opt')) as HTMLButtonElement[];
 
     for (let i = 0; i < diffBtns.length; i++) {
       diffBtns[i].addEventListener('click', (e) => {
         e.stopPropagation();
         const mode = (diffBtns[i].dataset.diff || 'normal') as DifficultyMode;
         this.settings.difficulty = mode;
+        saveGameSettings(this.settings);
+        this.syncLabels();
+        this.onSettingsChanged({ ...this.settings });
+      });
+    }
+
+    for (let i = 0; i < gfxBtns.length; i++) {
+      gfxBtns[i].addEventListener('click', (e) => {
+        e.stopPropagation();
+        const q = (gfxBtns[i].dataset.gfx || 'ultra') as GraphicsQuality;
+        this.settings.graphicsQuality = q;
         saveGameSettings(this.settings);
         this.syncLabels();
         this.onSettingsChanged({ ...this.settings });
@@ -336,6 +365,17 @@ export class GameOverlays {
       el.style.borderColor = active ? accent : 'rgba(124,141,168,0.45)';
       el.style.color = active ? accent : '#9BB0CE';
       el.style.background = active ? (d === 'easy' ? 'rgba(34,255,154,0.16)' : d === 'hard' ? 'rgba(255,40,72,0.18)' : 'rgba(0,240,255,0.16)') : 'rgba(16,26,44,0.85)';
+    });
+
+    const gfxBtns = this.pauseRoot.querySelectorAll('.gfx-opt');
+    gfxBtns.forEach((btn) => {
+      const el = btn as HTMLElement;
+      const g = el.dataset.gfx as GraphicsQuality;
+      const active = g === this.settings.graphicsQuality;
+      const accent = g === 'ultra' ? '#E6FF00' : g === 'high' ? '#00F0FF' : '#9BB0CE';
+      el.style.borderColor = active ? accent : 'rgba(124,141,168,0.45)';
+      el.style.color = active ? accent : '#9BB0CE';
+      el.style.background = active ? (g === 'ultra' ? 'rgba(230,255,0,0.16)' : g === 'high' ? 'rgba(0,240,255,0.16)' : 'rgba(124,141,168,0.20)') : 'rgba(16,26,44,0.85)';
     });
   }
 
