@@ -163,7 +163,8 @@ export class MultiplayerOverlay {
             <div style="display:flex;align-items:center;gap:12px;">
               <span style="font-family:var(--font-mono);font-size:11px;color:#9BB0CE;">ROOM CODE:</span>
               <span id="mp-room-code" style="font-family:var(--font-mono);font-size:22px;font-weight:700;color:#E6FF00;letter-spacing:0.24em;">-----</span>
-              <button id="mp-copy-code-btn" class="chamfer" style="padding:4px 10px;border:1px solid #00F0FF;background:rgba(0,240,255,0.14);color:#00F0FF;font-family:var(--font-mono);font-size:11px;cursor:pointer;">COPY</button>
+              <button id="mp-copy-code-btn" class="chamfer" style="padding:4px 10px;border:1px solid #00F0FF;background:rgba(0,240,255,0.14);color:#00F0FF;font-family:var(--font-mono);font-size:11px;cursor:pointer;">COPY CODE</button>
+              <button id="mp-copy-link-btn" class="chamfer" style="padding:4px 10px;border:1px solid #22FF9A;background:rgba(34,255,154,0.14);color:#9EFFD4;font-family:var(--font-mono);font-size:11px;cursor:pointer;">COPY INVITE LINK</button>
             </div>
             <div style="display:flex;align-items:center;gap:10px;font-family:var(--font-mono);font-size:11px;">
               <select id="mp-host-mode" style="padding:5px 8px;background:#08101D;border:1px solid rgba(0,240,255,0.45);color:#E8F1FF;font-family:var(--font-mono);font-size:11px;">
@@ -185,6 +186,15 @@ export class MultiplayerOverlay {
             <button id="mp-return-btn" class="chamfer" style="display:none;padding:10px 16px;border:1px solid #00F0FF;background:rgba(0,240,255,0.14);color:#00F0FF;font-family:var(--font-head);font-weight:700;cursor:pointer;">RESET TO LOBBY</button>
             <button id="mp-ready-btn" class="chamfer" style="padding:10px 18px;border:1px solid #E6FF00;background:rgba(230,255,0,0.18);color:#E6FF00;font-family:var(--font-head);font-weight:700;cursor:pointer;">READY UP</button>
             <button id="mp-start-btn" class="chamfer" style="padding:10px 22px;border:1px solid #22FF9A;background:rgba(34,255,154,0.22);color:#9EFFD4;font-family:var(--font-head);font-size:15px;font-weight:700;letter-spacing:0.12em;cursor:pointer;">START MATCH</button>
+          </div>
+        </div>
+
+        <!-- Vercel Cloud / Dedicated Server Endpoint Bar -->
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid rgba(124,141,168,0.25);padding-top:10px;font-family:var(--font-mono);font-size:10px;color:#8CA0BE;">
+          <span>AUTO TRANSPORT: VERCEL CLOUD (/api/room) + WEBRTC P2P • OPTIONAL DEDICATED WS:</span>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <input id="mp-ws-url-input" type="text" placeholder="wss://your-ws-server/ws-mp (optional)" style="width:230px;padding:4px 8px;background:#08101D;border:1px solid rgba(124,141,168,0.45);color:#E8F1FF;font-family:var(--font-mono);font-size:10px;" />
+            <button id="mp-ws-url-btn" class="chamfer" style="padding:4px 10px;border:1px solid rgba(0,240,255,0.5);background:rgba(0,240,255,0.12);color:#00F0FF;font-family:var(--font-mono);font-size:10px;cursor:pointer;">APPLY</button>
           </div>
         </div>
       </div>
@@ -276,6 +286,28 @@ export class MultiplayerOverlay {
       }
     });
 
+    const copyLinkBtn = this.lobbyRoot.querySelector('#mp-copy-link-btn') as HTMLButtonElement;
+    copyLinkBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const code = this.roomCodeBadgeEl.textContent || '';
+      if (code && navigator.clipboard) {
+        const shareUrl = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(code)}`;
+        void navigator.clipboard.writeText(shareUrl);
+        copyLinkBtn.textContent = 'COPIED ✓';
+        window.setTimeout(() => {
+          copyLinkBtn.textContent = 'COPY INVITE LINK';
+        }, 1600);
+      }
+    });
+
+    const wsUrlInput = this.lobbyRoot.querySelector('#mp-ws-url-input') as HTMLInputElement;
+    wsUrlInput.value = this.client.getCustomWsUrl();
+    this.lobbyRoot.querySelector('#mp-ws-url-btn')!.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.clearError();
+      this.client.setCustomWsUrl(wsUrlInput.value);
+    });
+
     this.hostModeSelectEl.addEventListener('change', () => {
       this.client.updateRoomSettings({ mode: this.hostModeSelectEl.value as RoomMode });
     });
@@ -346,11 +378,24 @@ export class MultiplayerOverlay {
     this.errorBoxEl.style.display = 'none';
   }
 
+  public prefillJoinCode(code: string): void {
+    this.codeInputEl.value = code.trim().toUpperCase().slice(0, 6);
+  }
+
   public updateTransportStatus(transport: TransportKind, pingMs: number): void {
     if (transport === 'websocket') {
       this.statusBadgeEl.textContent = `WS LIVE • ${pingMs || 1}ms`;
       this.statusBadgeEl.style.color = '#22FF9A';
       this.statusBadgeEl.style.borderColor = '#22FF9A';
+    } else if (transport === 'cloud-p2p') {
+      this.statusBadgeEl.textContent = `VERCEL P2P • ${pingMs || 1}ms`;
+      this.statusBadgeEl.style.color = '#22FF9A';
+      this.statusBadgeEl.style.borderColor = '#22FF9A';
+    } else if (transport === 'cloud-relay') {
+      const storeTag = this.client.cloudStorage === 'redis-kv' ? 'KV' : 'CLOUD';
+      this.statusBadgeEl.textContent = `VERCEL ${storeTag} • ${pingMs || 1}ms`;
+      this.statusBadgeEl.style.color = '#00F0FF';
+      this.statusBadgeEl.style.borderColor = '#00F0FF';
     } else if (transport === 'broadcast') {
       this.statusBadgeEl.textContent = 'TAB RELAY • 1ms';
       this.statusBadgeEl.style.color = '#E6FF00';

@@ -146,6 +146,7 @@ Synthwave bed that gains layers with speed; whoosh scaled by speed; distinct sla
     - **`MP1` // HYPERION SKY-SPIRE** (Neon Boulevard twin-viaduct megacity skyline)
     - **`MP2` // INFERNO BASALT LABYRINTH** (Zero-building volcanic basalt canyon gorge & updraft vents)
     - **`MP3` // OMEGA CRUCIBLE SANCTUARY** (Crimson Torii Shrine + 4-pylon Omega Warden Boss Arena)
-- **Custom Room Multiplayer (`server/roomHub.mjs`, `/ws-mp`, `MultiplayerClient`, `RemoteRunnerRenderer`)**:
-  - Zero-dependency RFC 6455 WebSocket Room Hub attached onto Vite (`/ws-mp`) + standalone `npm run server`, with automatic `BroadcastChannel` local multi-tab relay fallback.
+- **Custom Room Multiplayer (`server/roomHub.mjs`, `api/room.mjs`, `MultiplayerClient`, `RemoteRunnerRenderer`)**:
+  - **Local / Dedicated WS**: Zero-dependency RFC 6455 WebSocket Room Hub attached onto Vite (`/ws-mp`) + standalone `npm run server` (also configurable via `VITE_MP_WS_URL` or UI URL override).
+  - **Vercel Serverless + WebRTC Cloud**: Built-in `/api/room` Vercel Serverless Function (`api/room.mjs`, supporting optional `KV_REST_API_URL` / `UPSTASH_REDIS_REST_URL` persistence across regions + warm memory fallback) paired with browser-to-browser **WebRTC P2P DataChannel Mesh** and automatic HTTPS state relay fallback, plus shareable `?room=CODE` invite URLs.
   - Supports **Create Room** (5-char room code), **Join by Code**, **Per-Player Independent Map Selection** (every runner can pick their own map in the lobby or race/co-op on the same Mega-Map), **Race / Co-op (switch pads + Boss HP sync) / Duel (PvP damage)** modes, articulated remote runner IK + tracers, and automatic host migration.

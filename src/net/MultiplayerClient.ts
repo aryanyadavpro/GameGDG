@@ -8,7 +8,13 @@ import {
   RoomSnapshot
 } from './Protocol';
 
-export type TransportKind = 'disconnected' | 'connecting' | 'websocket' | 'broadcast';
+export type TransportKind =
+  | 'disconnected'
+  | 'connecting'
+  | 'websocket'
+  | 'cloud-p2p'
+  | 'cloud-relay'
+  | 'broadcast';
 
 export interface LocalSyncPayload {
   x: number;
@@ -36,18 +42,27 @@ export interface LocalSyncPayload {
   shotEndZ: number;
 }
 
+interface RtcPeerSlot {
+  pc: RTCPeerConnection;
+  dc: RTCDataChannel | null;
+  open: boolean;
+}
+
 const TRIM_PALETTE = [0x00f0ff, 0xff2e88, 0xe6ff00, 0x22ff9a, 0xff8820, 0xb86bff];
 const ROOM_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const WS_STORAGE_KEY = 'ghostloop_custom_ws_url';
 
 /**
- * Custom Room Multiplayer Client:
- * - Connects automatically to Vite / Node WebSocket Room Hub (`/ws-mp`).
- * - Falls back seamlessly to local `BroadcastChannel` multi-tab relay if no WS endpoint is reachable.
+ * Unified Multi-Transport Multiplayer Client:
+ * 1. Dedicated WebSocket (`/ws-mp` locally on Vite dev/server, or `VITE_MP_WS_URL` / custom URL).
+ * 2. Vercel Cloud Hybrid (`/api/room` Serverless Room Hub + WebRTC P2P DataChannel Mesh + HTTPS relay).
+ * 3. Same-origin `BroadcastChannel` local multi-tab fallback when running offline.
  */
 export class MultiplayerClient {
   public selfId = '';
   public room: RoomSnapshot | null = null;
   public transport: TransportKind = 'disconnected';
+  public cloudStorage: 'unknown' | 'memory' | 'redis-kv' = 'unknown';
   public pingMs = 0;
 
   private ws: WebSocket | null = null;
@@ -55,8 +70,17 @@ export class MultiplayerClient {
   private localPeerId = `loc_${Math.random().toString(36).slice(2, 8)}`;
   private pingTimer: number | null = null;
   private connectTimeout: number | null = null;
+  private cloudPollTimer: number | null = null;
+  private cloudInFlight = false;
   private lastSyncSentMs = 0;
   private localRooms = new Map<string, RoomSnapshot>();
+
+  private customWsUrl = '';
+  private cloudLatestState: LocalSyncPayload | null = null;
+  private pendingSignalsOut: { toId: string; kind: string; payload: unknown }[] = [];
+  private pendingPvpOut: { targetId: string; dmg: number; weapon: HeroClass; slashStyle: number }[] = [];
+  private pendingBossHitOut: { mapId: string; bossId: string; hp: number; maxHp: number } | null = null;
+  private readonly rtcPeers = new Map<string, RtcPeerSlot>();
 
   public onRoomChanged?: (room: RoomSnapshot | null) => void;
   public onMatchStart?: (room: RoomSnapshot) => void;
@@ -66,26 +90,73 @@ export class MultiplayerClient {
   public onError?: (msg: string) => void;
   public onStatusChanged?: (transport: TransportKind, pingMs: number) => void;
 
+  constructor() {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        this.customWsUrl = (localStorage.getItem(WS_STORAGE_KEY) || '').trim();
+      }
+    } catch {
+      this.customWsUrl = '';
+    }
+  }
+
+  public getCustomWsUrl(): string {
+    return this.customWsUrl;
+  }
+
+  public setCustomWsUrl(url: string): void {
+    this.customWsUrl = url.trim();
+    try {
+      if (typeof localStorage !== 'undefined') {
+        if (this.customWsUrl) localStorage.setItem(WS_STORAGE_KEY, this.customWsUrl);
+        else localStorage.removeItem(WS_STORAGE_KEY);
+      }
+    } catch {
+      // ignore
+    }
+    this.disconnect();
+    this.connect(this.customWsUrl || undefined);
+  }
+
+  private resolveWsUrl(explicitUrl?: string): string {
+    if (explicitUrl) return explicitUrl;
+    if (this.customWsUrl) return this.customWsUrl;
+    const envUrl = ((import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_MP_WS_URL || '').trim();
+    if (envUrl) return envUrl;
+    if (typeof location !== 'undefined') {
+      const h = location.hostname;
+      if (h === 'localhost' || h === '127.0.0.1' || h === '[::1]') {
+        const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        return `${proto}//${location.host}/ws-mp`;
+      }
+    }
+    return '';
+  }
+
   public connect(explicitUrl?: string): void {
-    if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
+    if (
+      this.ws &&
+      (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)
+    ) {
       return;
     }
+    if (this.transport === 'cloud-relay' || this.transport === 'cloud-p2p') {
+      return;
+    }
+
     this.clearTimers();
     this.transport = 'connecting';
     this.onStatusChanged?.(this.transport, this.pingMs);
 
-    const proto = typeof location !== 'undefined' && location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const host = typeof location !== 'undefined' ? location.host : '127.0.0.1:3000';
-    const url = explicitUrl || `${proto}//${host}/ws-mp`;
-
-    if (typeof WebSocket === 'undefined') {
-      this.enableBroadcastFallback();
+    const wsUrl = this.resolveWsUrl(explicitUrl);
+    if (!wsUrl || typeof WebSocket === 'undefined') {
+      void this.probeCloudOrFallback();
       return;
     }
 
     let opened = false;
     try {
-      const sock = new WebSocket(url);
+      const sock = new WebSocket(wsUrl);
       this.ws = sock;
 
       this.connectTimeout = window.setTimeout(() => {
@@ -96,9 +167,9 @@ export class MultiplayerClient {
             // ignore
           }
           this.ws = null;
-          this.enableBroadcastFallback();
+          void this.probeCloudOrFallback();
         }
-      }, 1500);
+      }, 1100);
 
       sock.onopen = () => {
         opened = true;
@@ -129,7 +200,7 @@ export class MultiplayerClient {
           this.ws = null;
         }
         if (!opened) {
-          this.enableBroadcastFallback();
+          void this.probeCloudOrFallback();
         } else {
           this.transport = 'disconnected';
           this.onStatusChanged?.(this.transport, this.pingMs);
@@ -146,12 +217,47 @@ export class MultiplayerClient {
         }
       };
     } catch {
+      void this.probeCloudOrFallback();
+    }
+  }
+
+  private async probeCloudOrFallback(): Promise<void> {
+    if (typeof fetch === 'undefined' || (typeof location !== 'undefined' && location.protocol === 'file:')) {
+      this.enableBroadcastFallback();
+      return;
+    }
+
+    try {
+      const t0 = performance.now();
+      const res = await fetch('/api/room', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'ping', t: t0 })
+      });
+      if (!res.ok) {
+        this.enableBroadcastFallback();
+        return;
+      }
+      const data = (await res.json()) as { ok?: boolean; storage?: string };
+      if (!data?.ok) {
+        this.enableBroadcastFallback();
+        return;
+      }
+      this.pingMs = Math.max(1, Math.round(performance.now() - t0));
+      this.cloudStorage = data.storage === 'redis-kv' ? 'redis-kv' : 'memory';
+      this.transport = 'cloud-relay';
+      if (!this.selfId) {
+        this.selfId = this.localPeerId;
+      }
+      this.onStatusChanged?.(this.transport, this.pingMs);
+    } catch {
       this.enableBroadcastFallback();
     }
   }
 
   public disconnect(): void {
     this.clearTimers();
+    this.closeAllRtc();
     if (this.ws) {
       try {
         this.ws.close();
@@ -179,6 +285,14 @@ export class MultiplayerClient {
       clearTimeout(this.connectTimeout);
       this.connectTimeout = null;
     }
+    if (this.cloudPollTimer !== null) {
+      clearTimeout(this.cloudPollTimer);
+      this.cloudPollTimer = null;
+    }
+  }
+
+  private isCloudMode(): boolean {
+    return this.transport === 'cloud-relay' || this.transport === 'cloud-p2p';
   }
 
   private enableBroadcastFallback(): void {
@@ -190,7 +304,7 @@ export class MultiplayerClient {
     }
     if (typeof BroadcastChannel === 'undefined') {
       this.transport = 'disconnected';
-      this.onError?.('WebSocket unavailable and BroadcastChannel unsupported.');
+      this.onError?.('Multiplayer endpoint unreachable and BroadcastChannel unsupported.');
       return;
     }
     this.selfId = this.localPeerId;
@@ -219,25 +333,59 @@ export class MultiplayerClient {
     allowIndependentMaps: boolean;
   }): void {
     this.connect();
+    if (this.isCloudMode()) {
+      void this.cloudPost({ action: 'create', peerId: this.selfId, ...opts, maxPlayers: 6 });
+      return;
+    }
     window.setTimeout(() => {
-      this.sendRaw({ type: 'CREATE_ROOM', ...opts, maxPlayers: 6 });
-    }, this.transport === 'websocket' || this.transport === 'broadcast' ? 0 : 120);
+      if (this.isCloudMode()) {
+        void this.cloudPost({ action: 'create', peerId: this.selfId, ...opts, maxPlayers: 6 });
+      } else {
+        this.sendRaw({ type: 'CREATE_ROOM', ...opts, maxPlayers: 6 });
+      }
+    }, this.transport === 'websocket' || this.transport === 'broadcast' ? 0 : 250);
   }
 
   public joinRoom(opts: { code: string; name: string; heroClass: HeroClass; mapId: string }): void {
     this.connect();
+    if (this.isCloudMode()) {
+      void this.cloudPost({ action: 'join', peerId: this.selfId, ...opts });
+      return;
+    }
     window.setTimeout(() => {
-      this.sendRaw({ type: 'JOIN_ROOM', ...opts });
-    }, this.transport === 'websocket' || this.transport === 'broadcast' ? 0 : 120);
+      if (this.isCloudMode()) {
+        void this.cloudPost({ action: 'join', peerId: this.selfId, ...opts });
+      } else {
+        this.sendRaw({ type: 'JOIN_ROOM', ...opts });
+      }
+    }, this.transport === 'websocket' || this.transport === 'broadcast' ? 0 : 250);
   }
 
   public leaveRoom(): void {
-    this.sendRaw({ type: 'LEAVE_ROOM' });
+    const code = this.room?.code;
+    this.closeAllRtc();
+    if (this.cloudPollTimer !== null) {
+      clearTimeout(this.cloudPollTimer);
+      this.cloudPollTimer = null;
+    }
+    if (this.isCloudMode() && code) {
+      void fetch('/api/room', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'leave', code, peerId: this.selfId })
+      }).catch(() => {});
+    } else {
+      this.sendRaw({ type: 'LEAVE_ROOM' });
+    }
     this.room = null;
     this.onRoomChanged?.(null);
   }
 
   public updatePlayer(opts: { name?: string; heroClass?: HeroClass; mapId?: string; ready?: boolean }): void {
+    if (this.isCloudMode() && this.room) {
+      void this.cloudPost({ action: 'player_update', code: this.room.code, peerId: this.selfId, ...opts });
+      return;
+    }
     this.sendRaw({ type: 'PLAYER_UPDATE', ...opts });
   }
 
@@ -247,14 +395,26 @@ export class MultiplayerClient {
     allowIndependentMaps?: boolean;
     applyMapToAll?: boolean;
   }): void {
+    if (this.isCloudMode() && this.room) {
+      void this.cloudPost({ action: 'room_settings', code: this.room.code, peerId: this.selfId, ...opts });
+      return;
+    }
     this.sendRaw({ type: 'UPDATE_ROOM_SETTINGS', ...opts });
   }
 
   public startMatch(): void {
+    if (this.isCloudMode() && this.room) {
+      void this.cloudPost({ action: 'start_match', code: this.room.code, peerId: this.selfId });
+      return;
+    }
     this.sendRaw({ type: 'START_MATCH' });
   }
 
   public returnToLobby(): void {
+    if (this.isCloudMode() && this.room) {
+      void this.cloudPost({ action: 'return_to_lobby', code: this.room.code, peerId: this.selfId });
+      return;
+    }
     this.sendRaw({ type: 'RETURN_TO_LOBBY' });
   }
 
@@ -265,22 +425,365 @@ export class MultiplayerClient {
       return;
     }
     this.lastSyncSentMs = now;
+
+    if (this.isCloudMode()) {
+      this.cloudLatestState = pkt;
+      const me = this.room.players.find((p) => p.id === this.selfId);
+      this.broadcastRtc({
+        type: 'REMOTE_STATE',
+        id: this.selfId,
+        name: me?.name || 'RUNNER',
+        trimHex: me?.trimHex || TRIM_PALETTE[0],
+        t: Date.now(),
+        ...pkt
+      });
+      return;
+    }
+
     this.sendRaw({ type: 'STATE_SYNC', ...pkt });
   }
 
   public sendPvpHit(targetId: string, dmg: number, weapon: HeroClass, slashStyle: number): void {
     if (!this.room || this.room.mode !== 'duel') return;
+    if (this.isCloudMode()) {
+      const slot = this.rtcPeers.get(targetId);
+      const me = this.room.players.find((p) => p.id === this.selfId);
+      if (slot?.open && slot.dc) {
+        slot.dc.send(
+          JSON.stringify({
+            type: 'PVP_DAMAGE',
+            attackerId: this.selfId,
+            attackerName: me?.name || 'RIVAL',
+            dmg,
+            weapon,
+            slashStyle
+          })
+        );
+      } else {
+        this.pendingPvpOut.push({ targetId, dmg, weapon, slashStyle });
+      }
+      return;
+    }
     this.sendRaw({ type: 'PVP_HIT', targetId, dmg, weapon, slashStyle });
   }
 
   public sendBossHit(mapId: string, bossId: string, hp: number, maxHp: number): void {
     if (!this.room || this.room.mode !== 'coop') return;
+    if (this.isCloudMode()) {
+      const sentRtc = this.broadcastRtc({
+        type: 'BOSS_SYNC',
+        fromId: this.selfId,
+        mapId,
+        bossId,
+        hp,
+        maxHp
+      });
+      if (!sentRtc) {
+        this.pendingBossHitOut = { mapId, bossId, hp, maxHp };
+      }
+      return;
+    }
     this.sendRaw({ type: 'BOSS_HIT', mapId, bossId, hp, maxHp });
   }
 
   public sendFinished(time: number, kills: number, deaths: number, mapId: string): void {
     if (!this.room) return;
+    if (this.isCloudMode()) {
+      void this.cloudPost({
+        action: 'finish',
+        code: this.room.code,
+        peerId: this.selfId,
+        time,
+        kills,
+        deaths,
+        mapId
+      });
+      return;
+    }
     this.sendRaw({ type: 'PLAYER_FINISHED', time, kills, deaths, mapId });
+  }
+
+  // ---- Vercel Cloud (/api/room) + WebRTC P2P Mesh ----
+  private async cloudPost(body: Record<string, unknown>): Promise<void> {
+    try {
+      const t0 = performance.now();
+      const res = await fetch('/api/room', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+        selfId?: string;
+        room?: RoomSnapshot | null;
+        storage?: string;
+      };
+      this.pingMs = Math.max(1, Math.round(performance.now() - t0));
+      if (data.storage) {
+        this.cloudStorage = data.storage === 'redis-kv' ? 'redis-kv' : 'memory';
+      }
+      if (!res.ok || data.error) {
+        this.onError?.(data.error || `Server error (${res.status})`);
+        return;
+      }
+      if (data.selfId) this.selfId = data.selfId;
+
+      const prevState = this.room?.state;
+      this.room = data.room ?? null;
+      this.onRoomChanged?.(this.room);
+      this.onStatusChanged?.(this.transport, this.pingMs);
+
+      if (this.room) {
+        if (prevState !== 'playing' && this.room.state === 'playing') {
+          this.onMatchStart?.(this.room);
+        } else if (body.action === 'join' && this.room.state === 'playing') {
+          this.onMatchStart?.(this.room);
+        }
+        this.reconcileRtcMesh(this.room);
+        this.scheduleCloudPoll();
+      }
+    } catch {
+      this.onError?.('Network connection lost.');
+    }
+  }
+
+  private scheduleCloudPoll(): void {
+    if (this.cloudPollTimer !== null) {
+      clearTimeout(this.cloudPollTimer);
+      this.cloudPollTimer = null;
+    }
+    if (!this.room || !this.isCloudMode()) return;
+
+    const allPeersP2p =
+      this.room.players.length > 1 &&
+      this.room.players.every((p) => p.id === this.selfId || this.rtcPeers.get(p.id)?.open === true);
+    const delayMs =
+      this.room.state === 'playing'
+        ? allPeersP2p
+          ? 600
+          : 105
+        : 650;
+
+    this.cloudPollTimer = window.setTimeout(() => {
+      void this.runCloudSyncTick();
+    }, delayMs);
+  }
+
+  private async runCloudSyncTick(): Promise<void> {
+    if (!this.room || !this.isCloudMode() || this.cloudInFlight) {
+      this.scheduleCloudPoll();
+      return;
+    }
+    this.cloudInFlight = true;
+    const signals = this.pendingSignalsOut.splice(0);
+    const pvps = this.pendingPvpOut.splice(0);
+    const bossHit = this.pendingBossHitOut;
+    this.pendingBossHitOut = null;
+
+    try {
+      const t0 = performance.now();
+      const res = await fetch('/api/room', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'sync',
+          code: this.room.code,
+          peerId: this.selfId,
+          state: this.cloudLatestState,
+          signalsOut: signals,
+          pvpHitsOut: pvps,
+          bossHit
+        })
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          room?: RoomSnapshot | null;
+          remoteStates?: RemoteStatePacket[];
+          signalsForMe?: { fromId: string; kind: string; payload: unknown }[];
+          pvpHitsForMe?: PvpDamagePacket[];
+          bossSync?: BossSyncPacket | null;
+        };
+        this.pingMs = Math.max(1, Math.round(performance.now() - t0));
+
+        const prevState = this.room?.state;
+        if (data.room) {
+          this.room = data.room;
+          this.onRoomChanged?.(this.room);
+          if (prevState !== 'playing' && this.room.state === 'playing') {
+            this.onMatchStart?.(this.room);
+          }
+          this.reconcileRtcMesh(this.room);
+        }
+
+        if (Array.isArray(data.signalsForMe)) {
+          for (const sig of data.signalsForMe) {
+            void this.handleIncomingRtcSignal(sig.fromId, sig.kind, sig.payload);
+          }
+        }
+        if (Array.isArray(data.remoteStates)) {
+          for (const st of data.remoteStates) {
+            if (!this.rtcPeers.get(st.id)?.open) {
+              this.onRemoteState?.(st);
+            }
+          }
+        }
+        if (Array.isArray(data.pvpHitsForMe)) {
+          for (const h of data.pvpHitsForMe) {
+            this.onPvpDamage?.(h);
+          }
+        }
+        if (data.bossSync && data.bossSync.fromId !== this.selfId) {
+          this.onBossSync?.(data.bossSync);
+        }
+      }
+    } catch {
+      // Transient fetch error; next tick recovers
+    } finally {
+      this.cloudInFlight = false;
+      this.scheduleCloudPoll();
+    }
+  }
+
+  private reconcileRtcMesh(room: RoomSnapshot): void {
+    if (typeof RTCPeerConnection === 'undefined') return;
+    const validIds = new Set(room.players.map((p) => p.id));
+
+    for (const [id, slot] of this.rtcPeers.entries()) {
+      if (!validIds.has(id)) {
+        try {
+          slot.dc?.close();
+          slot.pc.close();
+        } catch {
+          // ignore
+        }
+        this.rtcPeers.delete(id);
+      }
+    }
+
+    for (const p of room.players) {
+      if (p.id === this.selfId || this.rtcPeers.has(p.id)) continue;
+      if (this.selfId < p.id) {
+        void this.createRtcOfferer(p.id);
+      }
+    }
+    this.refreshCloudTransportStatus();
+  }
+
+  private createPeerConnection(peerId: string): RtcPeerSlot {
+    const pc = new RTCPeerConnection({
+      iceServers: [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' }
+      ]
+    });
+    const slot: RtcPeerSlot = { pc, dc: null, open: false };
+    this.rtcPeers.set(peerId, slot);
+
+    pc.onicecandidate = (ev) => {
+      if (ev.candidate) {
+        this.pendingSignalsOut.push({ toId: peerId, kind: 'ice', payload: ev.candidate.toJSON() });
+      }
+    };
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+        slot.open = false;
+        this.rtcPeers.delete(peerId);
+        this.refreshCloudTransportStatus();
+      }
+    };
+    return slot;
+  }
+
+  private attachDataChannel(slot: RtcPeerSlot, dc: RTCDataChannel): void {
+    slot.dc = dc;
+    dc.onopen = () => {
+      slot.open = true;
+      this.refreshCloudTransportStatus();
+    };
+    dc.onclose = () => {
+      slot.open = false;
+      this.refreshCloudTransportStatus();
+    };
+    dc.onmessage = (ev) => {
+      this.handleServerMessage(String(ev.data || ''));
+    };
+  }
+
+  private async createRtcOfferer(peerId: string): Promise<void> {
+    try {
+      const slot = this.createPeerConnection(peerId);
+      const dc = slot.pc.createDataChannel('ghostloop', { ordered: false, maxRetransmits: 0 });
+      this.attachDataChannel(slot, dc);
+      const offer = await slot.pc.createOffer();
+      await slot.pc.setLocalDescription(offer);
+      this.pendingSignalsOut.push({ toId: peerId, kind: 'offer', payload: slot.pc.localDescription });
+    } catch {
+      this.rtcPeers.delete(peerId);
+    }
+  }
+
+  private async handleIncomingRtcSignal(fromId: string, kind: string, payload: unknown): Promise<void> {
+    if (typeof RTCPeerConnection === 'undefined') return;
+    try {
+      let slot = this.rtcPeers.get(fromId);
+      if (kind === 'offer') {
+        if (!slot) {
+          slot = this.createPeerConnection(fromId);
+          slot.pc.ondatachannel = (ev) => {
+            if (slot) this.attachDataChannel(slot, ev.channel);
+          };
+        }
+        await slot.pc.setRemoteDescription(new RTCSessionDescription(payload as RTCSessionDescriptionInit));
+        const answer = await slot.pc.createAnswer();
+        await slot.pc.setLocalDescription(answer);
+        this.pendingSignalsOut.push({ toId: fromId, kind: 'answer', payload: slot.pc.localDescription });
+      } else if (kind === 'answer' && slot) {
+        await slot.pc.setRemoteDescription(new RTCSessionDescription(payload as RTCSessionDescriptionInit));
+      } else if (kind === 'ice' && slot && payload) {
+        await slot.pc.addIceCandidate(new RTCIceCandidate(payload as RTCIceCandidateInit));
+      }
+    } catch {
+      // Ignore transient negotiation glitches
+    }
+  }
+
+  private broadcastRtc(msg: Record<string, unknown>): boolean {
+    let anySent = false;
+    const raw = JSON.stringify(msg);
+    for (const slot of this.rtcPeers.values()) {
+      if (slot.open && slot.dc && slot.dc.readyState === 'open') {
+        try {
+          slot.dc.send(raw);
+          anySent = true;
+        } catch {
+          // ignore
+        }
+      }
+    }
+    return anySent;
+  }
+
+  private refreshCloudTransportStatus(): void {
+    if (!this.isCloudMode()) return;
+    const hasOpenP2p = [...this.rtcPeers.values()].some((s) => s.open);
+    const next: TransportKind = hasOpenP2p ? 'cloud-p2p' : 'cloud-relay';
+    if (this.transport !== next) {
+      this.transport = next;
+      this.onStatusChanged?.(this.transport, this.pingMs);
+    }
+  }
+
+  private closeAllRtc(): void {
+    for (const slot of this.rtcPeers.values()) {
+      try {
+        slot.dc?.close();
+        slot.pc.close();
+      } catch {
+        // ignore
+      }
+    }
+    this.rtcPeers.clear();
   }
 
   private handleServerMessage(raw: string): void {
@@ -342,7 +845,7 @@ export class MultiplayerClient {
     }
   }
 
-  // ---- Same-Origin Multi-Tab BroadcastChannel Fallback (when static preview has no WS) ----
+  // ---- Offline Same-Origin Multi-Tab Fallback ----
   private handleLocalBroadcastSend(payload: Record<string, unknown>): void {
     const type = String(payload.type || '');
     if (type === 'CREATE_ROOM') {

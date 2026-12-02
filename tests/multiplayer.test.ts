@@ -9,6 +9,8 @@ import { MP_LEVELS } from '../src/levels/multiplayerLevels';
 import { buildLevelById } from '../src/levels/levels';
 // @ts-expect-error ESM JS room hub module
 import { createStandaloneRoomServer, connectRoomWsTestClient } from '../server/roomHub.mjs';
+// @ts-expect-error ESM JS Vercel serverless room handler
+import vercelRoomHandler from '../api/room.mjs';
 
 function mockCanvasEnvironment(): void {
   const grad = { addColorStop: () => {} };
@@ -326,5 +328,97 @@ describe('Playable Gunner Hero, Limited Range/Ammo, Mega-Maps & Custom Room Mult
     } finally {
       await srv.close();
     }
+  });
+
+  it('supports Vercel /api/room serverless handler for Create, Join, Independent Maps, WebRTC Signaling, PvP & Host Migration', async () => {
+    const callApi = async (body: Record<string, unknown>) => {
+      let statusCode = 200;
+      let rawJson = '';
+      const req = { method: 'POST', body };
+      const res = {
+        setHeader: () => {},
+        set statusCode(code: number) {
+          statusCode = code;
+        },
+        get statusCode() {
+          return statusCode;
+        },
+        end: (s: string) => {
+          rawJson = s;
+        }
+      };
+      await vercelRoomHandler(req, res);
+      return { status: statusCode, data: JSON.parse(rawJson || '{}') as Record<string, unknown> };
+    };
+
+    const pingRes = await callApi({ action: 'ping', t: 99 });
+    expect(pingRes.status).toBe(200);
+    expect(pingRes.data.ok).toBe(true);
+
+    // 1. Host creates room choosing MP1 + Blade in Duel mode
+    const created = await callApi({
+      action: 'create',
+      name: 'HOST1',
+      heroClass: 'blade',
+      mapId: 'MP1',
+      mode: 'duel',
+      allowIndependentMaps: true
+    });
+    expect(created.status).toBe(200);
+    const hostId = String(created.data.selfId);
+    const createdRoom = created.data.room as { code: string; hostId: string; players: Array<{ mapId: string; heroClass: string }> };
+    expect(createdRoom.code).toHaveLength(5);
+
+    // 2. Guest joins by room code choosing MP3 + Gunner independently
+    const joined = await callApi({
+      action: 'join',
+      code: createdRoom.code,
+      name: 'GUEST2',
+      heroClass: 'gunner',
+      mapId: 'MP3'
+    });
+    expect(joined.status).toBe(200);
+    const guestId = String(joined.data.selfId);
+    const joinedRoom = joined.data.room as { players: Array<{ mapId: string; heroClass: string }> };
+    expect(joinedRoom.players).toHaveLength(2);
+    expect(joinedRoom.players[0].mapId).toBe('MP1');
+    expect(joinedRoom.players[1].mapId).toBe('MP3');
+    expect(joinedRoom.players[1].heroClass).toBe('gunner');
+
+    // 3. Start match & sync state + WebRTC signaling + Duel PvP queued delivery
+    const started = await callApi({ action: 'start_match', code: createdRoom.code, peerId: hostId });
+    expect((started.data.room as { state: string }).state).toBe('playing');
+
+    await callApi({
+      action: 'sync',
+      code: createdRoom.code,
+      peerId: hostId,
+      state: { x: 1.5, y: 2.0, z: -14.0, vx: 0, vy: 0, vz: -9, yaw: 0, pitch: 0, pState: 'GROUNDED', sector: 1, hp: 150, kills: 3, deaths: 0, heroClass: 'blade', mapId: 'MP1' },
+      signalsOut: [{ toId: guestId, kind: 'offer', payload: { sdp: 'mock-sdp' } }],
+      pvpHitsOut: [{ targetId: guestId, dmg: 55, weapon: 'blade', slashStyle: 2 }]
+    });
+
+    const guestSync = await callApi({
+      action: 'sync',
+      code: createdRoom.code,
+      peerId: guestId,
+      state: { x: -2.0, y: 0.1, z: -8.0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, pState: 'GROUNDED', sector: 0, hp: 150, kills: 1, deaths: 0, heroClass: 'gunner', mapId: 'MP3' }
+    });
+    const remoteStates = guestSync.data.remoteStates as Array<{ id: string; kills: number; mapId: string }>;
+    const signalsForMe = guestSync.data.signalsForMe as Array<{ fromId: string; kind: string }>;
+    const pvpHitsForMe = guestSync.data.pvpHitsForMe as Array<{ attackerId: string; dmg: number }>;
+    expect(remoteStates).toHaveLength(1);
+    expect(remoteStates[0].id).toBe(hostId);
+    expect(remoteStates[0].kills).toBe(3);
+    expect(signalsForMe).toHaveLength(1);
+    expect(signalsForMe[0].kind).toBe('offer');
+    expect(pvpHitsForMe).toHaveLength(1);
+    expect(pvpHitsForMe[0].dmg).toBe(55);
+
+    // 4. Host leaves -> Guest promoted to hostId
+    const left = await callApi({ action: 'leave', code: createdRoom.code, peerId: hostId });
+    const afterLeave = left.data.room as { hostId: string; players: Array<{ id: string }> };
+    expect(afterLeave.hostId).toBe(guestId);
+    expect(afterLeave.players).toHaveLength(1);
   });
 });

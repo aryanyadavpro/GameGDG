@@ -691,6 +691,14 @@ function main() {
     mpOverlay.showLobby();
   });
 
+  // Auto-open Custom Room Join UI when visiting a shared Vercel ?room=CODE invite URL
+  const inviteRoomParam = new URLSearchParams(window.location.search).get('room');
+  if (inviteRoomParam && inviteRoomParam.trim().length >= 4) {
+    clickOverlay.style.display = 'none';
+    mpOverlay.prefillJoinCode(inviteRoomParam);
+    mpOverlay.showLobby();
+  }
+
   unlockBtn.addEventListener('click', (ev) => {
     ev.stopPropagation();
     progress.unlockedAll = true;
