@@ -24,6 +24,8 @@ export class MultiplayerOverlay {
 
   private statusBadgeEl!: HTMLElement;
   private errorBoxEl!: HTMLElement;
+  private inProgressModalEl!: HTMLElement;
+  private inProgressMsgEl!: HTMLElement;
   private entryPanelEl!: HTMLElement;
   private roomPanelEl!: HTMLElement;
   private roomCodeBadgeEl!: HTMLElement;
@@ -45,6 +47,7 @@ export class MultiplayerOverlay {
   private localMapId = 'MP1';
   private createMode: RoomMode = 'race';
   private createIndependent = true;
+  private pendingJoinCode = '';
 
   constructor(
     client: MultiplayerClient,
@@ -78,9 +81,10 @@ export class MultiplayerOverlay {
   private renderMapOptions(selectedId: string): string {
     return this.levels
       .map((lvl) => {
-        const tag = lvl.id.startsWith('MP') ? '[MEGA-MAP]' : '[CAMPAIGN]';
+        const tag = lvl.id.startsWith('MP') ? 'MEGA' : 'SOLO';
+        const shortName = lvl.name.replace(/^MP\d+\s*\/\/\s*|\d+\s*\/\/\s*/, '');
         const sel = lvl.id === selectedId ? 'selected' : '';
-        return `<option value="${lvl.id}" ${sel}>${tag} ${lvl.name}</option>`;
+        return `<option value="${lvl.id}" ${sel}>[${tag}] ${lvl.id} · ${shortName}</option>`;
       })
       .join('');
   }
@@ -88,93 +92,86 @@ export class MultiplayerOverlay {
   private buildLobbyDom(): void {
     const mapOpts = this.renderMapOptions(this.localMapId);
     this.lobbyRoot.innerHTML = `
-      <div class="chamfer" style="width:min(820px,94vw);max-height:90vh;overflow-y:auto;background:rgba(8,15,28,0.98);border:1px solid #00F0FF;padding:22px 26px;display:flex;flex-direction:column;gap:14px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid rgba(0,240,255,0.25);padding-bottom:10px;">
+      <div class="chamfer" style="width:min(760px,94vw);max-height:90vh;overflow-y:auto;background:rgba(8,15,28,0.98);border:1px solid #00F0FF;padding:20px 24px;display:flex;flex-direction:column;gap:14px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid rgba(0,240,255,0.22);padding-bottom:10px;">
           <div>
-            <div style="font-family:var(--font-mono);font-size:10px;color:#00F0FF;letter-spacing:0.18em;">NEURAL LINK // CUSTOM ROOM MULTIPLAYER</div>
-            <div style="font-size:24px;font-weight:700;letter-spacing:0.10em;">SQUAD DEPLOYMENT LOBBY</div>
+            <div style="font-family:var(--font-mono);font-size:10px;color:#00F0FF;letter-spacing:0.16em;">CUSTOM ROOM MULTIPLAYER</div>
+            <div style="font-size:22px;font-weight:700;letter-spacing:0.10em;">MULTIPLAYER LOBBY</div>
           </div>
           <div style="display:flex;align-items:center;gap:10px;">
-            <span id="mp-status-badge" style="font-family:var(--font-mono);font-size:11px;padding:4px 9px;border:1px solid #00F0FF;color:#00F0FF;background:rgba(0,240,255,0.12);">OFFLINE</span>
+            <span id="mp-status-badge" style="font-family:var(--font-mono);font-size:11px;padding:4px 9px;border:1px solid #00F0FF;color:#00F0FF;background:rgba(0,240,255,0.12);">CONNECTING</span>
             <button id="mp-close-btn" class="chamfer" style="padding:7px 14px;border:1px solid #FF2E88;background:rgba(255,46,136,0.16);color:#FFD6E8;font-family:var(--font-head);font-weight:700;cursor:pointer;">BACK</button>
           </div>
         </div>
 
         <div id="mp-error-box" style="display:none;background:rgba(60,12,22,0.92);border:1px solid #FF2848;padding:8px 12px;font-family:var(--font-mono);font-size:12px;color:#FFC8D4;"></div>
 
-        <!-- Common Runner Callsign & Personal Loadout Bar -->
-        <div style="display:grid;grid-template-columns:1fr 1fr 1.4fr;gap:10px;background:rgba(12,22,38,0.85);padding:10px 12px;border:1px solid rgba(124,141,168,0.3);">
+        <!-- Step 1: Personal Setup -->
+        <div style="display:grid;grid-template-columns:1fr 1fr 1.35fr;gap:10px;background:rgba(12,22,38,0.82);padding:10px 12px;border:1px solid rgba(124,141,168,0.28);">
           <div>
-            <label style="font-family:var(--font-mono);font-size:10px;color:#9EE8FF;">RUNNER CALLSIGN</label>
+            <label style="font-family:var(--font-mono);font-size:10px;color:#9EE8FF;">YOUR NAME</label>
             <input id="mp-name-input" type="text" maxlength="16" value="GHOST-01" style="width:100%;margin-top:4px;padding:7px 9px;background:#08101D;border:1px solid rgba(0,240,255,0.45);color:#E8F1FF;font-family:var(--font-mono);font-size:12px;" />
           </div>
           <div>
-            <label style="font-family:var(--font-mono);font-size:10px;color:#E6FF00;">YOUR HERO CHARACTER</label>
+            <label style="font-family:var(--font-mono);font-size:10px;color:#E6FF00;">CHARACTER</label>
             <select id="mp-class-select" style="width:100%;margin-top:4px;padding:7px 8px;background:#08101D;border:1px solid rgba(230,255,0,0.55);color:#E6FF00;font-family:var(--font-mono);font-size:12px;font-weight:700;">
-              <option value="blade">BLADE // Cyber-Katana (6 Combos + Parry)</option>
-              <option value="gunner">GUNNER // Rail-Carbine (28m + Find Ammo)</option>
+              <option value="blade">BLADE · Katana</option>
+              <option value="gunner">GUNNER · 28m Gun</option>
             </select>
           </div>
           <div>
-            <label style="font-family:var(--font-mono);font-size:10px;color:#22FF9A;">YOUR SELECTED MAP (INDEPENDENT CHOICE)</label>
+            <label style="font-family:var(--font-mono);font-size:10px;color:#22FF9A;">YOUR MAP</label>
             <select id="mp-map-select" style="width:100%;margin-top:4px;padding:7px 8px;background:#08101D;border:1px solid rgba(34,255,154,0.55);color:#9EFFD4;font-family:var(--font-mono);font-size:12px;font-weight:700;">
               ${mapOpts}
             </select>
           </div>
         </div>
 
-        <!-- CREATE / JOIN PANEL (Shown when not inside a room) -->
-        <div id="mp-entry-panel" style="display:grid;grid-template-columns:1.15fr 0.85fr;gap:14px;">
-          <div style="background:rgba(12,24,42,0.82);border:1px solid rgba(0,240,255,0.45);padding:14px;display:flex;flex-direction:column;gap:10px;">
-            <div style="font-size:16px;font-weight:700;color:#00F0FF;letter-spacing:0.08em;">CREATE CUSTOM ROOM</div>
-            <div style="font-family:var(--font-mono);font-size:11px;color:#9BB0CE;">Host a private lobby. Players can run together on the same Mega-Map or pick different maps individually!</div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-family:var(--font-mono);font-size:11px;">
-              <div>
-                <div style="color:#9EE8FF;margin-bottom:4px;">MATCH MODE</div>
-                <select id="mp-create-mode" style="width:100%;padding:6px 8px;background:#08101D;border:1px solid rgba(0,240,255,0.45);color:#E8F1FF;font-family:var(--font-mono);font-size:12px;">
-                  <option value="race">SPEEDRUN RACE (Time & Score)</option>
-                  <option value="coop">CO-OP SQUAD (Doors + Boss Sync)</option>
-                  <option value="duel">CYBER DUEL (PvP Damage ON)</option>
-                </select>
-              </div>
-              <div style="display:flex;flex-direction:column;justify-content:flex-end;">
-                <label style="display:flex;align-items:center;gap:6px;padding:7px 8px;background:#08101D;border:1px solid rgba(34,255,154,0.4);cursor:pointer;color:#9EFFD4;">
-                  <input id="mp-create-indep" type="checkbox" checked />
-                  <span>PER-PLAYER MAP PICK</span>
-                </label>
-              </div>
+        <!-- Step 2: Create or Join -->
+        <div id="mp-entry-panel" style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+          <div style="background:rgba(12,24,42,0.82);border:1px solid rgba(0,240,255,0.45);padding:14px;display:flex;flex-direction:column;justify-content:space-between;gap:10px;">
+            <div style="display:flex;flex-direction:column;gap:8px;">
+              <div style="font-size:15px;font-weight:700;color:#00F0FF;letter-spacing:0.08em;">CREATE ROOM</div>
+              <select id="mp-create-mode" style="width:100%;padding:7px 8px;background:#08101D;border:1px solid rgba(0,240,255,0.45);color:#E8F1FF;font-family:var(--font-mono);font-size:12px;">
+                <option value="race">Mode: Race (Fastest Time)</option>
+                <option value="coop">Mode: Co-op (Shared Pads & Boss)</option>
+                <option value="duel">Mode: Duel (PvP Combat)</option>
+              </select>
+              <label style="display:flex;align-items:center;gap:7px;padding:6px 8px;background:#08101D;border:1px solid rgba(34,255,154,0.35);cursor:pointer;font-family:var(--font-mono);font-size:11px;color:#9EFFD4;">
+                <input id="mp-create-indep" type="checkbox" checked />
+                <span>Allow each player to pick own map</span>
+              </label>
             </div>
-            <button id="mp-create-btn" class="chamfer" style="padding:11px;border:1px solid #00F0FF;background:rgba(0,240,255,0.20);color:#00F0FF;font-family:var(--font-head);font-size:15px;font-weight:700;letter-spacing:0.12em;cursor:pointer;">+ CREATE CUSTOM ROOM</button>
+            <button id="mp-create-btn" class="chamfer" style="padding:11px;border:1px solid #00F0FF;background:rgba(0,240,255,0.20);color:#00F0FF;font-family:var(--font-head);font-size:14px;font-weight:700;letter-spacing:0.12em;cursor:pointer;">+ CREATE ROOM</button>
           </div>
 
           <div style="background:rgba(12,24,42,0.82);border:1px solid rgba(230,255,0,0.45);padding:14px;display:flex;flex-direction:column;justify-content:space-between;gap:10px;">
             <div>
-              <div style="font-size:16px;font-weight:700;color:#E6FF00;letter-spacing:0.08em;">JOIN BY ROOM CODE</div>
-              <div style="font-family:var(--font-mono);font-size:11px;color:#9BB0CE;margin-top:4px;">Enter the 5-character room code shared by your squad host.</div>
-              <input id="mp-code-input" type="text" maxlength="6" placeholder="E.G. K7M9P" style="width:100%;margin-top:10px;padding:10px 12px;background:#08101D;border:1px solid #E6FF00;color:#E6FF00;font-family:var(--font-mono);font-size:18px;font-weight:700;letter-spacing:0.25em;text-align:center;text-transform:uppercase;" />
+              <div style="font-size:15px;font-weight:700;color:#E6FF00;letter-spacing:0.08em;">JOIN ROOM</div>
+              <input id="mp-code-input" type="text" maxlength="6" placeholder="ROOM CODE" style="width:100%;margin-top:10px;padding:10px 12px;background:#08101D;border:1px solid #E6FF00;color:#E6FF00;font-family:var(--font-mono);font-size:18px;font-weight:700;letter-spacing:0.25em;text-align:center;text-transform:uppercase;" />
             </div>
-            <button id="mp-join-btn" class="chamfer" style="padding:11px;border:1px solid #E6FF00;background:rgba(230,255,0,0.18);color:#E6FF00;font-family:var(--font-head);font-size:15px;font-weight:700;letter-spacing:0.12em;cursor:pointer;">JOIN ROOM</button>
+            <button id="mp-join-btn" class="chamfer" style="padding:11px;border:1px solid #E6FF00;background:rgba(230,255,0,0.18);color:#E6FF00;font-family:var(--font-head);font-size:14px;font-weight:700;letter-spacing:0.12em;cursor:pointer;">JOIN ROOM</button>
           </div>
         </div>
 
-        <!-- ACTIVE ROOM ROSTER PANEL -->
+        <!-- Active Room Roster -->
         <div id="mp-room-panel" style="display:none;flex-direction:column;gap:12px;">
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;background:rgba(0,240,255,0.08);border:1px solid rgba(0,240,255,0.45);padding:10px 14px;">
-            <div style="display:flex;align-items:center;gap:12px;">
-              <span style="font-family:var(--font-mono);font-size:11px;color:#9BB0CE;">ROOM CODE:</span>
-              <span id="mp-room-code" style="font-family:var(--font-mono);font-size:22px;font-weight:700;color:#E6FF00;letter-spacing:0.24em;">-----</span>
-              <button id="mp-copy-code-btn" class="chamfer" style="padding:4px 10px;border:1px solid #00F0FF;background:rgba(0,240,255,0.14);color:#00F0FF;font-family:var(--font-mono);font-size:11px;cursor:pointer;">COPY CODE</button>
-              <button id="mp-copy-link-btn" class="chamfer" style="padding:4px 10px;border:1px solid #22FF9A;background:rgba(34,255,154,0.14);color:#9EFFD4;font-family:var(--font-mono);font-size:11px;cursor:pointer;">COPY INVITE LINK</button>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <span style="font-family:var(--font-mono);font-size:11px;color:#9BB0CE;">CODE:</span>
+              <span id="mp-room-code" style="font-family:var(--font-mono);font-size:22px;font-weight:700;color:#E6FF00;letter-spacing:0.22em;">-----</span>
+              <button id="mp-copy-code-btn" class="chamfer" style="padding:5px 10px;border:1px solid #00F0FF;background:rgba(0,240,255,0.14);color:#00F0FF;font-family:var(--font-mono);font-size:11px;cursor:pointer;">COPY CODE</button>
+              <button id="mp-copy-link-btn" class="chamfer" style="padding:5px 10px;border:1px solid #22FF9A;background:rgba(34,255,154,0.14);color:#9EFFD4;font-family:var(--font-mono);font-size:11px;cursor:pointer;">COPY INVITE</button>
             </div>
             <div style="display:flex;align-items:center;gap:10px;font-family:var(--font-mono);font-size:11px;">
               <select id="mp-host-mode" style="padding:5px 8px;background:#08101D;border:1px solid rgba(0,240,255,0.45);color:#E8F1FF;font-family:var(--font-mono);font-size:11px;">
-                <option value="race">MODE: RACE</option>
-                <option value="coop">MODE: CO-OP</option>
-                <option value="duel">MODE: DUEL (PvP)</option>
+                <option value="race">Race</option>
+                <option value="coop">Co-op</option>
+                <option value="duel">Duel (PvP)</option>
               </select>
               <label style="display:flex;align-items:center;gap:5px;color:#9EFFD4;cursor:pointer;">
                 <input id="mp-host-indep" type="checkbox" checked />
-                <span>INDEPENDENT MAPS</span>
+                <span>Free Map Pick</span>
               </label>
             </div>
           </div>
@@ -182,19 +179,23 @@ export class MultiplayerOverlay {
           <div id="mp-roster-list" style="display:flex;flex-direction:column;gap:6px;"></div>
 
           <div style="display:flex;gap:10px;justify-content:flex-end;">
-            <button id="mp-leave-btn" class="chamfer" style="padding:10px 16px;border:1px solid rgba(255,40,72,0.65);background:rgba(255,40,72,0.14);color:#FFB8C6;font-family:var(--font-head);font-weight:700;cursor:pointer;">LEAVE ROOM</button>
-            <button id="mp-return-btn" class="chamfer" style="display:none;padding:10px 16px;border:1px solid #00F0FF;background:rgba(0,240,255,0.14);color:#00F0FF;font-family:var(--font-head);font-weight:700;cursor:pointer;">RESET TO LOBBY</button>
-            <button id="mp-ready-btn" class="chamfer" style="padding:10px 18px;border:1px solid #E6FF00;background:rgba(230,255,0,0.18);color:#E6FF00;font-family:var(--font-head);font-weight:700;cursor:pointer;">READY UP</button>
+            <button id="mp-leave-btn" class="chamfer" style="padding:10px 16px;border:1px solid rgba(255,40,72,0.65);background:rgba(255,40,72,0.14);color:#FFB8C6;font-family:var(--font-head);font-weight:700;cursor:pointer;">LEAVE</button>
+            <button id="mp-return-btn" class="chamfer" style="display:none;padding:10px 16px;border:1px solid #00F0FF;background:rgba(0,240,255,0.14);color:#00F0FF;font-family:var(--font-head);font-weight:700;cursor:pointer;">LOBBY</button>
+            <button id="mp-ready-btn" class="chamfer" style="padding:10px 18px;border:1px solid #E6FF00;background:rgba(230,255,0,0.18);color:#E6FF00;font-family:var(--font-head);font-weight:700;cursor:pointer;">READY</button>
             <button id="mp-start-btn" class="chamfer" style="padding:10px 22px;border:1px solid #22FF9A;background:rgba(34,255,154,0.22);color:#9EFFD4;font-family:var(--font-head);font-size:15px;font-weight:700;letter-spacing:0.12em;cursor:pointer;">START MATCH</button>
           </div>
         </div>
+      </div>
 
-        <!-- Vercel Cloud / MongoDB / Dedicated Server Endpoint Bar -->
-        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid rgba(124,141,168,0.25);padding-top:10px;font-family:var(--font-mono);font-size:10px;color:#8CA0BE;">
-          <span>BACKEND: MONGODB + VERCEL (/api/room) + WEBRTC P2P • OPTIONAL DEDICATED WS:</span>
-          <div style="display:flex;gap:6px;align-items:center;">
-            <input id="mp-ws-url-input" type="text" placeholder="wss://your-ws-server/ws-mp (optional)" style="width:230px;padding:4px 8px;background:#08101D;border:1px solid rgba(124,141,168,0.45);color:#E8F1FF;font-family:var(--font-mono);font-size:10px;" />
-            <button id="mp-ws-url-btn" class="chamfer" style="padding:4px 10px;border:1px solid rgba(0,240,255,0.5);background:rgba(0,240,255,0.12);color:#00F0FF;font-family:var(--font-mono);font-size:10px;cursor:pointer;">APPLY</button>
+      <div id="mp-inprogress-modal" style="position:fixed;inset:0;z-index:10;display:none;align-items:center;justify-content:center;background:rgba(4,8,16,0.88);padding:20px;">
+        <div class="chamfer" style="width:min(460px,92vw);background:#091322;border:1px solid #FFB822;padding:22px 24px;display:flex;flex-direction:column;gap:14px;">
+          <div style="font-family:var(--font-mono);font-size:10px;color:#FFB822;letter-spacing:0.16em;">MATCH ALERT // ACTIVE SESSION</div>
+          <div style="font-size:20px;font-weight:700;color:#FFE28A;letter-spacing:0.08em;">ROOM IS CURRENTLY PLAYING</div>
+          <div id="mp-inprogress-msg" style="font-family:var(--font-mono);font-size:12px;line-height:1.55;color:#DCE8FA;"></div>
+          <div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:flex-end;margin-top:4px;">
+            <button id="mp-inprog-cancel-btn" class="chamfer" style="padding:9px 14px;border:1px solid rgba(124,141,168,0.55);background:rgba(124,141,168,0.14);color:#C4D4EB;font-family:var(--font-head);font-weight:700;cursor:pointer;">CANCEL</button>
+            <button id="mp-inprog-create-btn" class="chamfer" style="padding:9px 14px;border:1px solid #00F0FF;background:rgba(0,240,255,0.16);color:#00F0FF;font-family:var(--font-head);font-weight:700;cursor:pointer;">CREATE NEW ROOM</button>
+            <button id="mp-inprog-join-btn" class="chamfer" style="padding:9px 16px;border:1px solid #FFB822;background:rgba(255,184,34,0.22);color:#FFE28A;font-family:var(--font-head);font-weight:700;cursor:pointer;">JOIN MID-MATCH</button>
           </div>
         </div>
       </div>
@@ -202,6 +203,8 @@ export class MultiplayerOverlay {
 
     this.statusBadgeEl = this.lobbyRoot.querySelector('#mp-status-badge')!;
     this.errorBoxEl = this.lobbyRoot.querySelector('#mp-error-box')!;
+    this.inProgressModalEl = this.lobbyRoot.querySelector('#mp-inprogress-modal')!;
+    this.inProgressMsgEl = this.lobbyRoot.querySelector('#mp-inprogress-msg')!;
     this.entryPanelEl = this.lobbyRoot.querySelector('#mp-entry-panel')!;
     this.roomPanelEl = this.lobbyRoot.querySelector('#mp-room-panel')!;
     this.roomCodeBadgeEl = this.lobbyRoot.querySelector('#mp-room-code')!;
@@ -295,17 +298,9 @@ export class MultiplayerOverlay {
         void navigator.clipboard.writeText(shareUrl);
         copyLinkBtn.textContent = 'COPIED ✓';
         window.setTimeout(() => {
-          copyLinkBtn.textContent = 'COPY INVITE LINK';
+          copyLinkBtn.textContent = 'COPY INVITE';
         }, 1600);
       }
-    });
-
-    const wsUrlInput = this.lobbyRoot.querySelector('#mp-ws-url-input') as HTMLInputElement;
-    wsUrlInput.value = this.client.getCustomWsUrl();
-    this.lobbyRoot.querySelector('#mp-ws-url-btn')!.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.clearError();
-      this.client.setCustomWsUrl(wsUrlInput.value);
     });
 
     this.hostModeSelectEl.addEventListener('change', () => {
@@ -333,7 +328,44 @@ export class MultiplayerOverlay {
 
     this.lobbyRoot.querySelector('#mp-leave-btn')!.addEventListener('click', (e) => {
       e.stopPropagation();
+      this.clearError();
       this.client.leaveRoom();
+    });
+
+    this.lobbyRoot.querySelector('#mp-inprog-cancel-btn')!.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.hideInProgressModal();
+    });
+
+    this.lobbyRoot.querySelector('#mp-inprog-create-btn')!.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.hideInProgressModal();
+      this.clearError();
+      this.client.createRoom({
+        name: this.nameInputEl.value || 'RUNNER',
+        heroClass: this.localClass,
+        mapId: this.localMapId,
+        mode: this.createMode,
+        allowIndependentMaps: this.createIndependent
+      });
+    });
+
+    this.lobbyRoot.querySelector('#mp-inprog-join-btn')!.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const code = (this.pendingJoinCode || this.codeInputEl.value).trim().toUpperCase();
+      this.hideInProgressModal();
+      this.clearError();
+      if (code.length < 4) {
+        this.showError('Please enter a valid 5-character Room Code.');
+        return;
+      }
+      this.client.joinRoom({
+        code,
+        name: this.nameInputEl.value || 'RUNNER',
+        heroClass: this.localClass,
+        mapId: this.localMapId,
+        forceJoinPlaying: true
+      });
     });
   }
 
@@ -355,6 +387,7 @@ export class MultiplayerOverlay {
   }
 
   public hideLobby(): void {
+    this.hideInProgressModal();
     this.lobbyRoot.style.display = 'none';
   }
 
@@ -369,13 +402,25 @@ export class MultiplayerOverlay {
     this.myMapSelectEl.value = mapId;
   }
 
-  public showError(msg: string): void {
+  public showError(msg: string, code?: string, roomCode?: string): void {
     this.errorBoxEl.textContent = msg;
     this.errorBoxEl.style.display = 'block';
+    if (code === 'IN_PROGRESS') {
+      this.pendingJoinCode = (roomCode || this.codeInputEl.value || '').trim().toUpperCase();
+      this.inProgressMsgEl.textContent =
+        msg ||
+        `Room ${this.pendingJoinCode || '-----'} is currently under playing. You can join mid-match now or create a new room.`;
+      this.inProgressModalEl.style.display = 'flex';
+    }
+  }
+
+  public hideInProgressModal(): void {
+    this.inProgressModalEl.style.display = 'none';
   }
 
   public clearError(): void {
     this.errorBoxEl.style.display = 'none';
+    this.hideInProgressModal();
   }
 
   public prefillJoinCode(code: string): void {
@@ -383,21 +428,17 @@ export class MultiplayerOverlay {
   }
 
   public updateTransportStatus(transport: TransportKind, pingMs: number): void {
-    if (transport === 'websocket') {
-      this.statusBadgeEl.textContent = `WS LIVE • ${pingMs || 1}ms`;
-      this.statusBadgeEl.style.color = '#22FF9A';
-      this.statusBadgeEl.style.borderColor = '#22FF9A';
-    } else if (transport === 'cloud-p2p') {
-      this.statusBadgeEl.textContent = `VERCEL P2P • ${pingMs || 1}ms`;
+    if (transport === 'websocket' || transport === 'cloud-p2p') {
+      this.statusBadgeEl.textContent = `ONLINE • ${pingMs || 1}ms`;
       this.statusBadgeEl.style.color = '#22FF9A';
       this.statusBadgeEl.style.borderColor = '#22FF9A';
     } else if (transport === 'cloud-relay') {
-      const storeTag = this.client.cloudStorage === 'mongodb' ? 'MONGO' : 'CLOUD';
-      this.statusBadgeEl.textContent = `VERCEL ${storeTag} • ${pingMs || 1}ms`;
-      this.statusBadgeEl.style.color = '#00F0FF';
-      this.statusBadgeEl.style.borderColor = '#00F0FF';
+      const okDb = this.client.cloudStorage === 'mongodb';
+      this.statusBadgeEl.textContent = okDb ? `ONLINE • ${pingMs || 1}ms` : `TEMP ROOMS • ${pingMs || 1}ms`;
+      this.statusBadgeEl.style.color = okDb ? '#22FF9A' : '#FFB822';
+      this.statusBadgeEl.style.borderColor = okDb ? '#22FF9A' : '#FFB822';
     } else if (transport === 'broadcast') {
-      this.statusBadgeEl.textContent = 'TAB RELAY • 1ms';
+      this.statusBadgeEl.textContent = 'LOCAL • 1ms';
       this.statusBadgeEl.style.color = '#E6FF00';
       this.statusBadgeEl.style.borderColor = '#E6FF00';
     } else if (transport === 'connecting') {
@@ -416,9 +457,13 @@ export class MultiplayerOverlay {
       this.entryPanelEl.style.display = 'grid';
       this.roomPanelEl.style.display = 'none';
       this.matchHudRoot.style.display = 'none';
+      this.roomCodeBadgeEl.textContent = '-----';
       return;
     }
 
+    this.hideInProgressModal();
+    this.clearError();
+    this.codeInputEl.value = '';
     this.entryPanelEl.style.display = 'none';
     this.roomPanelEl.style.display = 'flex';
     this.roomCodeBadgeEl.textContent = room.code;

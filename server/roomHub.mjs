@@ -353,11 +353,20 @@ export function attachRoomHub(httpServer, wsPath = '/ws-mp') {
             }
           }
           if (!room) {
-            peer.ws.sendJson({ type: 'ERROR', code: 'NOT_FOUND', message: `Room ${code || '-----'} not found.` });
+            peer.ws.sendJson({ type: 'ERROR', code: 'NOT_FOUND', roomCode: code, message: `Room ${code || '-----'} not found.` });
+            return;
+          }
+          if (room.state === 'playing' && room.players.size > 0 && !room.players.has(peer.id) && msg.forceJoinPlaying !== true) {
+            peer.ws.sendJson({
+              type: 'ERROR',
+              code: 'IN_PROGRESS',
+              roomCode: code,
+              message: `Room ${code} is currently under playing! Wait in lobby or join mid-match.`
+            });
             return;
           }
           if (room.players.size >= room.maxPlayers && !room.players.has(peer.id)) {
-            peer.ws.sendJson({ type: 'ERROR', code: 'FULL', message: `Room ${code} is full (${room.maxPlayers}/${room.maxPlayers}).` });
+            peer.ws.sendJson({ type: 'ERROR', code: 'FULL', roomCode: code, message: `Room ${code} is full (${room.maxPlayers}/${room.maxPlayers}).` });
             return;
           }
 

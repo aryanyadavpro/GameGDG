@@ -7,6 +7,7 @@ import { BUTTONS, InputFrame } from '../src/input/InputSampler';
 import { EnemyState } from '../src/sim/Enemies';
 import { MP_LEVELS } from '../src/levels/multiplayerLevels';
 import { buildLevelById } from '../src/levels/levels';
+import { MultiplayerClient } from '../src/net/MultiplayerClient';
 // @ts-expect-error ESM JS room hub module
 import { createStandaloneRoomServer, connectRoomWsTestClient } from '../server/roomHub.mjs';
 // @ts-expect-error ESM JS Vercel serverless room handler
@@ -602,6 +603,233 @@ describe('Playable Gunner Hero, Limited Range/Ammo, Mega-Maps & Custom Room Mult
       expect(entries[0].finishTime).toBe(68.1);
     } finally {
       setMongoDbOverrideForTests(null);
+    }
+  });
+
+  it('blocks rejoining an active playing room with IN_PROGRESS unless forceJoinPlaying is set and isolates new room creation', async () => {
+    setMongoDbOverrideForTests(null);
+    clearMemoryMongoForTests();
+    const callApi = async (body: Record<string, unknown>) => {
+      let statusCode = 200;
+      let rawJson = '';
+      await vercelRoomHandler(
+        { method: 'POST', body },
+        {
+          setHeader: () => {},
+          set statusCode(c: number) {
+            statusCode = c;
+          },
+          get statusCode() {
+            return statusCode;
+          },
+          end: (s: string) => {
+            rawJson = s;
+          }
+        }
+      );
+      return { status: statusCode, data: JSON.parse(rawJson || '{}') as Record<string, unknown> };
+    };
+
+    const hostCreated = await callApi({
+      action: 'create',
+      name: 'HOST',
+      heroClass: 'blade',
+      mapId: 'MP1',
+      mode: 'race',
+      allowIndependentMaps: true
+    });
+    const hostId = String(hostCreated.data.selfId);
+    const room1Code = (hostCreated.data.room as { code: string }).code;
+
+    const guestJoined = await callApi({
+      action: 'join',
+      code: room1Code,
+      name: 'FRIEND',
+      heroClass: 'gunner',
+      mapId: 'MP2'
+    });
+    const friendId = String(guestJoined.data.selfId);
+
+    await callApi({ action: 'start_match', code: room1Code, peerId: hostId });
+    await callApi({ action: 'leave', code: room1Code, peerId: friendId });
+
+    // Rejoining active playing room without forceJoinPlaying must return 409 IN_PROGRESS
+    const blocked = await callApi({
+      action: 'join',
+      code: room1Code,
+      peerId: friendId,
+      name: 'FRIEND',
+      heroClass: 'gunner',
+      mapId: 'MP2'
+    });
+    expect(blocked.status).toBe(409);
+    expect(blocked.data.code).toBe('IN_PROGRESS');
+    expect(blocked.data.roomCode).toBe(room1Code);
+
+    // Explicit mid-match join override succeeds
+    const forced = await callApi({
+      action: 'join',
+      code: room1Code,
+      peerId: friendId,
+      name: 'FRIEND',
+      heroClass: 'gunner',
+      mapId: 'MP2',
+      forceJoinPlaying: true
+    });
+    expect(forced.status).toBe(200);
+    expect((forced.data.room as { players: Array<{ id: string }> }).players.some((p) => p.id === friendId)).toBe(true);
+
+    // Creating a new room while referencing leaveCode cleans up friend from room1 and creates a fresh room
+    const createdSecond = await callApi({
+      action: 'create',
+      peerId: friendId,
+      leaveCode: room1Code,
+      name: 'FRIEND',
+      heroClass: 'blade',
+      mapId: 'MP3',
+      mode: 'duel',
+      allowIndependentMaps: true
+    });
+    expect(createdSecond.status).toBe(200);
+    const room2Code = (createdSecond.data.room as { code: string }).code;
+    expect(room2Code).not.toBe(room1Code);
+
+    const hostSync = await callApi({ action: 'sync', code: room1Code, peerId: hostId });
+    const room1After = hostSync.data.room as { players: Array<{ id: string }> };
+    expect(room1After.players.map((p) => p.id)).toEqual([hostId]);
+  });
+
+  it('rejects WebSocket JOIN_ROOM onto an active playing room with IN_PROGRESS until forceJoinPlaying is set', async () => {
+    const srv = await createStandaloneRoomServer({ port: 0, host: '127.0.0.1', wsPath: '/ws-mp' });
+    try {
+      const host = await connectRoomWsTestClient(srv.port, '/ws-mp');
+      const guest = await connectRoomWsTestClient(srv.port, '/ws-mp');
+      await host.nextMsg((m: Record<string, unknown>) => m.type === 'WELCOME');
+      await guest.nextMsg((m: Record<string, unknown>) => m.type === 'WELCOME');
+
+      host.send({ type: 'CREATE_ROOM', name: 'ALPHA', heroClass: 'blade', mapId: 'MP1', mode: 'race' });
+      const created = await host.nextMsg((m: Record<string, unknown>) => m.type === 'ROOM_JOINED');
+      const code = (created.room as { code: string }).code;
+
+      host.send({ type: 'START_MATCH' });
+      await host.nextMsg((m: Record<string, unknown>) => m.type === 'MATCH_START');
+
+      guest.send({ type: 'JOIN_ROOM', code, name: 'LATE', heroClass: 'gunner', mapId: 'MP2' });
+      const errMsg = await guest.nextMsg((m: Record<string, unknown>) => m.type === 'ERROR');
+      expect(errMsg.code).toBe('IN_PROGRESS');
+      expect(errMsg.roomCode).toBe(code);
+
+      guest.send({ type: 'JOIN_ROOM', code, name: 'LATE', heroClass: 'gunner', mapId: 'MP2', forceJoinPlaying: true });
+      const okJoin = await guest.nextMsg((m: Record<string, unknown>) => m.type === 'ROOM_JOINED');
+      expect((okJoin.room as { code: string; state: string }).code).toBe(code);
+      expect((okJoin.room as { state: string }).state).toBe('playing');
+
+      host.close();
+      guest.close();
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('prevents stale cloud sync ticks from resurrecting left rooms and emits IN_PROGRESS error metadata in MultiplayerClient', async () => {
+    const flushAsync = () => new Promise<void>((r) => globalThis.setTimeout(r, 15));
+
+    const deferredSync: { resolve: ((v: Response) => void) | null } = { resolve: null };
+    const roomA = {
+      code: 'AAAAA',
+      hostId: 'p1',
+      mode: 'race',
+      mapId: 'MP1',
+      allowIndependentMaps: true,
+      maxPlayers: 6,
+      state: 'lobby',
+      startedAt: 0,
+      players: [{ id: 'p1', name: 'HOST', heroClass: 'blade', mapId: 'MP1', trimHex: 0x00f0ff, ready: true, isHost: true, sector: 0, kills: 0, deaths: 0, hp: 150, finished: false, finishTime: 0 }]
+    };
+    const roomB = {
+      ...roomA,
+      code: 'BBBBB'
+    };
+
+    let createCount = 0;
+    const seenActions: Array<{ action: string; leaveCode?: string }> = [];
+    vi.stubGlobal('WebSocket', undefined);
+    vi.stubGlobal('window', {
+      location: { protocol: 'http:', host: 'localhost:3000' },
+      setTimeout: globalThis.setTimeout,
+      clearTimeout: globalThis.clearTimeout,
+      setInterval: globalThis.setInterval,
+      clearInterval: globalThis.clearInterval
+    });
+    vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body || '{}')) as { action: string; code?: string; leaveCode?: string };
+      seenActions.push({ action: body.action, leaveCode: body.leaveCode });
+      if (body.action === 'ping') {
+        return new Response(JSON.stringify({ ok: true, storage: 'mongodb' }), { status: 200 });
+      }
+      if (body.action === 'create') {
+        createCount++;
+        const chosen = createCount === 1 ? roomA : roomB;
+        return new Response(JSON.stringify({ ok: true, selfId: 'p1', room: chosen, storage: 'mongodb' }), { status: 200 });
+      }
+      if (body.action === 'sync') {
+        return new Promise<Response>((resolve) => {
+          deferredSync.resolve = resolve;
+        });
+      }
+      if (body.action === 'join') {
+        return new Response(
+          JSON.stringify({ error: 'Room CCCCC is currently under playing!', code: 'IN_PROGRESS', roomCode: 'CCCCC' }),
+          { status: 409 }
+        );
+      }
+      return new Response(JSON.stringify({ ok: true, room: null }), { status: 200 });
+    });
+
+    const client = new MultiplayerClient();
+    const roomHistory: Array<string | null> = [];
+    let capturedErr: { msg: string; code?: string; roomCode?: string } | null = null;
+    client.onRoomChanged = (r) => roomHistory.push(r ? r.code : null);
+    client.onError = (msg, code, roomCode) => {
+      capturedErr = { msg, code, roomCode };
+    };
+
+    try {
+      client.createRoom({ name: 'HOST', heroClass: 'blade', mapId: 'MP1', mode: 'race', allowIndependentMaps: true });
+      await flushAsync();
+      expect(client.room?.code).toBe('AAAAA');
+
+      // Simulate an in-flight sync tick for AAAAA while player creates a new room BBBBB
+      const syncPromise = (client as unknown as { runCloudSyncTick: () => Promise<void> }).runCloudSyncTick();
+      await flushAsync();
+
+      client.createRoom({ name: 'HOST', heroClass: 'blade', mapId: 'MP2', mode: 'duel', allowIndependentMaps: true });
+      await flushAsync();
+      expect(client.room?.code).toBe('BBBBB');
+      expect(seenActions.some((a) => a.action === 'create' && a.leaveCode === 'AAAAA')).toBe(true);
+
+      // Resolve stale AAAAA sync late -> must NOT overwrite room back to AAAAA
+      deferredSync.resolve?.(new Response(JSON.stringify({ room: roomA }), { status: 200 }));
+      await syncPromise;
+      await flushAsync();
+      expect(client.room?.code).toBe('BBBBB');
+      expect(roomHistory[roomHistory.length - 1]).toBe('BBBBB');
+
+      // Leave -> stays null
+      client.leaveRoom();
+      expect(client.room).toBeNull();
+
+      // Join playing room -> dispatches structured IN_PROGRESS metadata to onError
+      client.joinRoom({ code: 'CCCCC', name: 'HOST', heroClass: 'gunner', mapId: 'MP1' });
+      await flushAsync();
+      expect(capturedErr).toEqual({
+        msg: 'Room CCCCC is currently under playing!',
+        code: 'IN_PROGRESS',
+        roomCode: 'CCCCC'
+      });
+    } finally {
+      client.disconnect();
+      vi.unstubAllGlobals();
     }
   });
 });

@@ -156,8 +156,28 @@ export default async function handler(req, res) {
   }
 
   if (action === 'create') {
-    const code = await generateRoomCode();
     const selfId = String(body.peerId || generateId('v'));
+    const prevCode = String(body.leaveCode || '').trim().toUpperCase();
+    if (prevCode) {
+      const prevRoom = await loadRoomDoc(prevCode);
+      if (prevRoom) {
+        prevRoom.players = prevRoom.players.filter((p) => p.id !== selfId);
+        if (prevRoom.playerStates) delete prevRoom.playerStates[selfId];
+        if (prevRoom.signalQueues) delete prevRoom.signalQueues[selfId];
+        if (prevRoom.pvpQueues) delete prevRoom.pvpQueues[selfId];
+        if (prevRoom.players.length === 0) {
+          await deleteRoomDoc(prevCode);
+        } else {
+          if (prevRoom.hostId === selfId) prevRoom.hostId = prevRoom.players[0].id;
+          await saveRoomDoc(prevRoom);
+        }
+      }
+    }
+
+    let code = await generateRoomCode();
+    if (prevCode && code === prevCode) {
+      code = await generateRoomCode();
+    }
     const mode = VALID_MODES.has(body.mode) ? body.mode : 'race';
     const mapId = sanitizeMapId(body.mapId || 'MP1');
     const allowIndependentMaps = body.allowIndependentMaps !== false;
@@ -217,8 +237,17 @@ export default async function handler(req, res) {
     const selfId = String(body.peerId || generateId('v'));
     let existing = room.players.find((p) => p.id === selfId);
     if (!existing) {
+      if (room.state === 'playing' && room.players.length > 0 && body.forceJoinPlaying !== true) {
+        sendJson(res, 409, {
+          error: `Room ${code} is currently under playing! Wait in lobby or join mid-match.`,
+          code: 'IN_PROGRESS',
+          roomCode: code,
+          storage: info.storage
+        });
+        return;
+      }
       if (room.players.length >= room.maxPlayers) {
-        sendJson(res, 409, { error: `Room ${code} is full.`, code: 'FULL' });
+        sendJson(res, 409, { error: `Room ${code} is full.`, code: 'FULL', roomCode: code });
         return;
       }
       const usedColors = new Set(room.players.map((p) => p.trimHex));

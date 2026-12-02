@@ -123,14 +123,14 @@ function main() {
   const syncMenuDifficulty = () => {
     if (!menuDiffRowEl || !menuDiffDescEl) return;
     const prof = DIFFICULTY_PROFILES[settings.difficulty];
-    menuDiffDescEl.textContent = `MODE: ${prof.label} • ${prof.playerMaxHp} HP • ${prof.bossMaxHp} BOSS CORES • +${prof.healAmount} HEAL • 3 BOSS LIVES${prof.label === 'HARD' ? ' • +REINFORCED GUARDS' : ''}`;
+    menuDiffDescEl.textContent = `${prof.playerMaxHp} HP · ${prof.bossMaxHp} Boss Cores · +${prof.healAmount} Heal${prof.label === 'HARD' ? ' · Extra Guards' : ''}`;
     const btns = menuDiffRowEl.querySelectorAll('.menu-diff-btn');
     btns.forEach((b) => {
       const el = b as HTMLElement;
       const d = el.dataset.diff as DifficultyMode;
       const active = d === settings.difficulty;
       const accent = d === 'easy' ? '#22FF9A' : d === 'hard' ? '#FF2848' : '#00F0FF';
-      el.style.borderColor = active ? accent : 'rgba(124,141,168,0.4)';
+      el.style.borderColor = active ? accent : 'rgba(124,141,168,0.35)';
       el.style.color = active ? accent : '#8A9BB8';
       el.style.background = active ? (d === 'easy' ? 'rgba(34,255,154,0.16)' : d === 'hard' ? 'rgba(255,40,72,0.18)' : 'rgba(0,240,255,0.16)') : 'rgba(10,18,30,0.82)';
     });
@@ -331,51 +331,109 @@ function main() {
   let avgFrameMs = 16.6;
   let avgSimMs = 0.2;
 
-  // Start / Level Select Overlay
+  // Start / Level Select Overlay (Clean viewport-fitted cockpit menu)
   const clickOverlay = document.createElement('div');
   clickOverlay.id = 'click-overlay';
   clickOverlay.style.cssText = `
     position: fixed; inset: 0; z-index: 100;
-    display: flex; flex-direction: column; align-items: center; justify-content: center;
-    background: rgba(4,12,22,0.78);
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(4,10,18,0.82); padding: 16px;
     font-family: var(--font-head);
   `;
   clickOverlay.innerHTML = `
-    <h1 style="font-size: 56px; font-weight: 700; color: #E8F1FF; letter-spacing: 0.15em; text-shadow: -2px 0 #00F0FF, 2px 0 #FF2E88, 0 0 18px rgba(0,240,255,0.6);">GHOSTLOOP</h1>
-    <p id="overlay-sub" style="font-family: var(--font-mono); font-size: 13px; color: #00F0FF; letter-spacing: 0.16em; margin-top: 6px;">DHARMA ASCENT // CYBERPUNK PARKOUR-SLASHER</p>
-    <div id="menu-diff-row" style="display:flex;gap:8px;margin-top:16px;align-items:center;">
-      <button class="menu-diff-btn" data-diff="easy" style="border:1px solid;padding:6px 14px;cursor:pointer;font-family:var(--font-mono);font-size:11px;font-weight:700;letter-spacing:0.12em;">EASY</button>
-      <button class="menu-diff-btn" data-diff="normal" style="border:1px solid;padding:6px 14px;cursor:pointer;font-family:var(--font-mono);font-size:11px;font-weight:700;letter-spacing:0.12em;">NORMAL</button>
-      <button class="menu-diff-btn" data-diff="hard" style="border:1px solid;padding:6px 14px;cursor:pointer;font-family:var(--font-mono);font-size:11px;font-weight:700;letter-spacing:0.12em;">HARD</button>
-    </div>
-    <div id="menu-diff-desc" style="font-family:var(--font-mono);font-size:10px;color:#8CE8FF;letter-spacing:0.08em;margin-top:6px;">MODE: NORMAL</div>
-    <div id="menu-hero-row" style="display:flex;gap:10px;margin-top:12px;align-items:center;flex-wrap:wrap;justify-content:center;">
-      <button class="menu-hero-btn chamfer" data-hero="blade" style="border:1px solid #00F0FF;background:rgba(0,240,255,0.18);padding:8px 16px;color:#00F0FF;cursor:pointer;font-family:var(--font-mono);font-size:11px;font-weight:700;letter-spacing:0.10em;">CHARACTER: BLADE (KATANA • INFINITE MELEE)</button>
-      <button class="menu-hero-btn chamfer" data-hero="gunner" style="border:1px solid rgba(124,141,168,0.45);background:rgba(10,18,30,0.82);padding:8px 16px;color:#8A9BB8;cursor:pointer;font-family:var(--font-mono);font-size:11px;font-weight:700;letter-spacing:0.10em;">CHARACTER: GUNNER (RAIL-CARBINE • 28m RANGE • FIND AMMO)</button>
-    </div>
-    <div id="level-cards" style="display:flex;gap:12px;margin-top:16px;flex-wrap:wrap;justify-content:center;max-width:1160px;"></div>
-    <div style="display:flex;gap:14px;margin-top:20px;flex-wrap:wrap;justify-content:center;">
-      <button id="engage-btn" class="chamfer" style="border: 1px solid #00F0FF; background: rgba(0,240,255,0.18); padding: 14px 34px; color: #00F0FF; box-shadow: 0 0 16px rgba(0,240,255,0.5); cursor:pointer; font-family:var(--font-head); font-size:18px; font-weight:700; letter-spacing:0.15em;">
-        ENGAGE // PLAY SECTOR
-      </button>
-      <button id="mp-open-btn" class="chamfer" style="border: 1px solid #22FF9A; background: rgba(34,255,154,0.16); padding: 14px 28px; color: #9EFFD4; box-shadow: 0 0 16px rgba(34,255,154,0.35); cursor:pointer; font-family:var(--font-head); font-size:17px; font-weight:700; letter-spacing:0.13em;">
-        MULTIPLAYER // CUSTOM ROOM
-      </button>
-    </div>
-    <div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap;justify-content:center;">
-      <button id="unlock-btn" style="border: 1px solid rgba(230,255,0,0.45); background: rgba(230,255,0,0.08); padding: 6px 14px; color: #E6FF00; cursor:pointer; font-family:var(--font-mono); font-size:11px; letter-spacing:0.1em;">
-        UNLOCK 01–04 FREE PLAY (BOSS REQUIRES CLEARING 01–04)
-      </button>
-      <button id="open-settings-btn" style="border: 1px solid rgba(0,240,255,0.45); background: rgba(0,240,255,0.08); padding: 6px 14px; color: #00F0FF; cursor:pointer; font-family:var(--font-mono); font-size:11px; letter-spacing:0.1em;">
-        SETTINGS [ESC]
-      </button>
-    </div>
-    <div style="margin-top: 20px; font-family: var(--font-mono); font-size: 12px; color: #9BB0CE; text-align:center; line-height:1.8;">
-      [WASD] MOVE &nbsp;|&nbsp; [SPACE] JUMP / WALL-JUMP &nbsp;|&nbsp; [C] CROUCH / SLIDE &nbsp;|&nbsp; [SHIFT] DASH &nbsp;|&nbsp; [E] GRAPPLE<br/>
-      [LMB] KATANA BLOCK / PARRY &nbsp;|&nbsp; [RMB] KATANA ATTACK &nbsp;|&nbsp; [Q] SLOW-MO &nbsp;|&nbsp; [R] RESTART &nbsp;|&nbsp; [N] NEXT MAP &nbsp;|&nbsp; [M] MUTE MUSIC
+    <div class="chamfer" style="width:min(920px,95vw);max-height:92vh;overflow-y:auto;background:rgba(8,15,28,0.94);border:1px solid rgba(0,240,255,0.45);padding:22px 26px;display:flex;flex-direction:column;gap:16px;">
+      <!-- Header -->
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;border-bottom:1px solid rgba(0,240,255,0.22);padding-bottom:12px;">
+        <div>
+          <h1 style="margin:0;font-size:38px;line-height:1;font-weight:700;color:#E8F1FF;letter-spacing:0.16em;text-shadow:-2px 0 #00F0FF,2px 0 #FF2E88;">GHOSTLOOP</h1>
+          <div id="overlay-sub" style="font-family:var(--font-mono);font-size:11px;color:#8CE8FF;letter-spacing:0.14em;margin-top:4px;">PARKOUR · COMBAT · CUSTOM MULTIPLAYER</div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <button id="unlock-btn" class="chamfer" style="border:1px solid rgba(230,255,0,0.5);background:rgba(230,255,0,0.10);padding:7px 12px;color:#E6FF00;cursor:pointer;font-family:var(--font-mono);font-size:11px;font-weight:700;">UNLOCK ALL</button>
+          <button id="open-settings-btn" class="chamfer" style="border:1px solid rgba(0,240,255,0.45);background:rgba(0,240,255,0.10);padding:7px 12px;color:#00F0FF;cursor:pointer;font-family:var(--font-mono);font-size:11px;font-weight:700;">SETTINGS [ESC]</button>
+        </div>
+      </div>
+
+      <!-- Loadout Row: Hero + Difficulty -->
+      <div style="display:grid;grid-template-columns:1.2fr 1fr;gap:12px;">
+        <div style="background:rgba(12,22,38,0.75);border:1px solid rgba(124,141,168,0.28);padding:10px 12px;">
+          <div style="font-family:var(--font-mono);font-size:10px;color:#9BB0CE;letter-spacing:0.12em;margin-bottom:8px;">CHARACTER</div>
+          <div id="menu-hero-row" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <button class="menu-hero-btn chamfer" data-hero="blade" style="border:1px solid #00F0FF;background:rgba(0,240,255,0.16);padding:8px 10px;text-align:left;color:#00F0FF;cursor:pointer;font-family:var(--font-mono);">
+              <div style="font-size:12px;font-weight:700;">BLADE</div>
+              <div style="font-size:10px;opacity:0.85;margin-top:2px;">Katana · Infinite</div>
+            </button>
+            <button class="menu-hero-btn chamfer" data-hero="gunner" style="border:1px solid rgba(124,141,168,0.35);background:rgba(10,18,30,0.82);padding:8px 10px;text-align:left;color:#8A9BB8;cursor:pointer;font-family:var(--font-mono);">
+              <div style="font-size:12px;font-weight:700;">GUNNER</div>
+              <div style="font-size:10px;opacity:0.85;margin-top:2px;">28m Rail · Ammo</div>
+            </button>
+          </div>
+        </div>
+
+        <div style="background:rgba(12,22,38,0.75);border:1px solid rgba(124,141,168,0.28);padding:10px 12px;display:flex;flex-direction:column;justify-content:space-between;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <span style="font-family:var(--font-mono);font-size:10px;color:#9BB0CE;letter-spacing:0.12em;">DIFFICULTY</span>
+            <span id="menu-diff-desc" style="font-family:var(--font-mono);font-size:10px;color:#8CE8FF;">150 HP</span>
+          </div>
+          <div id="menu-diff-row" style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;">
+            <button class="menu-diff-btn chamfer" data-diff="easy" style="border:1px solid;padding:9px 6px;cursor:pointer;font-family:var(--font-mono);font-size:11px;font-weight:700;">EASY</button>
+            <button class="menu-diff-btn chamfer" data-diff="normal" style="border:1px solid;padding:9px 6px;cursor:pointer;font-family:var(--font-mono);font-size:11px;font-weight:700;">NORMAL</button>
+            <button class="menu-diff-btn chamfer" data-diff="hard" style="border:1px solid;padding:9px 6px;cursor:pointer;font-family:var(--font-mono);font-size:11px;font-weight:700;">HARD</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Map Tabs + Single Row Grid -->
+      <div>
+        <div style="display:flex;gap:8px;margin-bottom:10px;">
+          <button id="tab-campaign-btn" class="chamfer" style="padding:6px 14px;border:1px solid #00F0FF;background:rgba(0,240,255,0.16);color:#00F0FF;font-family:var(--font-mono);font-size:11px;font-weight:700;cursor:pointer;">CAMPAIGN (01–05)</button>
+          <button id="tab-mega-btn" class="chamfer" style="padding:6px 14px;border:1px solid rgba(124,141,168,0.35);background:rgba(10,18,30,0.82);color:#9BB0CE;font-family:var(--font-mono);font-size:11px;font-weight:700;cursor:pointer;">MEGA-MAPS (MP1–MP3)</button>
+        </div>
+        <div id="level-cards" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;"></div>
+      </div>
+
+      <!-- Primary Actions -->
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+        <button id="engage-btn" class="chamfer" style="border:1px solid #00F0FF;background:rgba(0,240,255,0.20);padding:13px 24px;color:#00F0FF;cursor:pointer;font-family:var(--font-head);font-size:17px;font-weight:700;letter-spacing:0.14em;">
+          PLAY SOLO
+        </button>
+        <button id="mp-open-btn" class="chamfer" style="border:1px solid #22FF9A;background:rgba(34,255,154,0.16);padding:13px 24px;color:#9EFFD4;cursor:pointer;font-family:var(--font-head);font-size:17px;font-weight:700;letter-spacing:0.14em;">
+          MULTIPLAYER ROOMS
+        </button>
+      </div>
+
+      <!-- Concise Controls Strip -->
+      <div style="font-family:var(--font-mono);font-size:11px;color:#7C93B4;text-align:center;border-top:1px solid rgba(124,141,168,0.2);padding-top:10px;">
+        WASD Move · SPACE Jump / Wall-Run · C Slide · SHIFT Dash · E Grapple · LMB Block · RMB Attack · Q Slow-Mo
+      </div>
     </div>
   `;
   document.body.appendChild(clickOverlay);
+
+  let activeMapTab: 'campaign' | 'mega' = 'campaign';
+  const tabCampaignBtn = document.getElementById('tab-campaign-btn')!;
+  const tabMegaBtn = document.getElementById('tab-mega-btn')!;
+  const syncMapTabs = () => {
+    const isCamp = activeMapTab === 'campaign';
+    tabCampaignBtn.style.borderColor = isCamp ? '#00F0FF' : 'rgba(124,141,168,0.35)';
+    tabCampaignBtn.style.color = isCamp ? '#00F0FF' : '#9BB0CE';
+    tabCampaignBtn.style.background = isCamp ? 'rgba(0,240,255,0.16)' : 'rgba(10,18,30,0.82)';
+    tabMegaBtn.style.borderColor = !isCamp ? '#22FF9A' : 'rgba(124,141,168,0.35)';
+    tabMegaBtn.style.color = !isCamp ? '#22FF9A' : '#9BB0CE';
+    tabMegaBtn.style.background = !isCamp ? 'rgba(34,255,154,0.16)' : 'rgba(10,18,30,0.82)';
+  };
+  tabCampaignBtn.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    activeMapTab = 'campaign';
+    syncMapTabs();
+    renderLevelButtons();
+  });
+  tabMegaBtn.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    activeMapTab = 'mega';
+    syncMapTabs();
+    renderLevelButtons();
+  });
 
   menuDiffRowEl = document.getElementById('menu-diff-row')!;
   menuDiffDescEl = document.getElementById('menu-diff-desc')!;
@@ -434,7 +492,7 @@ function main() {
   syncMenuHero();
 
   mpClient.onStatusChanged = (transport, ping) => mpOverlay.updateTransportStatus(transport, ping);
-  mpClient.onError = (msg) => mpOverlay.showError(msg);
+  mpClient.onError = (msg, code, roomCode) => mpOverlay.showError(msg, code, roomCode);
   mpClient.onRoomChanged = (room) => {
     mpOverlay.renderRoom(room);
     if (room) {
@@ -442,6 +500,10 @@ function main() {
       remoteRunners.pruneMissing(activeIds);
     } else {
       remoteRunners.clear();
+      for (let i = 0; i < 6; i++) {
+        world.setRemoteRunnerSlot(i, false, 0, 0, 0);
+      }
+      isMultiplayerMatch = false;
     }
   };
   mpClient.onRemoteState = (pkt) => {
@@ -489,6 +551,17 @@ function main() {
     hud.showBanner(`ROOM ${room.code} // ${targetMapId} [${selectedHeroClass.toUpperCase()}]`, '#22FF9A', 2.4);
   };
 
+  const exitMultiplayerSession = () => {
+    if (mpClient.room) {
+      mpClient.leaveRoom();
+    }
+    remoteRunners.clear();
+    for (let i = 0; i < 6; i++) {
+      world.setRemoteRunnerSlot(i, false, 0, 0, 0);
+    }
+    isMultiplayerMatch = false;
+  };
+
   overlays = new GameOverlays(settings, {
     onSettingsChanged: (nextSettings) => {
       Object.assign(settings, nextSettings);
@@ -528,6 +601,7 @@ function main() {
       look.requestLock();
     },
     onMainMenu: () => {
+      exitMultiplayerSession();
       hasStartedRun = false;
       if (world.awaitingRespawn) {
         world.confirmRespawn();
@@ -554,80 +628,83 @@ function main() {
 
   function renderLevelButtons() {
     levelCardsEl.innerHTML = '';
-    for (let i = 0; i < LEVELS.length; i++) {
-      const lvl = LEVELS[i];
-      const unlocked = isLevelUnlocked(progress, i);
-      const cleared = progress.clearedLevels.includes(lvl.id);
-      const selected = currentLevelId === lvl.id;
-      const isBoss = i === LEVELS.length - 1;
-      const lockText =
-        i === 1
-          ? 'LOCKED (CLEAR 01)'
-          : i === 2
-            ? 'LOCKED (CLEAR 02)'
-            : i === 3
-              ? 'LOCKED (CLEAR 03)'
-              : 'BOSS LOCKED (CLEAR 01–04)';
-      const badge = unlocked
-        ? selected
-          ? (cleared ? 'ACTIVE • CLEARED' : 'ACTIVE')
-          : (cleared ? 'CLEARED' : isBoss ? 'BOSS UNLOCKED' : 'UNLOCKED')
-        : lockText;
-      const bestTime = progress.bestTimes?.[lvl.id];
-      const bestRank = progress.bestRanks?.[lvl.id];
-      const bestStr = bestTime !== undefined ? `BEST ${bestTime.toFixed(2)}s [${bestRank || 'S'}]` : lvl.subtitle;
+    if (currentLevelId.startsWith('MP') && activeMapTab !== 'mega') {
+      activeMapTab = 'mega';
+    }
+    syncMapTabs();
 
-      const card = document.createElement('button');
-      card.className = 'chamfer';
-      card.style.cssText = `
-        width: 210px; padding: 11px 13px; text-align: left; cursor: ${unlocked ? 'pointer' : 'not-allowed'};
-        background: ${selected ? (isBoss ? 'rgba(255,80,24,0.18)' : 'rgba(0,240,255,0.16)') : 'rgba(10,18,30,0.85)'};
-        border: 1px solid ${selected ? (isBoss ? '#FF5A18' : '#00F0FF') : unlocked ? (isBoss ? 'rgba(255,90,24,0.65)' : 'rgba(124,141,168,0.45)') : 'rgba(124,141,168,0.2)'};
-        color: ${unlocked ? '#E8F1FF' : '#58677E'}; font-family: var(--font-head);
-      `;
-      card.innerHTML = `
-        <div style="font-size:11px;font-weight:700;letter-spacing:0.10em;color:${selected ? (isBoss ? '#FF8040' : '#00F0FF') : unlocked ? (isBoss ? '#FF6A28' : '#E6FF00') : '#58677E'};">
-          ${badge}
-        </div>
-        <div style="font-size:14px;font-weight:700;margin-top:4px;">${lvl.name}</div>
-        <div style="font-family:var(--font-mono);font-size:10px;color:${bestTime !== undefined ? '#E6FF00' : '#7C8DA8'};margin-top:4px;">${bestStr}</div>
-      `;
-      if (unlocked) {
+    if (activeMapTab === 'campaign') {
+      for (let i = 0; i < LEVELS.length; i++) {
+        const lvl = LEVELS[i];
+        const unlocked = isLevelUnlocked(progress, i);
+        const cleared = progress.clearedLevels.includes(lvl.id);
+        const selected = currentLevelId === lvl.id;
+        const isBoss = i === LEVELS.length - 1;
+        const badge = !unlocked
+          ? (isBoss ? 'LOCKED · 01–04' : 'LOCKED')
+          : selected
+            ? 'SELECTED'
+            : cleared
+              ? 'CLEARED ✓'
+              : isBoss
+                ? 'BOSS'
+                : 'READY';
+        const bestTime = progress.bestTimes?.[lvl.id];
+        const bestRank = progress.bestRanks?.[lvl.id];
+        const subText = bestTime !== undefined ? `${bestTime.toFixed(2)}s [${bestRank || 'S'}]` : lvl.subtitle;
+
+        const card = document.createElement('button');
+        card.className = 'chamfer';
+        card.style.cssText = `
+          padding: 11px 12px; text-align: left; cursor: ${unlocked ? 'pointer' : 'not-allowed'};
+          background: ${selected ? (isBoss ? 'rgba(255,80,24,0.20)' : 'rgba(0,240,255,0.16)') : 'rgba(12,20,34,0.85)'};
+          border: 1px solid ${selected ? (isBoss ? '#FF5A18' : '#00F0FF') : unlocked ? 'rgba(124,141,168,0.35)' : 'rgba(124,141,168,0.18)'};
+          color: ${unlocked ? '#E8F1FF' : '#58677E'}; font-family: var(--font-head);
+        `;
+        card.innerHTML = `
+          <div style="font-size:10px;font-weight:700;letter-spacing:0.10em;color:${selected ? (isBoss ? '#FF8040' : '#00F0FF') : unlocked ? (isBoss ? '#FF6A28' : '#E6FF00') : '#58677E'};">
+            ${badge}
+          </div>
+          <div style="font-size:13px;font-weight:700;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${lvl.name}</div>
+          <div style="font-family:var(--font-mono);font-size:10px;color:${bestTime !== undefined ? '#E6FF00' : '#7C8DA8'};margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${subText}</div>
+        `;
+        if (unlocked) {
+          card.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            isMultiplayerMatch = false;
+            switchLevel(i);
+            renderLevelButtons();
+          });
+        }
+        levelCardsEl.appendChild(card);
+      }
+    } else {
+      for (let m = 0; m < MP_LEVELS.length; m++) {
+        const mlvl = MP_LEVELS[m];
+        const selected = currentLevelId === mlvl.id;
+        const card = document.createElement('button');
+        card.className = 'chamfer';
+        card.style.cssText = `
+          padding: 12px 14px; text-align: left; cursor: pointer;
+          background: ${selected ? 'rgba(34,255,154,0.18)' : 'rgba(12,22,32,0.88)'};
+          border: 1px solid ${selected ? '#22FF9A' : 'rgba(34,255,154,0.38)'};
+          color: #E8F1FF; font-family: var(--font-head);
+        `;
+        card.innerHTML = `
+          <div style="font-size:10px;font-weight:700;letter-spacing:0.10em;color:${selected ? '#22FF9A' : '#9EFFD4'};">
+            ${selected ? 'SELECTED MEGA-MAP' : '7 SECTORS · 36+ ENEMIES'}
+          </div>
+          <div style="font-size:14px;font-weight:700;margin-top:4px;">${mlvl.name}</div>
+          <div style="font-family:var(--font-mono);font-size:10px;color:#8CE8C8;margin-top:4px;">${mlvl.subtitle}</div>
+        `;
         card.addEventListener('click', (ev) => {
           ev.stopPropagation();
           isMultiplayerMatch = false;
-          switchLevel(i);
+          switchToLevelId(mlvl.id);
           renderLevelButtons();
         });
+        levelCardsEl.appendChild(card);
       }
-      levelCardsEl.appendChild(card);
-    }
-
-    for (let m = 0; m < MP_LEVELS.length; m++) {
-      const mlvl = MP_LEVELS[m];
-      const selected = currentLevelId === mlvl.id;
-      const card = document.createElement('button');
-      card.className = 'chamfer';
-      card.style.cssText = `
-        width: 265px; padding: 10px 13px; text-align: left; cursor: pointer;
-        background: ${selected ? 'rgba(34,255,154,0.18)' : 'rgba(10,20,28,0.88)'};
-        border: 1px solid ${selected ? '#22FF9A' : 'rgba(34,255,154,0.42)'};
-        color: #E8F1FF; font-family: var(--font-head);
-      `;
-      card.innerHTML = `
-        <div style="font-size:10px;font-weight:700;letter-spacing:0.10em;color:${selected ? '#22FF9A' : '#9EFFD4'};">
-          MEGA-MAP • SOLO OR MULTIPLAYER
-        </div>
-        <div style="font-size:13px;font-weight:700;margin-top:3px;">${mlvl.name}</div>
-        <div style="font-family:var(--font-mono);font-size:10px;color:#8CE8C8;margin-top:3px;">${mlvl.subtitle}</div>
-      `;
-      card.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        isMultiplayerMatch = false;
-        switchToLevelId(mlvl.id);
-        renderLevelButtons();
-      });
-      levelCardsEl.appendChild(card);
     }
 
     unlockBtn.style.display = progress.unlockedAll ? 'none' : 'inline-block';
@@ -680,7 +757,7 @@ function main() {
 
   engageBtn.addEventListener('click', (ev) => {
     ev.stopPropagation();
-    isMultiplayerMatch = false;
+    exitMultiplayerSession();
     engageGame();
   });
 
@@ -697,6 +774,11 @@ function main() {
     clickOverlay.style.display = 'none';
     mpOverlay.prefillJoinCode(inviteRoomParam);
     mpOverlay.showLobby();
+    try {
+      window.history.replaceState({}, '', window.location.pathname);
+    } catch {
+      // ignore URL cleanup failures
+    }
   }
 
   unlockBtn.addEventListener('click', (ev) => {
@@ -753,6 +835,7 @@ function main() {
         look.requestLock();
       } else if (e.code === 'Escape') {
         overlays.hideDeath();
+        exitMultiplayerSession();
         hasStartedRun = false;
         world.confirmRespawn();
         hud.setVisible(true);
