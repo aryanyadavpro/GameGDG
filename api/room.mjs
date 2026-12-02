@@ -1,12 +1,18 @@
+import {
+  atomicSyncRoomDoc,
+  deleteRoomDoc,
+  fetchTopLeaderboard,
+  getStorageInfo,
+  loadRoomDoc,
+  pruneStalePlayersFromRoom,
+  recordLeaderboardEntry,
+  saveRoomDoc
+} from '../server/mongoStore.mjs';
+
 const ROOM_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const TRIM_PALETTE = [0x00f0ff, 0xff2e88, 0xe6ff00, 0x22ff9a, 0xff8820, 0xb86bff];
 const VALID_MODES = new Set(['race', 'coop', 'duel']);
 const VALID_CLASSES = new Set(['blade', 'gunner']);
-const STALE_PLAYER_MS = 20000;
-const ROOM_TTL_SEC = 3600;
-
-const memRooms =
-  globalThis.__ghostloopApiRooms || (globalThis.__ghostloopApiRooms = new Map());
 
 function sanitizeName(raw) {
   const trimmed = String(raw || 'RUNNER').trim().toUpperCase().replace(/[^A-Z0-9_\- ]/g, '');
@@ -28,106 +34,16 @@ function generateId(prefix = 'p') {
   return `${prefix}_${Math.random().toString(36).slice(2, 9)}${Date.now().toString(36).slice(-3)}`;
 }
 
-function getKvConfig() {
-  const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || '';
-  const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || '';
-  if (!url || !token) return null;
-  return { url: url.replace(/\/$/, ''), token };
-}
-
-async function kvCommand(cfg, cmdArray) {
-  const res = await fetch(cfg.url, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${cfg.token}`,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify(cmdArray)
-  });
-  if (!res.ok) throw new Error(`KV HTTP ${res.status}`);
-  const data = await res.json();
-  return data.result;
-}
-
-async function loadRoom(code) {
-  const key = code.toUpperCase();
-  const kv = getKvConfig();
-  if (kv) {
-    try {
-      const raw = await kvCommand(kv, ['GET', `gl_room:${key}`]);
-      if (!raw) return memRooms.get(key) || null;
-      const parsed = JSON.parse(raw);
-      memRooms.set(key, parsed);
-      return parsed;
-    } catch {
-      return memRooms.get(key) || null;
-    }
-  }
-  return memRooms.get(key) || null;
-}
-
-async function saveRoom(room) {
-  memRooms.set(room.code, room);
-  const kv = getKvConfig();
-  if (kv) {
-    try {
-      await kvCommand(kv, ['SET', `gl_room:${room.code}`, JSON.stringify(room), 'EX', ROOM_TTL_SEC]);
-    } catch {
-      // Fallback already cached in memory
-    }
-  }
-}
-
-async function deleteRoom(code) {
-  memRooms.delete(code);
-  const kv = getKvConfig();
-  if (kv) {
-    try {
-      await kvCommand(kv, ['DEL', `gl_room:${code}`]);
-    } catch {
-      // ignore
-    }
-  }
-}
-
 async function generateRoomCode() {
   for (let attempt = 0; attempt < 24; attempt++) {
     let code = '';
     for (let i = 0; i < 5; i++) {
       code += ROOM_CHARS[Math.floor(Math.random() * ROOM_CHARS.length)];
     }
-    const existing = await loadRoom(code);
+    const existing = await loadRoomDoc(code);
     if (!existing) return code;
   }
   return `R${Date.now().toString(36).slice(-4).toUpperCase()}`;
-}
-
-function pruneStalePlayers(room, now) {
-  let changed = false;
-  const keep = [];
-  const droppedIds = new Set();
-
-  for (const p of room.players) {
-    if (now - (p.lastSeen || now) > STALE_PLAYER_MS) {
-      droppedIds.add(p.id);
-      changed = true;
-    } else {
-      keep.push(p);
-    }
-  }
-
-  if (changed) {
-    room.players = keep;
-    for (const id of droppedIds) {
-      if (room.playerStates) delete room.playerStates[id];
-      if (room.signalQueues) delete room.signalQueues[id];
-      if (room.pvpQueues) delete room.pvpQueues[id];
-    }
-    if (room.players.length > 0 && droppedIds.has(room.hostId)) {
-      room.hostId = room.players[0].id;
-    }
-  }
-  return changed;
 }
 
 function serializeRoom(room) {
@@ -200,13 +116,12 @@ export default async function handler(req, res) {
     return;
   }
 
-  const kvConfigured = Boolean(getKvConfig());
+  const info = await getStorageInfo();
   if (req.method === 'GET') {
     sendJson(res, 200, {
       ok: true,
-      service: 'ghostloop-vercel-room',
-      storage: kvConfigured ? 'redis-kv' : 'memory',
-      rooms: memRooms.size
+      service: 'ghostloop-vercel-mongo',
+      storage: info.storage
     });
     return;
   }
@@ -221,7 +136,13 @@ export default async function handler(req, res) {
   const now = Date.now();
 
   if (action === 'ping') {
-    sendJson(res, 200, { ok: true, t: Number(body.t) || 0, serverTime: now, storage: kvConfigured ? 'redis-kv' : 'memory' });
+    sendJson(res, 200, { ok: true, t: Number(body.t) || 0, serverTime: now, storage: info.storage });
+    return;
+  }
+
+  if (action === 'leaderboard') {
+    const entries = await fetchTopLeaderboard(sanitizeMapId(body.mapId || 'MP1'), 10);
+    sendJson(res, 200, { ok: true, entries, storage: info.storage });
     return;
   }
 
@@ -262,24 +183,22 @@ export default async function handler(req, res) {
       pvpQueues: {},
       bossState: null
     };
-    await saveRoom(room);
-    sendJson(res, 200, { ok: true, selfId, room: serializeRoom(room), storage: kvConfigured ? 'redis-kv' : 'memory' });
+    const usedStorage = await saveRoomDoc(room);
+    sendJson(res, 200, { ok: true, selfId, room: serializeRoom(room), storage: usedStorage });
     return;
   }
 
   const code = String(body.code || '').trim().toUpperCase();
-  const room = await loadRoom(code);
+  let room = await loadRoomDoc(code);
   if (!room) {
     sendJson(res, 404, {
-      error: kvConfigured
-        ? `Room ${code || '-----'} not found or expired.`
-        : `Room ${code || '-----'} not found (if using Vercel multi-instance without KV, try dedicated WS URL).`,
+      error: `Room ${code || '-----'} not found or expired.`,
       code: 'NOT_FOUND'
     });
     return;
   }
 
-  pruneStalePlayers(room, now);
+  pruneStalePlayersFromRoom(room, now);
 
   if (action === 'join') {
     const selfId = String(body.peerId || generateId('v'));
@@ -310,8 +229,8 @@ export default async function handler(req, res) {
     } else {
       existing.lastSeen = now;
     }
-    await saveRoom(room);
-    sendJson(res, 200, { ok: true, selfId, room: serializeRoom(room), storage: kvConfigured ? 'redis-kv' : 'memory' });
+    const usedStorage = await saveRoomDoc(room);
+    sendJson(res, 200, { ok: true, selfId, room: serializeRoom(room), storage: usedStorage });
     return;
   }
 
@@ -325,14 +244,14 @@ export default async function handler(req, res) {
     if (room.signalQueues) delete room.signalQueues[peerId];
     if (room.pvpQueues) delete room.pvpQueues[peerId];
     if (room.players.length === 0) {
-      await deleteRoom(code);
+      await deleteRoomDoc(code);
       sendJson(res, 200, { ok: true, room: null });
       return;
     }
     if (room.hostId === peerId) {
       room.hostId = room.players[0].id;
     }
-    await saveRoom(room);
+    await saveRoomDoc(room);
     sendJson(res, 200, { ok: true, room: serializeRoom(room) });
     return;
   }
@@ -344,7 +263,7 @@ export default async function handler(req, res) {
       me.mapId = room.allowIndependentMaps ? sanitizeMapId(body.mapId) : room.mapId;
     }
     if (typeof body.ready === 'boolean') me.ready = body.ready;
-    await saveRoom(room);
+    await saveRoomDoc(room);
     sendJson(res, 200, { ok: true, room: serializeRoom(room) });
     return;
   }
@@ -360,7 +279,7 @@ export default async function handler(req, res) {
         p.mapId = room.mapId;
       }
     }
-    await saveRoom(room);
+    await saveRoomDoc(room);
     sendJson(res, 200, { ok: true, room: serializeRoom(room) });
     return;
   }
@@ -377,7 +296,7 @@ export default async function handler(req, res) {
       p.finished = false;
       p.finishTime = 0;
     }
-    await saveRoom(room);
+    await saveRoomDoc(room);
     sendJson(res, 200, { ok: true, room: serializeRoom(room) });
     return;
   }
@@ -388,7 +307,7 @@ export default async function handler(req, res) {
       p.ready = p.id === room.hostId;
       p.finished = false;
     }
-    await saveRoom(room);
+    await saveRoomDoc(room);
     sendJson(res, 200, { ok: true, room: serializeRoom(room) });
     return;
   }
@@ -398,12 +317,25 @@ export default async function handler(req, res) {
     me.finishTime = Number(body.time) || 0;
     me.kills = Number(body.kills) || me.kills;
     me.deaths = Number(body.deaths) || me.deaths;
-    await saveRoom(room);
+    await saveRoomDoc(room);
+    await recordLeaderboardEntry({
+      code: room.code,
+      mode: room.mode,
+      mapId: body.mapId || me.mapId,
+      playerName: me.name,
+      heroClass: me.heroClass,
+      finishTime: me.finishTime,
+      kills: me.kills,
+      deaths: me.deaths
+    });
     sendJson(res, 200, { ok: true, room: serializeRoom(room) });
     return;
   }
 
   if (action === 'sync') {
+    let remoteStateObj = null;
+    let meFields = null;
+
     if (me && body.state && typeof body.state === 'object') {
       const s = body.state;
       me.sector = Number(s.sector) || 0;
@@ -414,7 +346,15 @@ export default async function handler(req, res) {
       if (s.mapId) {
         me.mapId = room.allowIndependentMaps ? sanitizeMapId(s.mapId) : room.mapId;
       }
-      room.playerStates[peerId] = {
+      meFields = {
+        sector: me.sector,
+        kills: me.kills,
+        deaths: me.deaths,
+        hp: me.hp,
+        heroClass: me.heroClass,
+        mapId: me.mapId
+      };
+      remoteStateObj = {
         type: 'REMOTE_STATE',
         id: peerId,
         name: me.name,
@@ -446,46 +386,29 @@ export default async function handler(req, res) {
       };
     }
 
-    // Queue outgoing WebRTC SDP / ICE signals
-    if (Array.isArray(body.signalsOut)) {
-      for (const sig of body.signalsOut) {
-        if (!sig || !sig.toId) continue;
-        const targetId = String(sig.toId);
-        if (!room.signalQueues[targetId]) room.signalQueues[targetId] = [];
-        room.signalQueues[targetId].push({
-          fromId: peerId,
-          kind: sig.kind,
-          payload: sig.payload
-        });
-      }
-    }
-
-    // Queue outgoing PvP hits in Duel mode
+    const formattedPvpHits = [];
     if (room.mode === 'duel' && Array.isArray(body.pvpHitsOut) && me) {
       for (const hit of body.pvpHitsOut) {
         if (!hit || !hit.targetId) continue;
-        const targetId = String(hit.targetId);
-        if (!room.pvpQueues[targetId]) room.pvpQueues[targetId] = [];
-        room.pvpQueues[targetId].push({
-          type: 'PVP_DAMAGE',
-          attackerId: peerId,
-          attackerName: me.name,
-          dmg: Math.max(10, Math.min(100, Number(hit.dmg) || 40)),
-          weapon: sanitizeHeroClass(hit.weapon || me.heroClass),
-          slashStyle: Number(hit.slashStyle) || 0
+        formattedPvpHits.push({
+          targetId: String(hit.targetId),
+          packet: {
+            type: 'PVP_DAMAGE',
+            attackerId: peerId,
+            attackerName: me.name,
+            dmg: Math.max(10, Math.min(100, Number(hit.dmg) || 40)),
+            weapon: sanitizeHeroClass(hit.weapon || me.heroClass),
+            slashStyle: Number(hit.slashStyle) || 0
+          }
         });
       }
     }
 
-    // Record Co-op Boss HP sync
+    let nextBossHit = null;
     if (room.mode === 'coop' && body.bossHit && me) {
       const b = body.bossHit;
-      if (
-        !room.bossState ||
-        room.bossState.bossId !== b.bossId ||
-        Number(b.hp) < room.bossState.hp
-      ) {
-        room.bossState = {
+      if (!room.bossState || room.bossState.bossId !== b.bossId || Number(b.hp) < room.bossState.hp) {
+        nextBossHit = {
           type: 'BOSS_SYNC',
           fromId: peerId,
           mapId: me.mapId,
@@ -496,18 +419,51 @@ export default async function handler(req, res) {
       }
     }
 
+    // Atomic MongoDB field-level update & queue drain (safe under concurrent Vercel player polls)
+    const mongoRes = await atomicSyncRoomDoc(code, peerId, {
+      remoteState: remoteStateObj,
+      meFields,
+      signalsOut: body.signalsOut,
+      pvpHitsOut: formattedPvpHits,
+      bossHit: nextBossHit,
+      now
+    });
+
+    let signalsForMe;
+    let pvpHitsForMe;
+    if (mongoRes && mongoRes.room) {
+      room = mongoRes.room;
+      signalsForMe = mongoRes.signalsForMe;
+      pvpHitsForMe = mongoRes.pvpHitsForMe;
+    } else {
+      // In-memory fallback sync when MONGODB_URI is not set
+      if (remoteStateObj) room.playerStates[peerId] = remoteStateObj;
+      if (Array.isArray(body.signalsOut)) {
+        for (const sig of body.signalsOut) {
+          if (!sig || !sig.toId) continue;
+          const tid = String(sig.toId);
+          if (!room.signalQueues[tid]) room.signalQueues[tid] = [];
+          room.signalQueues[tid].push({ fromId: peerId, kind: sig.kind, payload: sig.payload });
+        }
+      }
+      for (const h of formattedPvpHits) {
+        if (!room.pvpQueues[h.targetId]) room.pvpQueues[h.targetId] = [];
+        room.pvpQueues[h.targetId].push(h.packet);
+      }
+      if (nextBossHit) room.bossState = nextBossHit;
+
+      signalsForMe = room.signalQueues[peerId] || [];
+      room.signalQueues[peerId] = [];
+      pvpHitsForMe = room.pvpQueues[peerId] || [];
+      room.pvpQueues[peerId] = [];
+      await saveRoomDoc(room);
+    }
+
     const remoteStates = [];
     for (const [id, st] of Object.entries(room.playerStates || {})) {
       if (id !== peerId) remoteStates.push(st);
     }
 
-    const signalsForMe = room.signalQueues[peerId] || [];
-    room.signalQueues[peerId] = [];
-
-    const pvpHitsForMe = room.pvpQueues[peerId] || [];
-    room.pvpQueues[peerId] = [];
-
-    await saveRoom(room);
     sendJson(res, 200, {
       ok: true,
       room: serializeRoom(room),

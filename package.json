@@ -13,6 +13,7 @@
     "gen:assets": "node scripts/generate-assets.mjs"
   },
   "dependencies": {
+    "mongodb": "^7.9.1",
     "three": "^0.170.0"
   },
   "devDependencies": {

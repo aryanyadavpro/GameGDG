@@ -1,5 +1,12 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
+import {
+  deleteRoomDoc,
+  getStorageInfo,
+  loadRoomDoc,
+  recordLeaderboardEntry,
+  saveRoomDoc
+} from './mongoStore.mjs';
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const ROOM_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -234,6 +241,7 @@ export function attachRoomHub(httpServer, wsPath = '/ws-mp') {
     room.players.delete(peer.id);
     if (room.players.size === 0) {
       rooms.delete(room.code);
+      void deleteRoomDoc(room.code);
       return;
     }
     if (room.hostId === peer.id) {
@@ -241,7 +249,21 @@ export function attachRoomHub(httpServer, wsPath = '/ws-mp') {
       room.hostId = nextHost.id;
       broadcastRoom(room, { type: 'HOST_MIGRATED', hostId: room.hostId });
     }
-    broadcastRoom(room, { type: 'ROOM_SNAPSHOT', room: serializeRoom(room) });
+    const snap = serializeRoom(room);
+    void saveRoomDoc({ ...snap, playerStates: {}, signalQueues: {}, pvpQueues: {}, bossState: null });
+    broadcastRoom(room, { type: 'ROOM_SNAPSHOT', room: snap });
+  };
+
+  const persistRoomAsync = (room) => {
+    const snap = serializeRoom(room);
+    void saveRoomDoc({
+      ...snap,
+      players: snap.players.map((p) => ({ ...p, lastSeen: Date.now() })),
+      playerStates: {},
+      signalQueues: {},
+      pvpQueues: {},
+      bossState: null
+    });
   };
 
   const handleMessage = (peer, rawText) => {
@@ -298,53 +320,81 @@ export function attachRoomHub(httpServer, wsPath = '/ws-mp') {
         peer.roomCode = code;
 
         const snapshot = serializeRoom(room);
+        persistRoomAsync(room);
         peer.ws.sendJson({ type: 'ROOM_JOINED', selfId: peer.id, room: snapshot });
         break;
       }
 
       case 'JOIN_ROOM': {
         const code = String(msg.code || '').trim().toUpperCase();
-        const room = rooms.get(code);
-        if (!room) {
-          peer.ws.sendJson({ type: 'ERROR', code: 'NOT_FOUND', message: `Room ${code || '-----'} not found.` });
-          return;
-        }
-        if (room.players.size >= room.maxPlayers && !room.players.has(peer.id)) {
-          peer.ws.sendJson({ type: 'ERROR', code: 'FULL', message: `Room ${code} is full (${room.maxPlayers}/${room.maxPlayers}).` });
-          return;
-        }
+        const tryJoin = async () => {
+          let room = rooms.get(code);
+          if (!room) {
+            const dbDoc = await loadRoomDoc(code);
+            if (dbDoc) {
+              room = {
+                code: dbDoc.code,
+                hostId: dbDoc.hostId,
+                mode: dbDoc.mode || 'race',
+                mapId: dbDoc.mapId || 'MP1',
+                allowIndependentMaps: dbDoc.allowIndependentMaps !== false,
+                maxPlayers: dbDoc.maxPlayers || 6,
+                state: dbDoc.state || 'lobby',
+                startedAt: dbDoc.startedAt || 0,
+                players: new Map()
+              };
+              for (const dp of dbDoc.players || []) {
+                const existingPeer = peers.get(dp.id);
+                if (existingPeer) {
+                  room.players.set(dp.id, { ...dp, ws: existingPeer.ws });
+                }
+              }
+              rooms.set(code, room);
+            }
+          }
+          if (!room) {
+            peer.ws.sendJson({ type: 'ERROR', code: 'NOT_FOUND', message: `Room ${code || '-----'} not found.` });
+            return;
+          }
+          if (room.players.size >= room.maxPlayers && !room.players.has(peer.id)) {
+            peer.ws.sendJson({ type: 'ERROR', code: 'FULL', message: `Room ${code} is full (${room.maxPlayers}/${room.maxPlayers}).` });
+            return;
+          }
 
-        removePeerFromRoom(peer);
-        const usedColors = new Set([...room.players.values()].map((p) => p.trimHex));
-        const trimHex = TRIM_PALETTE.find((c) => !usedColors.has(c)) ?? TRIM_PALETTE[room.players.size % TRIM_PALETTE.length];
-        const chosenMap = room.allowIndependentMaps ? sanitizeMapId(msg.mapId || room.mapId) : room.mapId;
+          removePeerFromRoom(peer);
+          const usedColors = new Set([...room.players.values()].map((p) => p.trimHex));
+          const trimHex = TRIM_PALETTE.find((c) => !usedColors.has(c)) ?? TRIM_PALETTE[room.players.size % TRIM_PALETTE.length];
+          const chosenMap = room.allowIndependentMaps ? sanitizeMapId(msg.mapId || room.mapId) : room.mapId;
 
-        const player = {
-          id: peer.id,
-          name: sanitizeName(msg.name),
-          heroClass: sanitizeHeroClass(msg.heroClass),
-          mapId: chosenMap,
-          trimHex,
-          ready: false,
-          sector: 0,
-          kills: 0,
-          deaths: 0,
-          hp: 150,
-          finished: false,
-          finishTime: 0,
-          ws: peer.ws
+          const player = {
+            id: peer.id,
+            name: sanitizeName(msg.name),
+            heroClass: sanitizeHeroClass(msg.heroClass),
+            mapId: chosenMap,
+            trimHex,
+            ready: false,
+            sector: 0,
+            kills: 0,
+            deaths: 0,
+            hp: 150,
+            finished: false,
+            finishTime: 0,
+            ws: peer.ws
+          };
+          if (room.players.size === 0) room.hostId = peer.id;
+          room.players.set(peer.id, player);
+          peer.roomCode = code;
+
+          const snapshot = serializeRoom(room);
+          persistRoomAsync(room);
+          peer.ws.sendJson({ type: 'ROOM_JOINED', selfId: peer.id, room: snapshot });
+          broadcastRoom(room, { type: 'ROOM_SNAPSHOT', room: snapshot }, peer.id);
+
+          if (room.state === 'playing') {
+            peer.ws.sendJson({ type: 'MATCH_START', room: snapshot });
+          }
         };
-        room.players.set(peer.id, player);
-        peer.roomCode = code;
-
-        const snapshot = serializeRoom(room);
-        peer.ws.sendJson({ type: 'ROOM_JOINED', selfId: peer.id, room: snapshot });
-        broadcastRoom(room, { type: 'ROOM_SNAPSHOT', room: snapshot }, peer.id);
-
-        // Allow hot-joining an active match cleanly
-        if (room.state === 'playing') {
-          peer.ws.sendJson({ type: 'MATCH_START', room: snapshot });
-        }
+        void tryJoin();
         break;
       }
 
@@ -362,6 +412,7 @@ export function attachRoomHub(httpServer, wsPath = '/ws-mp') {
         if (typeof msg.ready === 'boolean') player.ready = msg.ready;
 
         broadcastRoom(room, { type: 'ROOM_SNAPSHOT', room: serializeRoom(room) });
+        persistRoomAsync(room);
         break;
       }
 
@@ -381,6 +432,7 @@ export function attachRoomHub(httpServer, wsPath = '/ws-mp') {
           }
         }
         broadcastRoom(room, { type: 'ROOM_SNAPSHOT', room: serializeRoom(room) });
+        persistRoomAsync(room);
         break;
       }
 
@@ -400,6 +452,7 @@ export function attachRoomHub(httpServer, wsPath = '/ws-mp') {
           p.finishTime = 0;
         }
         const snapshot = serializeRoom(room);
+        persistRoomAsync(room);
         broadcastRoom(room, { type: 'MATCH_START', room: snapshot });
         break;
       }
@@ -413,6 +466,7 @@ export function attachRoomHub(httpServer, wsPath = '/ws-mp') {
           p.ready = p.id === room.hostId;
           p.finished = false;
         }
+        persistRoomAsync(room);
         broadcastRoom(room, { type: 'ROOM_SNAPSHOT', room: serializeRoom(room) });
         break;
       }
@@ -516,6 +570,17 @@ export function attachRoomHub(httpServer, wsPath = '/ws-mp') {
         player.finishTime = Number(msg.time) || 0;
         player.kills = Number(msg.kills) || player.kills;
         player.deaths = Number(msg.deaths) || player.deaths;
+        persistRoomAsync(room);
+        void recordLeaderboardEntry({
+          code: room.code,
+          mode: room.mode,
+          mapId: msg.mapId || player.mapId,
+          playerName: player.name,
+          heroClass: player.heroClass,
+          finishTime: player.finishTime,
+          kills: player.kills,
+          deaths: player.deaths
+        });
         broadcastRoom(room, { type: 'ROOM_SNAPSHOT', room: serializeRoom(room) });
         break;
       }
@@ -591,8 +656,10 @@ export async function createStandaloneRoomServer({ port = 3001, host = '0.0.0.0'
   const server = http.createServer((req, res) => {
     const reqPath = (req.url || '/').split('?')[0];
     if (reqPath === '/health') {
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ ok: true, rooms: hub.getRoomCount(), peers: hub.getPeerCount() }));
+      void getStorageInfo().then((info) => {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, storage: info.storage, rooms: hub.getRoomCount(), peers: hub.getPeerCount() }));
+      });
       return;
     }
     res.writeHead(404);

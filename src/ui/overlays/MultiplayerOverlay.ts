@@ -189,9 +189,9 @@ export class MultiplayerOverlay {
           </div>
         </div>
 
-        <!-- Vercel Cloud / Dedicated Server Endpoint Bar -->
+        <!-- Vercel Cloud / MongoDB / Dedicated Server Endpoint Bar -->
         <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid rgba(124,141,168,0.25);padding-top:10px;font-family:var(--font-mono);font-size:10px;color:#8CA0BE;">
-          <span>AUTO TRANSPORT: VERCEL CLOUD (/api/room) + WEBRTC P2P • OPTIONAL DEDICATED WS:</span>
+          <span>BACKEND: MONGODB + VERCEL (/api/room) + WEBRTC P2P • OPTIONAL DEDICATED WS:</span>
           <div style="display:flex;gap:6px;align-items:center;">
             <input id="mp-ws-url-input" type="text" placeholder="wss://your-ws-server/ws-mp (optional)" style="width:230px;padding:4px 8px;background:#08101D;border:1px solid rgba(124,141,168,0.45);color:#E8F1FF;font-family:var(--font-mono);font-size:10px;" />
             <button id="mp-ws-url-btn" class="chamfer" style="padding:4px 10px;border:1px solid rgba(0,240,255,0.5);background:rgba(0,240,255,0.12);color:#00F0FF;font-family:var(--font-mono);font-size:10px;cursor:pointer;">APPLY</button>
@@ -392,7 +392,7 @@ export class MultiplayerOverlay {
       this.statusBadgeEl.style.color = '#22FF9A';
       this.statusBadgeEl.style.borderColor = '#22FF9A';
     } else if (transport === 'cloud-relay') {
-      const storeTag = this.client.cloudStorage === 'redis-kv' ? 'KV' : 'CLOUD';
+      const storeTag = this.client.cloudStorage === 'mongodb' ? 'MONGO' : 'CLOUD';
       this.statusBadgeEl.textContent = `VERCEL ${storeTag} • ${pingMs || 1}ms`;
       this.statusBadgeEl.style.color = '#00F0FF';
       this.statusBadgeEl.style.borderColor = '#00F0FF';

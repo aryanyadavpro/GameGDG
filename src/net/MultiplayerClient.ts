@@ -62,7 +62,7 @@ export class MultiplayerClient {
   public selfId = '';
   public room: RoomSnapshot | null = null;
   public transport: TransportKind = 'disconnected';
-  public cloudStorage: 'unknown' | 'memory' | 'redis-kv' = 'unknown';
+  public cloudStorage: 'unknown' | 'memory' | 'mongodb' = 'unknown';
   public pingMs = 0;
 
   private ws: WebSocket | null = null;
@@ -244,7 +244,7 @@ export class MultiplayerClient {
         return;
       }
       this.pingMs = Math.max(1, Math.round(performance.now() - t0));
-      this.cloudStorage = data.storage === 'redis-kv' ? 'redis-kv' : 'memory';
+      this.cloudStorage = data.storage === 'mongodb' ? 'mongodb' : 'memory';
       this.transport = 'cloud-relay';
       if (!this.selfId) {
         this.selfId = this.localPeerId;
@@ -521,7 +521,7 @@ export class MultiplayerClient {
       };
       this.pingMs = Math.max(1, Math.round(performance.now() - t0));
       if (data.storage) {
-        this.cloudStorage = data.storage === 'redis-kv' ? 'redis-kv' : 'memory';
+        this.cloudStorage = data.storage === 'mongodb' ? 'mongodb' : 'memory';
       }
       if (!res.ok || data.error) {
         this.onError?.(data.error || `Server error (${res.status})`);

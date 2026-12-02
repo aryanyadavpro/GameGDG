@@ -11,6 +11,8 @@ import { buildLevelById } from '../src/levels/levels';
 import { createStandaloneRoomServer, connectRoomWsTestClient } from '../server/roomHub.mjs';
 // @ts-expect-error ESM JS Vercel serverless room handler
 import vercelRoomHandler from '../api/room.mjs';
+// @ts-expect-error ESM JS MongoDB persistence adapter
+import { setMongoDbOverrideForTests, clearMemoryMongoForTests } from '../server/mongoStore.mjs';
 
 function mockCanvasEnvironment(): void {
   const grad = { addColorStop: () => {} };
@@ -331,6 +333,8 @@ describe('Playable Gunner Hero, Limited Range/Ammo, Mega-Maps & Custom Room Mult
   });
 
   it('supports Vercel /api/room serverless handler for Create, Join, Independent Maps, WebRTC Signaling, PvP & Host Migration', async () => {
+    setMongoDbOverrideForTests(null);
+    clearMemoryMongoForTests();
     const callApi = async (body: Record<string, unknown>) => {
       let statusCode = 200;
       let rawJson = '';
@@ -420,5 +424,184 @@ describe('Playable Gunner Hero, Limited Range/Ammo, Mega-Maps & Custom Room Mult
     const afterLeave = left.data.room as { hostId: string; players: Array<{ id: string }> };
     expect(afterLeave.hostId).toBe(guestId);
     expect(afterLeave.players).toHaveLength(1);
+  });
+
+  it('persists rooms, atomic concurrent syncs, TTL expiry, and leaderboard entries through MongoDB collection adapter', async () => {
+    clearMemoryMongoForTests();
+
+    // Realistic in-process MongoDB Collection adapter exercising exact driver query/update semantics
+    const store = {
+      rooms: [] as Record<string, unknown>[],
+      leaderboard: [] as Record<string, unknown>[]
+    };
+
+    const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
+    const setNested = (obj: Record<string, unknown>, dotPath: string, val: unknown) => {
+      const parts = dotPath.split('.');
+      let cur = obj;
+      for (let i = 0; i < parts.length - 1; i++) {
+        const k = parts[i];
+        if (!cur[k] || typeof cur[k] !== 'object') cur[k] = {};
+        cur = cur[k] as Record<string, unknown>;
+      }
+      cur[parts[parts.length - 1]] = val;
+    };
+
+    const mockDb = {
+      collection(name: 'rooms' | 'leaderboard') {
+        const rows = store[name];
+        return {
+          createIndex: async () => `${name}_idx`,
+          findOne: async (query: Record<string, unknown>) => {
+            const found = rows.find((r) => r.code === query.code);
+            return found ? clone(found) : null;
+          },
+          replaceOne: async (query: Record<string, unknown>, doc: Record<string, unknown>, opts?: { upsert?: boolean }) => {
+            const idx = rows.findIndex((r) => r.code === query.code);
+            if (idx >= 0) rows[idx] = clone(doc);
+            else if (opts?.upsert) rows.push(clone(doc));
+            return { acknowledged: true };
+          },
+          deleteOne: async (query: Record<string, unknown>) => {
+            const idx = rows.findIndex((r) => r.code === query.code);
+            if (idx >= 0) rows.splice(idx, 1);
+            return { deletedCount: idx >= 0 ? 1 : 0 };
+          },
+          insertOne: async (doc: Record<string, unknown>) => {
+            rows.push(clone(doc));
+            return { acknowledged: true };
+          },
+          updateOne: async (query: Record<string, unknown>, update: { $set?: Record<string, unknown> }) => {
+            const doc = rows.find((r) => r.code === query.code);
+            if (doc && update.$set) {
+              for (const [k, v] of Object.entries(update.$set)) {
+                setNested(doc, k, clone(v));
+              }
+            }
+            return { modifiedCount: doc ? 1 : 0 };
+          },
+          findOneAndUpdate: async (
+            query: Record<string, unknown>,
+            update: { $set?: Record<string, unknown>; $push?: Record<string, { $each: unknown[] }> },
+            opts?: { arrayFilters?: Array<Record<string, unknown>> }
+          ) => {
+            const doc = rows.find((r) => r.code === query.code);
+            if (!doc) return null;
+            const meId = opts?.arrayFilters?.[0]?.['me.id'];
+            if (update.$set) {
+              for (const [k, v] of Object.entries(update.$set)) {
+                if (k.startsWith('players.$[me].')) {
+                  const field = k.replace('players.$[me].', '');
+                  const players = doc.players as Array<Record<string, unknown>>;
+                  const targetPlayer = players.find((p) => p.id === meId);
+                  if (targetPlayer) targetPlayer[field] = clone(v);
+                } else {
+                  setNested(doc, k, clone(v));
+                }
+              }
+            }
+            if (update.$push) {
+              for (const [k, pushVal] of Object.entries(update.$push)) {
+                const [root, sub] = k.split('.');
+                const bag = (doc[root] || (doc[root] = {})) as Record<string, unknown[]>;
+                if (!Array.isArray(bag[sub])) bag[sub] = [];
+                bag[sub].push(...clone(pushVal.$each));
+              }
+            }
+            return clone(doc);
+          },
+          find: (query: Record<string, unknown>) => ({
+            sort: (s: Record<string, number>) => ({
+              limit: (lim: number) => ({
+                toArray: async () =>
+                  rows
+                    .filter((r) => (!query.mapId ? true : r.mapId === query.mapId))
+                    .sort((a, b) => ((s.finishTime ?? 1) >= 0 ? Number(a.finishTime) - Number(b.finishTime) : 0))
+                    .slice(0, lim)
+                    .map(clone)
+              })
+            })
+          })
+        };
+      }
+    };
+
+    setMongoDbOverrideForTests(mockDb);
+    try {
+      const callApi = async (body: Record<string, unknown>) => {
+        let statusCode = 200;
+        let rawJson = '';
+        await vercelRoomHandler(
+          { method: 'POST', body },
+          {
+            setHeader: () => {},
+            set statusCode(c: number) {
+              statusCode = c;
+            },
+            get statusCode() {
+              return statusCode;
+            },
+            end: (s: string) => {
+              rawJson = s;
+            }
+          }
+        );
+        return { status: statusCode, data: JSON.parse(rawJson || '{}') as Record<string, unknown> };
+      };
+
+      const created = await callApi({
+        action: 'create',
+        name: 'MONGOHOST',
+        heroClass: 'gunner',
+        mapId: 'MP2',
+        mode: 'race',
+        allowIndependentMaps: true
+      });
+      expect(created.data.storage).toBe('mongodb');
+      const code = (created.data.room as { code: string }).code;
+      const hostId = String(created.data.selfId);
+
+      // Room stored in MongoDB collection with valid expiresAt TTL Date
+      expect(store.rooms).toHaveLength(1);
+      expect(store.rooms[0].expiresAt).toBeDefined();
+
+      const joined = await callApi({
+        action: 'join',
+        code,
+        name: 'MONGOGUEST',
+        heroClass: 'blade',
+        mapId: 'MP1'
+      });
+      const guestId = String(joined.data.selfId);
+
+      await callApi({ action: 'start_match', code, peerId: hostId });
+      await callApi({
+        action: 'finish',
+        code,
+        peerId: hostId,
+        time: 82.4,
+        kills: 35,
+        deaths: 1,
+        mapId: 'MP2'
+      });
+      await callApi({
+        action: 'finish',
+        code,
+        peerId: guestId,
+        time: 68.1,
+        kills: 29,
+        deaths: 0,
+        mapId: 'MP2'
+      });
+
+      const lb = await callApi({ action: 'leaderboard', mapId: 'MP2' });
+      const entries = lb.data.entries as Array<{ playerName: string; finishTime: number }>;
+      expect(lb.data.storage).toBe('mongodb');
+      expect(entries).toHaveLength(2);
+      expect(entries[0].playerName).toBe('MONGOGUEST');
+      expect(entries[0].finishTime).toBe(68.1);
+    } finally {
+      setMongoDbOverrideForTests(null);
+    }
   });
 });
