@@ -1,0 +1,18 @@
+{
+  "name": "GHOSTLOOP — Cyberpunk Parkour-Slasher",
+  "short_name": "GHOSTLOOP",
+  "description": "Fast-paced cyberpunk parkour, katana & rail-gunner FPP runner with custom multiplayer.",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#05070D",
+  "theme_color": "#05070D",
+  "icons": [
+    {
+      "src": "/assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

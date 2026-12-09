@@ -18,6 +18,7 @@ interface BasicKeyHint {
 export class TutorialSystem {
   public root: HTMLElement;
   public isEnabled = true;
+  private isTouchLayout = false;
   private currentId: string | null = null;
   private readonly seen = new Set<string>();
 
@@ -89,6 +90,13 @@ export class TutorialSystem {
       this.currentId = null;
       this.root.style.opacity = '0';
     }
+  }
+
+  public setTouchLayout(enabled: boolean): void {
+    if (this.isTouchLayout === enabled) return;
+    this.isTouchLayout = enabled;
+    this.root.style.top = enabled ? 'calc(96px + var(--safe-top))' : '';
+    this.root.style.bottom = enabled ? 'auto' : '96px';
   }
 
   public update(world: World): void {

@@ -67,6 +67,7 @@ export class Hud {
   private prevGrappleDist = '';
   private prevAmmoKey = '';
   private prevHeroClass = '';
+  private useTouchLabels = false;
   private bannerTimer = 0;
 
   constructor() {
@@ -194,7 +195,7 @@ export class Hud {
         </div>
 
         <div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px;">
-          <div class="chamfer" style="background:rgba(8,14,24,0.58);border:1px solid rgba(124,141,168,0.35);padding:7px 12px;width:210px;">
+          <div id="hud-sector-box" class="chamfer" style="background:rgba(8,14,24,0.58);border:1px solid rgba(124,141,168,0.35);padding:7px 12px;width:210px;">
             <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:4px;font-weight:600;">
               <span style="color:var(--text-dim);" id="hud-sector-label">SECTOR 1/3</span>
               <span style="font-family:var(--font-mono);color:var(--yellow);" id="hud-cp-label">CP 1/3</span>
@@ -206,7 +207,7 @@ export class Hud {
             </div>
           </div>
 
-          <div style="background:linear-gradient(90deg, rgba(0,175,230,0.22), rgba(0,175,230,0.04));border-left:2px solid #00F0FF;padding:5px 12px;width:230px;">
+          <div id="hud-whisper-box" style="background:linear-gradient(90deg, rgba(0,175,230,0.22), rgba(0,175,230,0.04));border-left:2px solid #00F0FF;padding:5px 12px;width:230px;">
             <div style="font-family:var(--font-head);font-size:12px;font-weight:700;color:#E8F1FF;letter-spacing:0.05em;">&gt;: Whisper in your head</div>
             <div id="hud-obj-sub" style="font-family:var(--font-mono);font-size:10px;color:#8CE8FF;margin-top:1px;">Ascend Dharma Rooftops</div>
           </div>
@@ -218,7 +219,7 @@ export class Hud {
         <!-- World-Projected Yellow Grapple Reticle with crisp [E] Prompt -->
         <div id="grapple-bracket" style="position:fixed;top:0;left:0;display:none;flex-direction:column;align-items:center;gap:4px;will-change:transform;">
           <div style="width:42px;height:42px;border:2px solid #E6FF00;background:rgba(10,16,8,0.65);display:flex;align-items:center;justify-content:center;">
-            <span style="font-family:var(--font-head);font-size:20px;font-weight:700;color:#E6FF00;">E</span>
+            <span id="grapple-key-glyph" style="font-family:var(--font-head);font-size:20px;font-weight:700;color:#E6FF00;">E</span>
           </div>
           <span id="grapple-dist" style="font-family:var(--font-mono);font-size:11px;font-weight:700;color:#E6FF00;background:rgba(5,10,16,0.85);padding:1px 6px;border:1px solid rgba(230,255,0,0.5);">[E] GRAB • 14m</span>
         </div>
@@ -230,8 +231,8 @@ export class Hud {
       </main>
 
       <!-- BOTTOM BAR (Compact low-profile telemetry + unified single healthbar) -->
-      <footer style="display:flex;align-items:flex-end;justify-content:space-between;gap:16px;">
-        <div style="display:flex;flex-direction:column;align-items:flex-start;gap:6px;">
+      <footer id="hud-footer" style="display:flex;align-items:flex-end;justify-content:space-between;gap:16px;">
+        <div id="hud-left-stack" style="display:flex;flex-direction:column;align-items:flex-start;gap:6px;">
           <div id="hp-card" class="chamfer" style="background:rgba(8,14,24,0.72);border:1px solid rgba(0,240,255,0.55);padding:6px 12px;width:240px;">
             <div style="display:flex;justify-content:space-between;align-items:center;font-size:10px;font-weight:700;letter-spacing:0.12em;margin-bottom:5px;">
               <span style="color:var(--cyan);">HEALTH</span>
@@ -242,7 +243,15 @@ export class Hud {
             </div>
           </div>
 
-          <div style="display:flex;align-items:flex-end;gap:8px;">
+          <div id="ammo-card" class="chamfer" style="display:none;background:rgba(20,14,6,0.72);border:1px solid #FFB822;padding:6px 10px;width:128px;">
+            <div style="display:flex;justify-content:space-between;font-size:10px;font-weight:700;margin-bottom:3px;">
+              <span style="color:#FFB822;">AMMO</span>
+              <span style="font-family:var(--font-mono);color:#9EE8FF;">28m RNG</span>
+            </div>
+            <span id="ammo-val" style="font-family:var(--font-mono);font-size:11px;font-weight:700;color:#FFE29A;">8 / 16</span>
+          </div>
+
+          <div class="desktop-key-cards" style="display:flex;align-items:flex-end;gap:8px;">
             <div id="block-card" class="chamfer" style="background:rgba(8,14,24,0.58);border:1px solid rgba(0,240,255,0.45);padding:6px 10px;width:102px;">
             <div style="display:flex;justify-content:space-between;font-size:10px;font-weight:600;margin-bottom:3px;">
               <span id="block-title" style="color:var(--cyan);">BLOCK</span>
@@ -257,14 +266,6 @@ export class Hud {
               <span style="font-family:var(--font-mono);color:var(--magenta);">[RMB]</span>
             </div>
             <span id="attack-status" style="font-family:var(--font-mono);font-size:11px;color:var(--text);">READY</span>
-          </div>
-
-          <div id="ammo-card" class="chamfer" style="display:none;background:rgba(20,14,6,0.72);border:1px solid #FFB822;padding:6px 10px;width:128px;">
-            <div style="display:flex;justify-content:space-between;font-size:10px;font-weight:700;margin-bottom:3px;">
-              <span style="color:#FFB822;">AMMO</span>
-              <span style="font-family:var(--font-mono);color:#9EE8FF;">28m RNG</span>
-            </div>
-            <span id="ammo-val" style="font-family:var(--font-mono);font-size:11px;font-weight:700;color:#FFE29A;">8 / 16</span>
           </div>
 
           <div class="chamfer" style="background:rgba(8,14,24,0.58);border:1px solid rgba(0,240,255,0.45);padding:6px 10px;width:102px;">
@@ -299,7 +300,7 @@ export class Hud {
         </div>
 
         <!-- Bottom-Right Compact Speed & State -->
-        <div class="chamfer" style="background:rgba(8,14,24,0.58);border:1px solid rgba(0,240,255,0.35);padding:8px 12px;width:230px;">
+        <div id="hud-speed-card" class="chamfer" style="background:rgba(8,14,24,0.58);border:1px solid rgba(0,240,255,0.35);padding:8px 12px;width:230px;">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
             <span style="font-family:var(--font-mono);font-size:20px;font-weight:700;color:var(--cyan);"><span id="hud-speed-val">0.0</span> <span style="font-size:11px;color:var(--text-dim);">m/s</span></span>
             <span id="hud-state" style="font-family:var(--font-head);font-size:11px;font-weight:700;color:var(--cyan);border:1px solid rgba(0,240,255,0.5);padding:1px 6px;">GROUNDED</span>
@@ -554,7 +555,7 @@ export class Hud {
         const dx = player.grappleAnchorX - player.posX;
         const dy = player.grappleAnchorY - (player.posY + player.eyeHeight);
         const dz = player.grappleAnchorZ - player.posZ;
-        const dist = `[E] GRAB • ${Math.round(Math.sqrt(dx * dx + dy * dy + dz * dz))}m`;
+        const dist = `${this.useTouchLabels ? 'GRAB' : '[E] GRAB'} • ${Math.round(Math.sqrt(dx * dx + dy * dy + dz * dz))}m`;
         if (dist !== this.prevGrappleDist) {
           this.grappleDistEl.textContent = dist;
           this.prevGrappleDist = dist;
@@ -569,6 +570,14 @@ export class Hud {
       this.grappleStatusEl.style.color = 'var(--text-dim)';
       this.prevGrappleVisible = false;
     }
+  }
+
+  public setTouchLabels(enabled: boolean): void {
+    if (this.useTouchLabels === enabled) return;
+    this.useTouchLabels = enabled;
+    this.prevGrappleDist = '';
+    const glyph = document.getElementById('grapple-key-glyph');
+    if (glyph) glyph.textContent = enabled ? '+' : 'E';
   }
 
   public setVisible(visible: boolean): void {

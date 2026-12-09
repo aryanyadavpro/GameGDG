@@ -547,20 +547,24 @@ export class GameRenderer {
     });
   }
 
+  public handleViewportResize(w: number, h: number): void {
+    const safeW = Math.max(1, w);
+    const safeH = Math.max(1, h);
+    this.renderer.setSize(safeW, safeH);
+    if (this.composer) {
+      this.composer.setSize(safeW, safeH);
+    }
+    if (this.bloomPass) {
+      this.bloomPass.setSize(Math.max(1, Math.floor(safeW * 0.5)), Math.max(1, Math.floor(safeH * 0.5)));
+    }
+    if (this.gtaoPass) {
+      this.gtaoPass.setSize(Math.max(1, Math.floor(safeW * 0.5)), Math.max(1, Math.floor(safeH * 0.5)));
+    }
+  }
+
   private setupResize(): void {
     window.addEventListener('resize', () => {
-      const w = window.innerWidth;
-      const h = window.innerHeight;
-      this.renderer.setSize(w, h);
-      if (this.composer) {
-        this.composer.setSize(w, h);
-      }
-      if (this.bloomPass) {
-        this.bloomPass.setSize(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
-      }
-      if (this.gtaoPass) {
-        this.gtaoPass.setSize(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
-      }
+      this.handleViewportResize(window.innerWidth, window.innerHeight);
     });
   }
 

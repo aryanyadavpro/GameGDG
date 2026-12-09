@@ -19,6 +19,10 @@
   
   --cut: 12px;
   --t-snap: 90ms;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
 }
 
 * {
@@ -33,6 +37,8 @@ body {
   font-family: var(--font-ui);
   overflow: hidden;
   user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -55,4 +61,119 @@ body {
     transparent 1px,
     transparent 3px
   );
+}
+
+/* Mobile & Controller Responsive Layouts (zero backdrop-filter) */
+.gl-scrollable-overlay {
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+  padding: calc(10px + var(--safe-top)) calc(12px + var(--safe-right)) calc(12px + var(--safe-bottom)) calc(12px + var(--safe-left));
+}
+
+.gl-modal-card {
+  max-height: calc(100dvh - 24px - var(--safe-top) - var(--safe-bottom));
+  overflow-y: auto;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+}
+
+#hud-root {
+  padding: calc(14px + var(--safe-top)) calc(16px + var(--safe-right)) calc(14px + var(--safe-bottom)) calc(16px + var(--safe-left)) !important;
+}
+
+body.has-touch-controls .desktop-key-cards {
+  display: none !important;
+}
+
+body.has-touch-controls #hud-root {
+  padding: calc(8px + var(--safe-top)) calc(10px + var(--safe-right)) calc(8px + var(--safe-bottom)) calc(10px + var(--safe-left)) !important;
+}
+
+body.has-touch-controls #hud-footer {
+  pointer-events: none;
+}
+
+body.has-touch-controls #hud-left-stack {
+  position: fixed;
+  top: calc(38px + var(--safe-top));
+  left: calc(10px + var(--safe-left));
+  gap: 4px !important;
+}
+
+body.has-touch-controls #hp-card {
+  width: min(176px, 38vw) !important;
+  padding: 5px 8px !important;
+}
+
+body.has-touch-controls #ammo-card {
+  width: min(130px, 34vw) !important;
+  padding: 4px 8px !important;
+}
+
+body.has-touch-controls #hud-speed-card {
+  position: fixed;
+  top: calc(50px + var(--safe-top));
+  right: calc(10px + var(--safe-right));
+  width: 136px !important;
+  padding: 5px 8px !important;
+  background: rgba(8, 14, 24, 0.65) !important;
+}
+
+body.has-touch-controls #boss-hud {
+  width: min(320px, 68vw) !important;
+  padding: 5px 10px !important;
+}
+
+@media (max-width: 720px), (max-height: 520px) {
+  .gl-menu-title {
+    font-size: 24px !important;
+    letter-spacing: 0.12em !important;
+  }
+  .gl-menu-grid-2 {
+    grid-template-columns: 1fr !important;
+    gap: 8px !important;
+  }
+  .gl-mp-setup-grid {
+    grid-template-columns: 1fr !important;
+  }
+  .gl-mp-entry-grid {
+    grid-template-columns: 1fr !important;
+  }
+  #hud-timer {
+    font-size: 18px !important;
+  }
+  #hud-level-badge {
+    font-size: 11px !important;
+  }
+  #hud-sector-box {
+    width: 148px !important;
+    padding: 5px 8px !important;
+  }
+  #hud-whisper-box {
+    display: none !important;
+  }
+  #mp-match-hud {
+    top: calc(102px + var(--safe-top)) !important;
+    right: calc(10px + var(--safe-right)) !important;
+    width: min(195px, 44vw) !important;
+  }
+}
+
+@media (max-height: 480px) and (orientation: landscape) {
+  #click-overlay-card {
+    padding: 12px 16px !important;
+    gap: 9px !important;
+  }
+  .gl-menu-grid-2 {
+    grid-template-columns: 1.15fr 1fr !important;
+    gap: 8px !important;
+  }
+  #level-cards {
+    grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)) !important;
+    gap: 6px !important;
+  }
+  #engage-btn, #mp-open-btn {
+    padding: 9px 14px !important;
+    font-size: 14px !important;
+  }
 }

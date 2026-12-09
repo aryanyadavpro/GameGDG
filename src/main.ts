@@ -7,6 +7,9 @@ import { World } from './sim/World';
 import { LevelBuilder } from './render/LevelBuilder';
 import { PointerLook } from './input/PointerLook';
 import { InputSampler } from './input/InputSampler';
+import { GamepadInput, GAMEPAD_MENU } from './input/GamepadInput';
+import { TouchController } from './ui/controls/TouchController';
+import { MobilePlatform } from './ui/MobilePlatform';
 import { AudioEngine } from './audio/AudioEngine';
 import { Hud } from './ui/hud/Hud';
 import { TutorialSystem } from './ui/tutorial/Tutorial';
@@ -90,10 +93,12 @@ function main() {
   const mpClient = new MultiplayerClient();
   const look = new PointerLook();
   const input = new InputSampler();
+  const gamepad = new GamepadInput();
   const audio = new AudioEngine();
   const hud = new Hud();
   const tutorial = new TutorialSystem(!progress.tutorialDone);
   const seenIntros = new Set<string>();
+  let touchController!: TouchController;
   let story: StoryCinematic;
   let loop: GameLoop;
 
@@ -301,6 +306,7 @@ function main() {
         hasNextLevel: !lvl.id.startsWith('MP') && isLevelUnlocked(progress, (currentLevelIdx + 1) % LEVELS.length)
       });
     }
+    syncInputModeUi();
   });
 
   // Trigger dramatic Death Screen whenever killed (before checkpoint respawn)
@@ -312,6 +318,7 @@ function main() {
     overlays.showDeath(p);
     loop.isPaused = true;
     look.exitLock();
+    syncInputModeUi();
   });
 
   // Trigger dramatic Game Over sequence on 3rd Boss Fight Death & restart Boss level from Sector 01
@@ -334,28 +341,31 @@ function main() {
   // Start / Level Select Overlay (Clean viewport-fitted cockpit menu)
   const clickOverlay = document.createElement('div');
   clickOverlay.id = 'click-overlay';
+  clickOverlay.className = 'gl-scrollable-overlay';
   clickOverlay.style.cssText = `
     position: fixed; inset: 0; z-index: 100;
     display: flex; align-items: center; justify-content: center;
-    background: rgba(4,10,18,0.82); padding: 16px;
+    background: rgba(4,10,18,0.82);
     font-family: var(--font-head);
   `;
   clickOverlay.innerHTML = `
-    <div class="chamfer" style="width:min(920px,95vw);max-height:92vh;overflow-y:auto;background:rgba(8,15,28,0.94);border:1px solid rgba(0,240,255,0.45);padding:22px 26px;display:flex;flex-direction:column;gap:16px;">
+    <div id="click-overlay-card" class="chamfer gl-modal-card" style="width:min(920px,95vw);background:rgba(8,15,28,0.94);border:1px solid rgba(0,240,255,0.45);padding:20px 24px;display:flex;flex-direction:column;gap:14px;">
       <!-- Header -->
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;border-bottom:1px solid rgba(0,240,255,0.22);padding-bottom:12px;">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;border-bottom:1px solid rgba(0,240,255,0.22);padding-bottom:10px;">
         <div>
-          <h1 style="margin:0;font-size:38px;line-height:1;font-weight:700;color:#E8F1FF;letter-spacing:0.16em;text-shadow:-2px 0 #00F0FF,2px 0 #FF2E88;">GHOSTLOOP</h1>
-          <div id="overlay-sub" style="font-family:var(--font-mono);font-size:11px;color:#8CE8FF;letter-spacing:0.14em;margin-top:4px;">PARKOUR · COMBAT · CUSTOM MULTIPLAYER</div>
+          <h1 class="gl-menu-title" style="margin:0;font-size:38px;line-height:1;font-weight:700;color:#E8F1FF;letter-spacing:0.16em;text-shadow:-2px 0 #00F0FF,2px 0 #FF2E88;">GHOSTLOOP</h1>
+          <div id="overlay-sub" style="font-family:var(--font-mono);font-size:11px;color:#8CE8FF;letter-spacing:0.14em;margin-top:4px;">PARKOUR · COMBAT · MULTIPLAYER</div>
         </div>
-        <div style="display:flex;gap:8px;align-items:center;">
-          <button id="unlock-btn" class="chamfer" style="border:1px solid rgba(230,255,0,0.5);background:rgba(230,255,0,0.10);padding:7px 12px;color:#E6FF00;cursor:pointer;font-family:var(--font-mono);font-size:11px;font-weight:700;">UNLOCK ALL</button>
-          <button id="open-settings-btn" class="chamfer" style="border:1px solid rgba(0,240,255,0.45);background:rgba(0,240,255,0.10);padding:7px 12px;color:#00F0FF;cursor:pointer;font-family:var(--font-mono);font-size:11px;font-weight:700;">SETTINGS [ESC]</button>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+          <span id="menu-ctrl-badge" style="display:none;border:1px solid #22FF9A;background:rgba(34,255,154,0.14);padding:6px 10px;color:#22FF9A;font-family:var(--font-mono);font-size:10px;font-weight:700;">CONTROLLER READY</span>
+          <button id="menu-fs-btn" type="button" class="chamfer" style="border:1px solid rgba(0,240,255,0.55);background:rgba(0,240,255,0.14);padding:7px 10px;color:#9EE8FF;cursor:pointer;font-family:var(--font-mono);font-size:11px;font-weight:700;">FULLSCREEN</button>
+          <button id="unlock-btn" type="button" class="chamfer" style="border:1px solid rgba(230,255,0,0.5);background:rgba(230,255,0,0.10);padding:7px 10px;color:#E6FF00;cursor:pointer;font-family:var(--font-mono);font-size:11px;font-weight:700;">UNLOCK ALL</button>
+          <button id="open-settings-btn" type="button" class="chamfer" style="border:1px solid rgba(0,240,255,0.45);background:rgba(0,240,255,0.10);padding:7px 10px;color:#00F0FF;cursor:pointer;font-family:var(--font-mono);font-size:11px;font-weight:700;">SETTINGS</button>
         </div>
       </div>
 
       <!-- Loadout Row: Hero + Difficulty -->
-      <div style="display:grid;grid-template-columns:1.2fr 1fr;gap:12px;">
+      <div class="gl-menu-grid-2" style="display:grid;grid-template-columns:1.2fr 1fr;gap:12px;">
         <div style="background:rgba(12,22,38,0.75);border:1px solid rgba(124,141,168,0.28);padding:10px 12px;">
           <div style="font-family:var(--font-mono);font-size:10px;color:#9BB0CE;letter-spacing:0.12em;margin-bottom:8px;">CHARACTER</div>
           <div id="menu-hero-row" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
@@ -394,21 +404,24 @@ function main() {
 
       <!-- Primary Actions -->
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
-        <button id="engage-btn" class="chamfer" style="border:1px solid #00F0FF;background:rgba(0,240,255,0.20);padding:13px 24px;color:#00F0FF;cursor:pointer;font-family:var(--font-head);font-size:17px;font-weight:700;letter-spacing:0.14em;">
+        <button id="engage-btn" class="chamfer" style="border:1px solid #00F0FF;background:rgba(0,240,255,0.20);padding:13px 16px;color:#00F0FF;cursor:pointer;font-family:var(--font-head);font-size:17px;font-weight:700;letter-spacing:0.14em;">
           PLAY SOLO
         </button>
-        <button id="mp-open-btn" class="chamfer" style="border:1px solid #22FF9A;background:rgba(34,255,154,0.16);padding:13px 24px;color:#9EFFD4;cursor:pointer;font-family:var(--font-head);font-size:17px;font-weight:700;letter-spacing:0.14em;">
+        <button id="mp-open-btn" class="chamfer" style="border:1px solid #22FF9A;background:rgba(34,255,154,0.16);padding:13px 16px;color:#9EFFD4;cursor:pointer;font-family:var(--font-head);font-size:17px;font-weight:700;letter-spacing:0.14em;">
           MULTIPLAYER ROOMS
         </button>
       </div>
 
       <!-- Concise Controls Strip -->
-      <div style="font-family:var(--font-mono);font-size:11px;color:#7C93B4;text-align:center;border-top:1px solid rgba(124,141,168,0.2);padding-top:10px;">
+      <div id="menu-controls-hint" style="font-family:var(--font-mono);font-size:11px;color:#7C93B4;text-align:center;border-top:1px solid rgba(124,141,168,0.2);padding-top:10px;line-height:1.45;">
         WASD Move · SPACE Jump / Wall-Run · C Slide · SHIFT Dash · E Grapple · LMB Block · RMB Attack · Q Slow-Mo
       </div>
     </div>
   `;
   document.body.appendChild(clickOverlay);
+  const menuFsBtn = document.getElementById('menu-fs-btn')!;
+  const menuCtrlBadge = document.getElementById('menu-ctrl-badge')!;
+  const menuControlsHintEl = document.getElementById('menu-controls-hint')!;
 
   let activeMapTab: 'campaign' | 'mega' = 'campaign';
   const tabCampaignBtn = document.getElementById('tab-campaign-btn')!;
@@ -547,7 +560,11 @@ function main() {
     switchToLevelId(targetMapId, false);
     loop.isPaused = false;
     audio.unlock();
+    if (MobilePlatform.isTouchDevice()) {
+      void MobilePlatform.enterFullscreenAndLandscape();
+    }
     look.requestLock();
+    syncInputModeUi();
     hud.showBanner(`ROOM ${room.code} // ${targetMapId} [${selectedHeroClass.toUpperCase()}]`, '#22FF9A', 2.4);
   };
 
@@ -562,17 +579,87 @@ function main() {
     isMultiplayerMatch = false;
   };
 
+  const shouldShowTouchControls = (): boolean => {
+    if (settings.touchControlsMode === 'on') return true;
+    if (settings.touchControlsMode === 'off') return false;
+    return MobilePlatform.isTouchDevice() && !gamepad.connected;
+  };
+
+  const isGameplayActive = (): boolean =>
+    hasStartedRun &&
+    !loop?.isPaused &&
+    !story?.isActive &&
+    !overlays?.isResultsOpen &&
+    !overlays?.isDeathOpen &&
+    !overlays?.isPauseOpen &&
+    !mpOverlay.isLobbyOpen() &&
+    clickOverlay.style.display === 'none';
+
+  const syncInputModeUi = () => {
+    const touchActive = shouldShowTouchControls();
+    const gpActive = gamepad.connected;
+    look.allowUnlockedInput = touchActive || gpActive || MobilePlatform.isTouchDevice();
+    touchController.setVisible(touchActive && isGameplayActive());
+    hud.setTouchLabels(touchActive);
+    tutorial.setTouchLayout(touchActive);
+    document.body.classList.toggle('has-touch-controls', touchActive);
+    document.body.classList.toggle('has-gamepad', gpActive);
+    const fsActive = MobilePlatform.isFullscreen() || MobilePlatform.isStandalonePwa();
+    overlays.setFullscreenLabel(fsActive);
+    menuFsBtn.textContent = fsActive ? 'EXIT FS' : 'FULLSCREEN';
+    menuCtrlBadge.style.display = gpActive ? 'inline-block' : 'none';
+    menuControlsHintEl.textContent = gpActive
+      ? 'CONTROLLER // L-Stick Move · R-Stick Aim · LB/A Jump · RB Dash · B Slide · Y Grab · LT Block · RT Attack · X Slow-Mo'
+      : touchActive
+        ? 'TOUCH // Left Stick Move · Right Swipe Look · SLASH/FIRE Drag-to-Aim · Tap Slide/Slow to Toggle · Fullscreen in Top Strip'
+        : 'WASD Move · SPACE Jump / Wall-Run · C Slide · SHIFT Dash · E Grapple · LMB Block · RMB Attack · Q Slow-Mo';
+  };
+
+  const respawnToActiveCheckpoint = () => {
+    if (overlays.isResultsOpen) overlays.hideResults();
+    if (overlays.isPauseOpen) overlays.hidePause();
+    if (overlays.isDeathOpen) overlays.hideDeath();
+    if (world.awaitingRespawn) {
+      world.confirmRespawn();
+    }
+    if (world.isLevelComplete) {
+      world.isLevelComplete = false;
+      world.currentSector = 0;
+      world.tickCount = 0;
+      world.highFlowTicks = 0;
+      world.levelDeaths = 0;
+      world.bossFightDeaths = 0;
+      for (const cp of world.checkpoints) cp.isReached = false;
+    }
+    const sp = world.getSectorSpawn(world.currentSector);
+    world.respawnAt(sp.posX, sp.posY, sp.posZ, sp.yaw);
+    hud.setVisible(true);
+    if (hasStartedRun) {
+      loop.isPaused = false;
+      look.requestLock();
+    }
+    syncInputModeUi();
+  };
+
   overlays = new GameOverlays(settings, {
     onSettingsChanged: (nextSettings) => {
       Object.assign(settings, nextSettings);
       applySettings(settings);
+      syncInputModeUi();
+    },
+    onToggleFullscreen: () => {
+      void MobilePlatform.toggleFullscreen().then(() => syncInputModeUi());
     },
     onResume: () => {
       hasStartedRun = true;
       loop.isPaused = false;
       audio.unlock();
+      if (MobilePlatform.isTouchDevice()) {
+        void MobilePlatform.enterFullscreenAndLandscape();
+      }
       look.requestLock();
       clickOverlay.style.display = 'none';
+      syncInputModeUi();
     },
     onRespawn: () => {
       hasStartedRun = true;
@@ -583,6 +670,7 @@ function main() {
       loop.isPaused = false;
       audio.unlock();
       look.requestLock();
+      syncInputModeUi();
     },
     onRestart: () => {
       hasStartedRun = true;
@@ -599,6 +687,7 @@ function main() {
       loop.isPaused = false;
       audio.unlock();
       look.requestLock();
+      syncInputModeUi();
     },
     onMainMenu: () => {
       exitMultiplayerSession();
@@ -610,6 +699,7 @@ function main() {
       loop.isPaused = true;
       renderLevelButtons();
       clickOverlay.style.display = 'flex';
+      syncInputModeUi();
     },
     onNextLevel: () => {
       const nextIdx = (currentLevelIdx + 1) % LEVELS.length;
@@ -621,10 +711,34 @@ function main() {
         look.requestLock();
         switchLevel(nextIdx, true);
         renderLevelButtons();
+        syncInputModeUi();
       }
     }
   });
+  touchController = new TouchController(look, {
+    onPause: () => {
+      if (!hasStartedRun || story.isActive) return;
+      loop.isPaused = true;
+      overlays.showPause();
+      syncInputModeUi();
+    },
+    onToggleFullscreen: () => {
+      void MobilePlatform.toggleFullscreen().then(() => syncInputModeUi());
+    },
+    onRespawn: () => {
+      respawnToActiveCheckpoint();
+    }
+  });
   applySettings(settings);
+  syncInputModeUi();
+
+  MobilePlatform.onViewportChange(() => {
+    const vw = window.visualViewport?.width ?? window.innerWidth;
+    const vh = window.visualViewport?.height ?? window.innerHeight;
+    renderer.handleViewportResize(vw, vh);
+    camera.onResize(vw, vh);
+    syncInputModeUi();
+  });
 
   function renderLevelButtons() {
     levelCardsEl.innerHTML = '';
@@ -716,12 +830,13 @@ function main() {
     hud.setVisible(true);
     if ((mode === 'intro' || mode === 'gameover') && !dismissedByEsc) {
       loop.isPaused = false;
-      if (!look.isLocked) {
+      if (!look.isLocked && !look.allowUnlockedInput) {
         look.requestLock();
         window.setTimeout(() => {
-          if (!look.isLocked && !story.isActive && !overlays.isResultsOpen) {
+          if (!look.isLocked && !look.allowUnlockedInput && !story.isActive && !overlays.isResultsOpen) {
             loop.isPaused = true;
             overlays.showPause();
+            syncInputModeUi();
           }
         }, 80);
       }
@@ -731,6 +846,7 @@ function main() {
       renderLevelButtons();
       clickOverlay.style.display = 'flex';
     }
+    syncInputModeUi();
   });
 
   renderLevelButtons();
@@ -747,12 +863,16 @@ function main() {
     mpOverlay.hideLobby();
     hud.setVisible(true);
     audio.unlock();
+    if (MobilePlatform.isTouchDevice()) {
+      void MobilePlatform.enterFullscreenAndLandscape();
+    }
     look.requestLock();
     clickOverlay.style.display = 'none';
     loop.isPaused = false;
     if (!isMultiplayerMatch && !currentLevelId.startsWith('MP') && !seenIntros.has(currentLevelId)) {
       playIntroForLevel(currentLevelId);
     }
+    syncInputModeUi();
   };
 
   engageBtn.addEventListener('click', (ev) => {
@@ -766,6 +886,12 @@ function main() {
     clickOverlay.style.display = 'none';
     mpOverlay.setLocalSelection(selectedHeroClass, currentLevelId.startsWith('MP') ? currentLevelId : 'MP1');
     mpOverlay.showLobby();
+    syncInputModeUi();
+  });
+
+  menuFsBtn.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    void MobilePlatform.toggleFullscreen().then(() => syncInputModeUi());
   });
 
   // Auto-open Custom Room Join UI when visiting a shared Vercel ?room=CODE invite URL
@@ -793,9 +919,13 @@ function main() {
   openSettingsBtn.addEventListener('click', (ev) => {
     ev.stopPropagation();
     overlays.showPause();
+    syncInputModeUi();
   });
 
   look.onLockLost(() => {
+    if (look.allowUnlockedInput) {
+      return;
+    }
     if (story.isActive) {
       if (story.mode === 'intro' || story.mode === 'gameover') {
         dismissedByEsc = true;
@@ -809,9 +939,11 @@ function main() {
     if (hasStartedRun) {
       loop.isPaused = true;
       overlays.showPause();
+      syncInputModeUi();
     } else {
       renderLevelButtons();
       clickOverlay.style.display = 'flex';
+      syncInputModeUi();
     }
   });
 
@@ -842,28 +974,29 @@ function main() {
         loop.isPaused = true;
         renderLevelButtons();
         clickOverlay.style.display = 'flex';
+        syncInputModeUi();
+      }
+      return;
+    }
+
+    if (e.code === 'Escape') {
+      if (overlays.isPauseOpen) {
+        overlays.hidePause();
+        if (hasStartedRun) {
+          loop.isPaused = false;
+          look.requestLock();
+        }
+        syncInputModeUi();
+      } else if (isGameplayActive() && look.allowUnlockedInput) {
+        loop.isPaused = true;
+        overlays.showPause();
+        syncInputModeUi();
       }
       return;
     }
 
     if (e.code === 'KeyR') {
-      if (overlays.isResultsOpen) overlays.hideResults();
-      if (overlays.isPauseOpen) overlays.hidePause();
-      if (world.isLevelComplete) {
-        world.isLevelComplete = false;
-        world.currentSector = 0;
-        world.tickCount = 0;
-        world.highFlowTicks = 0;
-        world.levelDeaths = 0;
-        world.bossFightDeaths = 0;
-        for (const cp of world.checkpoints) cp.isReached = false;
-      }
-      const sp = world.getSectorSpawn(world.currentSector);
-      world.respawnAt(sp.posX, sp.posY, sp.posZ, sp.yaw);
-      if (hasStartedRun) {
-        loop.isPaused = false;
-        look.requestLock();
-      }
+      respawnToActiveCheckpoint();
     } else if (e.code === 'KeyN') {
       const nextIdx = (currentLevelIdx + 1) % LEVELS.length;
       if (isLevelUnlocked(progress, nextIdx)) {
@@ -896,7 +1029,9 @@ function main() {
   });
 
   window.addEventListener('resize', () => {
-    camera.onResize(window.innerWidth, window.innerHeight);
+    const vw = window.visualViewport?.width ?? window.innerWidth;
+    const vh = window.visualViewport?.height ?? window.innerHeight;
+    camera.onResize(vw, vh);
   });
 
   loop = new GameLoop(
@@ -960,6 +1095,135 @@ function main() {
       }
     }
   );
+
+  let prevGpConnected = false;
+  const stepSelectedMenuMap = (delta: number) => {
+    if (activeMapTab === 'mega') {
+      const idx = MP_LEVELS.findIndex((m) => m.id === currentLevelId);
+      const next = (Math.max(0, idx) + delta + MP_LEVELS.length) % MP_LEVELS.length;
+      switchToLevelId(MP_LEVELS[next].id);
+      renderLevelButtons();
+    } else {
+      let next = (currentLevelIdx + delta + LEVELS.length) % LEVELS.length;
+      for (let tries = 0; tries < LEVELS.length; tries++) {
+        if (isLevelUnlocked(progress, next)) break;
+        next = (next + delta + LEVELS.length) % LEVELS.length;
+      }
+      if (isLevelUnlocked(progress, next)) {
+        switchLevel(next);
+        renderLevelButtons();
+      }
+    }
+  };
+
+  loop.onBeforeFrame = (frameDt) => {
+    const playing = isGameplayActive();
+    const gp = gamepad.poll(frameDt, settings.sensitivityScale, look, playing);
+    if (gp.connected !== prevGpConnected) {
+      prevGpConnected = gp.connected;
+      syncInputModeUi();
+    }
+
+    const tc = touchController.sample();
+    input.setExternalButtons(tc.heldMask | gp.heldMask, tc.pulseMask | gp.pulseMask);
+    touchController.updateVisuals(
+      world,
+      settings.sensitivityScale,
+      MobilePlatform.isFullscreen() || MobilePlatform.isStandalonePwa()
+    );
+
+    const mp = gp.menuPulse;
+    if (mp !== GAMEPAD_MENU.NONE) {
+      if (story.isActive) {
+        if ((mp & (GAMEPAD_MENU.CONFIRM | GAMEPAD_MENU.BACK | GAMEPAD_MENU.PAUSE)) !== 0) {
+          story.stop();
+        }
+      } else if (overlays.isDeathOpen && overlays.isDeathConfirmReady) {
+        if ((mp & (GAMEPAD_MENU.CONFIRM | GAMEPAD_MENU.ALT)) !== 0) {
+          overlays.hideDeath();
+          world.confirmRespawn();
+          hud.setVisible(true);
+          loop.isPaused = false;
+          audio.unlock();
+          syncInputModeUi();
+        } else if ((mp & GAMEPAD_MENU.BACK) !== 0) {
+          overlays.hideDeath();
+          exitMultiplayerSession();
+          hasStartedRun = false;
+          world.confirmRespawn();
+          hud.setVisible(true);
+          loop.isPaused = true;
+          renderLevelButtons();
+          clickOverlay.style.display = 'flex';
+          syncInputModeUi();
+        }
+      } else if (overlays.isResultsOpen) {
+        if ((mp & GAMEPAD_MENU.CONFIRM) !== 0) {
+          overlays.hideResults();
+          const nextIdx = (currentLevelIdx + 1) % LEVELS.length;
+          if (!currentLevelId.startsWith('MP') && isLevelUnlocked(progress, nextIdx)) {
+            hasStartedRun = true;
+            clickOverlay.style.display = 'none';
+            loop.isPaused = false;
+            switchLevel(nextIdx, true);
+            renderLevelButtons();
+          } else {
+            respawnToActiveCheckpoint();
+          }
+          syncInputModeUi();
+        } else if ((mp & GAMEPAD_MENU.ALT) !== 0) {
+          overlays.hideResults();
+          respawnToActiveCheckpoint();
+        } else if ((mp & GAMEPAD_MENU.BACK) !== 0) {
+          overlays.hideResults();
+          exitMultiplayerSession();
+          hasStartedRun = false;
+          loop.isPaused = true;
+          renderLevelButtons();
+          clickOverlay.style.display = 'flex';
+          syncInputModeUi();
+        }
+      } else if (overlays.isPauseOpen) {
+        if ((mp & (GAMEPAD_MENU.PAUSE | GAMEPAD_MENU.BACK)) !== 0) {
+          overlays.hidePause();
+          loop.isPaused = false;
+          syncInputModeUi();
+        } else if ((mp & GAMEPAD_MENU.ALT) !== 0) {
+          overlays.hidePause();
+          respawnToActiveCheckpoint();
+        } else if ((mp & GAMEPAD_MENU.RESTART) !== 0) {
+          overlays.hidePause();
+          exitMultiplayerSession();
+          hasStartedRun = false;
+          loop.isPaused = true;
+          renderLevelButtons();
+          clickOverlay.style.display = 'flex';
+          syncInputModeUi();
+        }
+      } else if (clickOverlay.style.display === 'flex' && !mpOverlay.isLobbyOpen()) {
+        if ((mp & (GAMEPAD_MENU.CONFIRM | GAMEPAD_MENU.PAUSE)) !== 0) {
+          exitMultiplayerSession();
+          engageGame();
+        } else if ((mp & GAMEPAD_MENU.CLASS) !== 0) {
+          selectedHeroClass = selectedHeroClass === 'blade' ? 'gunner' : 'blade';
+          world.player.heroClass = selectedHeroClass;
+          syncMenuHero();
+        } else if ((mp & GAMEPAD_MENU.LEFT) !== 0) {
+          stepSelectedMenuMap(-1);
+        } else if ((mp & GAMEPAD_MENU.RIGHT) !== 0) {
+          stepSelectedMenuMap(1);
+        }
+      } else if (playing) {
+        if ((mp & GAMEPAD_MENU.PAUSE) !== 0) {
+          loop.isPaused = true;
+          overlays.showPause();
+          syncInputModeUi();
+        } else if ((mp & GAMEPAD_MENU.RESTART) !== 0) {
+          respawnToActiveCheckpoint();
+        }
+      }
+    }
+  };
   loop.isPaused = true;
   loop.start();
 }

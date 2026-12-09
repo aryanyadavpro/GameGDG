@@ -28,6 +28,7 @@ export class GameLoop {
   private audio?: AudioEngine;
   private onFramePerf?: (frameMs: number, simMs: number) => void;
   private onPostSimFrame?: (dt: number) => void;
+  public onBeforeFrame?: (dt: number) => void;
 
   private isRunning = false;
   private lastTime = 0;
@@ -84,6 +85,10 @@ export class GameLoop {
     if (frameTime > this.maxFrameTime) frameTime = this.maxFrameTime;
     if (frameTime < 0) frameTime = 0;
     this.lastTime = now;
+
+    if (this.onBeforeFrame) {
+      this.onBeforeFrame(frameTime);
+    }
 
     // Character Story Ending Cutscene Mode
     if (this.story && this.story.isActive) {

@@ -36,6 +36,9 @@ export class InputSampler {
   private pendingKeys = new Map<string, boolean>();
   private mouseButtons = new Map<number, boolean>();
   private pendingMouseButtons = new Map<number, boolean>();
+  private externalHeldMask = 0;
+  private externalLatchMask = 0;
+  private lastTouchMs = -9999;
   
   // Pre-allocated single InputFrame returned per sample call to avoid heap allocations
   public readonly currentFrame: InputFrame = {
@@ -62,9 +65,20 @@ export class InputSampler {
       this.handleKeyUp(e.code);
     });
 
+    window.addEventListener('touchstart', () => {
+      this.lastTouchMs = performance.now();
+    }, { capture: true, passive: true });
+
     window.addEventListener('mousedown', (e) => {
+      if (performance.now() - this.lastTouchMs < 650) {
+        return;
+      }
       const target = e.target;
-      if (typeof Element !== 'undefined' && target instanceof Element && target.closest('#click-overlay')) {
+      if (
+        typeof Element !== 'undefined' &&
+        target instanceof Element &&
+        target.closest('#click-overlay, #pause-overlay, #death-overlay, #results-overlay, #mp-lobby-overlay, #touch-controls-root')
+      ) {
         return;
       }
       if (e.button === 2) {
@@ -111,11 +125,18 @@ export class InputSampler {
     }
   }
 
+  public setExternalButtons(heldMask: number, pulseMask: number = 0): void {
+    this.externalHeldMask = heldMask;
+    this.externalLatchMask |= pulseMask;
+  }
+
   public clearInputs(): void {
     this.keyState.clear();
     this.pendingKeys.clear();
     this.mouseButtons.clear();
     this.pendingMouseButtons.clear();
+    this.externalHeldMask = 0;
+    this.externalLatchMask = 0;
   }
 
   public isKeyDown(code: string): boolean {
@@ -167,9 +188,12 @@ export class InputSampler {
     if (this.isMouseDown(0)) btns |= BUTTONS.DEFLECT; // LMB = Katana Block / Parry
     if (this.isMouseDown(2)) btns |= BUTTONS.SLASH;   // RMB = Katana Attack
 
+    btns |= this.externalHeldMask | this.externalLatchMask;
+
     // Consume single-tick tap latches so quick taps never fire twice across frames
     this.pendingKeys.clear();
     this.pendingMouseButtons.clear();
+    this.externalLatchMask = 0;
 
     const y = InputSampler.quantizeYaw(liveYaw);
     const p = InputSampler.quantizePitch(livePitch);

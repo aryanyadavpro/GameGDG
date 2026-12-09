@@ -64,6 +64,7 @@ export class MultiplayerOverlay {
 
     this.lobbyRoot = document.createElement('div');
     this.lobbyRoot.id = 'mp-lobby-overlay';
+    this.lobbyRoot.className = 'gl-scrollable-overlay';
     this.lobbyRoot.style.cssText =
       'position:fixed;inset:0;z-index:135;display:none;align-items:center;justify-content:center;background:rgba(4,8,16,0.90);font-family:var(--font-head);color:#E8F1FF;';
 
@@ -92,7 +93,7 @@ export class MultiplayerOverlay {
   private buildLobbyDom(): void {
     const mapOpts = this.renderMapOptions(this.localMapId);
     this.lobbyRoot.innerHTML = `
-      <div class="chamfer" style="width:min(760px,94vw);max-height:90vh;overflow-y:auto;background:rgba(8,15,28,0.98);border:1px solid #00F0FF;padding:20px 24px;display:flex;flex-direction:column;gap:14px;">
+      <div class="chamfer gl-modal-card" style="width:min(760px,94vw);background:rgba(8,15,28,0.98);border:1px solid #00F0FF;padding:18px 20px;display:flex;flex-direction:column;gap:12px;">
         <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid rgba(0,240,255,0.22);padding-bottom:10px;">
           <div>
             <div style="font-family:var(--font-mono);font-size:10px;color:#00F0FF;letter-spacing:0.16em;">CUSTOM ROOM MULTIPLAYER</div>
@@ -107,7 +108,7 @@ export class MultiplayerOverlay {
         <div id="mp-error-box" style="display:none;background:rgba(60,12,22,0.92);border:1px solid #FF2848;padding:8px 12px;font-family:var(--font-mono);font-size:12px;color:#FFC8D4;"></div>
 
         <!-- Step 1: Personal Setup -->
-        <div style="display:grid;grid-template-columns:1fr 1fr 1.35fr;gap:10px;background:rgba(12,22,38,0.82);padding:10px 12px;border:1px solid rgba(124,141,168,0.28);">
+        <div class="gl-mp-setup-grid" style="display:grid;grid-template-columns:1fr 1fr 1.35fr;gap:10px;background:rgba(12,22,38,0.82);padding:10px 12px;border:1px solid rgba(124,141,168,0.28);">
           <div>
             <label style="font-family:var(--font-mono);font-size:10px;color:#9EE8FF;">YOUR NAME</label>
             <input id="mp-name-input" type="text" maxlength="16" value="GHOST-01" style="width:100%;margin-top:4px;padding:7px 9px;background:#08101D;border:1px solid rgba(0,240,255,0.45);color:#E8F1FF;font-family:var(--font-mono);font-size:12px;" />
@@ -128,7 +129,7 @@ export class MultiplayerOverlay {
         </div>
 
         <!-- Step 2: Create or Join -->
-        <div id="mp-entry-panel" style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+        <div id="mp-entry-panel" class="gl-mp-entry-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
           <div style="background:rgba(12,24,42,0.82);border:1px solid rgba(0,240,255,0.45);padding:14px;display:flex;flex-direction:column;justify-content:space-between;gap:10px;">
             <div style="display:flex;flex-direction:column;gap:8px;">
               <div style="font-size:15px;font-weight:700;color:#00F0FF;letter-spacing:0.08em;">CREATE ROOM</div>

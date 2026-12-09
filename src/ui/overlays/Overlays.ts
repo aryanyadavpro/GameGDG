@@ -1,5 +1,8 @@
 import { DifficultyMode } from '../../core/Config';
 import { GraphicsQuality } from '../../render/Renderer';
+import { MobilePlatform } from '../MobilePlatform';
+
+export type TouchControlsMode = 'auto' | 'on' | 'off';
 
 export interface GameSettings {
   difficulty: DifficultyMode;
@@ -10,6 +13,7 @@ export interface GameSettings {
   sfxVol: number;
   narrationEnabled: boolean;
   bloomEnabled: boolean;
+  touchControlsMode: TouchControlsMode;
 }
 
 export interface ClearStatsPayload {
@@ -37,15 +41,18 @@ export interface DeathScreenPayload {
 const SETTINGS_KEY = 'ghostloop_settings_v1';
 
 export function loadGameSettings(): GameSettings {
+  const defaultGfx: GraphicsQuality = MobilePlatform.isTouchDevice() ? 'high' : 'ultra';
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (raw) {
       const p = JSON.parse(raw) as Partial<GameSettings>;
       const diff: DifficultyMode = p.difficulty === 'easy' || p.difficulty === 'hard' ? p.difficulty : 'normal';
       const gfx: GraphicsQuality =
-        p.graphicsQuality === 'low' || p.graphicsQuality === 'medium' || p.graphicsQuality === 'high'
+        p.graphicsQuality === 'low' || p.graphicsQuality === 'medium' || p.graphicsQuality === 'high' || p.graphicsQuality === 'ultra'
           ? p.graphicsQuality
-          : 'ultra';
+          : defaultGfx;
+      const touchMode: TouchControlsMode =
+        p.touchControlsMode === 'on' || p.touchControlsMode === 'off' ? p.touchControlsMode : 'auto';
       return {
         difficulty: diff,
         graphicsQuality: gfx,
@@ -54,7 +61,8 @@ export function loadGameSettings(): GameSettings {
         musicVol: typeof p.musicVol === 'number' ? Math.max(0, Math.min(1, p.musicVol)) : 0.85,
         sfxVol: typeof p.sfxVol === 'number' ? Math.max(0, Math.min(1, p.sfxVol)) : 0.85,
         narrationEnabled: p.narrationEnabled !== false,
-        bloomEnabled: p.bloomEnabled !== false
+        bloomEnabled: p.bloomEnabled !== false,
+        touchControlsMode: touchMode
       };
     }
   } catch {
@@ -62,13 +70,14 @@ export function loadGameSettings(): GameSettings {
   }
   return {
     difficulty: 'normal',
-    graphicsQuality: 'ultra',
+    graphicsQuality: defaultGfx,
     sensitivityScale: 1.0,
     fov: 95,
     musicVol: 0.85,
     sfxVol: 0.85,
     narrationEnabled: true,
-    bloomEnabled: true
+    bloomEnabled: true,
+    touchControlsMode: 'auto'
   };
 }
 
@@ -98,6 +107,7 @@ export class GameOverlays {
       onRestart: () => void;
       onMainMenu: () => void;
       onNextLevel: () => void;
+      onToggleFullscreen?: () => void;
     }
   ) {
     this.settings = { ...initialSettings };
@@ -106,9 +116,10 @@ export class GameOverlays {
     // 1. End-of-Sector Results & Rank Card (Levels 01-03)
     this.resultsRoot = document.createElement('div');
     this.resultsRoot.id = 'results-overlay';
+    this.resultsRoot.className = 'gl-scrollable-overlay';
     this.resultsRoot.style.cssText = 'position:fixed;inset:0;z-index:115;display:none;align-items:center;justify-content:center;background:rgba(4,9,18,0.82);font-family:var(--font-head);color:#E8F1FF;';
     this.resultsRoot.innerHTML = `
-      <div class="chamfer" style="width:460px;background:rgba(9,16,28,0.96);border:1px solid #00F0FF;padding:24px 28px;display:flex;flex-direction:column;gap:14px;">
+      <div class="chamfer gl-modal-card" style="width:min(460px,94vw);background:rgba(9,16,28,0.96);border:1px solid #00F0FF;padding:20px 22px;display:flex;flex-direction:column;gap:12px;">
         <div style="display:flex;justify-content:space-between;align-items:center;">
           <div>
             <div style="font-family:var(--font-mono);font-size:11px;color:#00F0FF;letter-spacing:0.18em;">SECTOR COMPLETE</div>
@@ -168,15 +179,19 @@ export class GameOverlays {
     // 2. Pause & Settings Modal
     this.pauseRoot = document.createElement('div');
     this.pauseRoot.id = 'pause-overlay';
+    this.pauseRoot.className = 'gl-scrollable-overlay';
     this.pauseRoot.style.cssText = 'position:fixed;inset:0;z-index:120;display:none;align-items:center;justify-content:center;background:rgba(4,9,18,0.82);font-family:var(--font-head);color:#E8F1FF;';
     this.pauseRoot.innerHTML = `
-      <div class="chamfer" style="width:420px;background:rgba(9,16,28,0.96);border:1px solid #00F0FF;padding:24px 26px;display:flex;flex-direction:column;gap:14px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid rgba(0,240,255,0.22);padding-bottom:10px;">
+      <div class="chamfer gl-modal-card" style="width:min(440px,94vw);background:rgba(9,16,28,0.96);border:1px solid #00F0FF;padding:18px 20px;display:flex;flex-direction:column;gap:12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid rgba(0,240,255,0.22);padding-bottom:10px;gap:8px;">
           <div>
             <div style="font-family:var(--font-mono);font-size:10px;color:#00F0FF;letter-spacing:0.18em;">SYSTEM // PAUSED</div>
-            <div style="font-size:22px;font-weight:700;letter-spacing:0.12em;">SETTINGS</div>
+            <div style="font-size:20px;font-weight:700;letter-spacing:0.12em;">SETTINGS</div>
           </div>
-          <button id="pause-close-btn" class="chamfer" style="border:1px solid #00F0FF;background:rgba(0,240,255,0.15);color:#00F0FF;padding:6px 14px;font-family:var(--font-head);font-weight:700;cursor:pointer;">RESUME</button>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <button id="pause-fullscreen-btn" type="button" class="chamfer" style="border:1px solid rgba(230,255,0,0.6);background:rgba(230,255,0,0.12);color:#E6FF00;padding:6px 10px;font-family:var(--font-mono);font-size:11px;font-weight:700;cursor:pointer;">FULL</button>
+            <button id="pause-close-btn" type="button" class="chamfer" style="border:1px solid #00F0FF;background:rgba(0,240,255,0.15);color:#00F0FF;padding:6px 14px;font-family:var(--font-head);font-weight:700;cursor:pointer;">RESUME</button>
+          </div>
         </div>
 
         <div style="display:flex;flex-direction:column;gap:10px;font-family:var(--font-mono);font-size:12px;">
@@ -189,7 +204,7 @@ export class GameOverlays {
             </div>
           </div>
           <label style="display:flex;flex-direction:column;gap:4px;">
-            <span style="display:flex;justify-content:space-between;"><span>MOUSE SENSITIVITY</span><span id="set-sens-val" style="color:#00F0FF;">1.0x</span></span>
+            <span style="display:flex;justify-content:space-between;"><span>LOOK SENSITIVITY (MOUSE / TOUCH / PAD)</span><span id="set-sens-val" style="color:#00F0FF;">1.0x</span></span>
             <input id="set-sens" type="range" min="0.3" max="2.5" step="0.1" value="${this.settings.sensitivityScale}" />
           </label>
           <label style="display:flex;flex-direction:column;gap:4px;">
@@ -211,6 +226,14 @@ export class GameOverlays {
               <button class="gfx-opt chamfer" data-gfx="medium" style="flex:1;padding:6px 4px;border:1px solid rgba(124,141,168,0.45);background:rgba(16,26,44,0.85);color:#9BB0CE;font-family:var(--font-mono);font-size:11px;font-weight:700;cursor:pointer;">MEDIUM</button>
               <button class="gfx-opt chamfer" data-gfx="high" style="flex:1;padding:6px 4px;border:1px solid rgba(124,141,168,0.45);background:rgba(16,26,44,0.85);color:#9BB0CE;font-family:var(--font-mono);font-size:11px;font-weight:700;cursor:pointer;">HIGH</button>
               <button class="gfx-opt chamfer" data-gfx="ultra" style="flex:1;padding:6px 4px;border:1px solid #00F0FF;background:rgba(0,240,255,0.16);color:#00F0FF;font-family:var(--font-mono);font-size:11px;font-weight:700;cursor:pointer;">ULTRA</button>
+            </div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:5px;">
+            <span>TOUCH VIRTUAL CONTROLLER</span>
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;">
+              <button type="button" class="touch-opt chamfer" data-touch="auto" style="padding:6px 4px;border:1px solid rgba(124,141,168,0.45);background:rgba(16,26,44,0.85);color:#9BB0CE;font-family:var(--font-mono);font-size:11px;font-weight:700;cursor:pointer;">AUTO</button>
+              <button type="button" class="touch-opt chamfer" data-touch="on" style="padding:6px 4px;border:1px solid rgba(124,141,168,0.45);background:rgba(16,26,44,0.85);color:#9BB0CE;font-family:var(--font-mono);font-size:11px;font-weight:700;cursor:pointer;">ALWAYS ON</button>
+              <button type="button" class="touch-opt chamfer" data-touch="off" style="padding:6px 4px;border:1px solid rgba(124,141,168,0.45);background:rgba(16,26,44,0.85);color:#9BB0CE;font-family:var(--font-mono);font-size:11px;font-weight:700;cursor:pointer;">OFF</button>
             </div>
           </div>
           <div style="display:flex;gap:12px;margin-top:4px;">
@@ -236,9 +259,10 @@ export class GameOverlays {
     // 3. Killed / Flatlined Death Screen Modal (never use backdrop-filter)
     this.deathRoot = document.createElement('div');
     this.deathRoot.id = 'death-overlay';
+    this.deathRoot.className = 'gl-scrollable-overlay';
     this.deathRoot.style.cssText = 'position:fixed;inset:0;z-index:118;display:none;align-items:center;justify-content:center;background:rgba(16,4,9,0.84);background-image:repeating-linear-gradient(0deg,rgba(255,34,64,0.06) 0px,rgba(255,34,64,0.06) 1px,transparent 1px,transparent 4px);font-family:var(--font-head);color:#E8F1FF;';
     this.deathRoot.innerHTML = `
-      <div class="chamfer" style="width:480px;background:rgba(12,6,14,0.96);border:1px solid #FF2848;box-shadow:0 0 28px rgba(255,40,72,0.35);padding:26px 28px;display:flex;flex-direction:column;gap:14px;">
+      <div class="chamfer gl-modal-card" style="width:min(480px,94vw);background:rgba(12,6,14,0.96);border:1px solid #FF2848;box-shadow:0 0 28px rgba(255,40,72,0.35);padding:20px 22px;display:flex;flex-direction:column;gap:12px;">
         <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid rgba(255,40,72,0.3);padding-bottom:10px;">
           <span style="font-family:var(--font-mono);font-size:11px;font-weight:700;color:#FF5A72;letter-spacing:0.18em;">CRITICAL SIGNAL LOSS // FLATLINED</span>
           <span id="death-sector-tag" style="font-family:var(--font-mono);font-size:11px;color:#00F0FF;letter-spacing:0.12em;">SECTOR 01</span>
@@ -276,7 +300,7 @@ export class GameOverlays {
     this.syncLabels();
   }
 
-  private bindSettingsControls(handlers: { onResume: () => void; onRestart: () => void; onMainMenu: () => void }): void {
+  private bindSettingsControls(handlers: { onResume: () => void; onRestart: () => void; onMainMenu: () => void; onToggleFullscreen?: () => void }): void {
     const sensEl = document.getElementById('set-sens') as HTMLInputElement;
     const fovEl = document.getElementById('set-fov') as HTMLInputElement;
     const musEl = document.getElementById('set-mus') as HTMLInputElement;
@@ -285,6 +309,7 @@ export class GameOverlays {
     const bloomEl = document.getElementById('set-bloom') as HTMLInputElement;
     const diffBtns = Array.from(this.pauseRoot.querySelectorAll('.diff-opt')) as HTMLButtonElement[];
     const gfxBtns = Array.from(this.pauseRoot.querySelectorAll('.gfx-opt')) as HTMLButtonElement[];
+    const touchBtns = Array.from(this.pauseRoot.querySelectorAll('.touch-opt')) as HTMLButtonElement[];
 
     for (let i = 0; i < diffBtns.length; i++) {
       diffBtns[i].addEventListener('click', (e) => {
@@ -307,6 +332,26 @@ export class GameOverlays {
         this.onSettingsChanged({ ...this.settings });
       });
     }
+
+    for (let i = 0; i < touchBtns.length; i++) {
+      touchBtns[i].addEventListener('click', (e) => {
+        e.stopPropagation();
+        const tm = (touchBtns[i].dataset.touch || 'auto') as TouchControlsMode;
+        this.settings.touchControlsMode = tm;
+        saveGameSettings(this.settings);
+        this.syncLabels();
+        this.onSettingsChanged({ ...this.settings });
+      });
+    }
+
+    document.getElementById('pause-fullscreen-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (handlers.onToggleFullscreen) {
+        handlers.onToggleFullscreen();
+      } else {
+        void MobilePlatform.toggleFullscreen();
+      }
+    });
 
     const emitChange = () => {
       this.settings.sensitivityScale = parseFloat(sensEl.value);
@@ -377,6 +422,21 @@ export class GameOverlays {
       el.style.color = active ? accent : '#9BB0CE';
       el.style.background = active ? (g === 'ultra' ? 'rgba(230,255,0,0.16)' : g === 'high' ? 'rgba(0,240,255,0.16)' : 'rgba(124,141,168,0.20)') : 'rgba(16,26,44,0.85)';
     });
+
+    const touchBtns = this.pauseRoot.querySelectorAll('.touch-opt');
+    touchBtns.forEach((btn) => {
+      const el = btn as HTMLElement;
+      const t = el.dataset.touch as TouchControlsMode;
+      const active = t === this.settings.touchControlsMode;
+      el.style.borderColor = active ? '#22FF9A' : 'rgba(124,141,168,0.45)';
+      el.style.color = active ? '#22FF9A' : '#9BB0CE';
+      el.style.background = active ? 'rgba(34,255,154,0.16)' : 'rgba(16,26,44,0.85)';
+    });
+  }
+
+  public setFullscreenLabel(isFullscreen: boolean): void {
+    const btn = document.getElementById('pause-fullscreen-btn');
+    if (btn) btn.textContent = isFullscreen ? 'EXIT FULL' : 'FULLSCREEN';
   }
 
   public showResults(stats: ClearStatsPayload): void {
